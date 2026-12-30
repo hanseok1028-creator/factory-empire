@@ -15,6 +15,7 @@ import {
   getMaintenancePerDay,
   hash01,
 } from "./machines";
+import { accrueResearchDay, getResearchModifiers, tickResearch } from "./research";
 import { appendLog, cloneState, pushLog } from "./stateUtils";
 import type { FactoryEmpireState, MachineState } from "./types";
 
@@ -67,12 +68,16 @@ function tickOnce(s: FactoryEmpireState): void {
     clock.day += 1;
     // Phase 7: 결정적 시장·경기 갱신 (원자재 시세 · 수요 배율 · 사이클)
     applyMarketDay(s, clock.day);
+    // Phase 10: 자정 연구 포인트(RP) 적립 — 기본 + 품질·생산 숙련 + 가동 설비 (현금·원장 불변)
+    accrueResearchDay(s);
     const rent = ECONOMY.rentPerDay;
     charge(s, "rent", rent);
     pushLog(s, "finance", `임대료 일할 부과 (${clock.day - 1}일차 마감)`, -rent);
-    // Phase 5: 설비 일일 유지보수비 (모든 보유 기계 합산)
+    // Phase 5: 설비 일일 유지보수비 (모든 보유 기계 합산) · Phase 10: 친환경 자가발전 −35%
     let maintenance = 0;
     for (const m of s.machines) maintenance += getMaintenancePerDay(m);
+    const maintenanceMult = getResearchModifiers(s).maintenanceMult;
+    if (maintenanceMult !== 1) maintenance = Math.round((maintenance * maintenanceMult) / 100) * 100;
     if (maintenance > 0) {
       charge(s, "maintenance", maintenance);
       pushLog(s, "finance", `설비 유지보수비 ${s.machines.length}대 일괄 부과 (${clock.day - 1}일차 마감)`, -maintenance);
@@ -89,18 +94,24 @@ function tickOnce(s: FactoryEmpireState): void {
     tickContractsDay(s);
   }
 
+  // ── Phase 10: 연구 진행 (게임 시간 경과 → 남은 시간 감소 · 0이 되면 완료·해금) ──
+  tickResearch(s);
+
   // ── Phase 6: 직원 피로·만족도·효율 갱신 + 매시 상태 판정(휴식·퇴사 위험) ──
   tickEmployees(s);
 
+  // Phase 10: 완료 기술 수정자 (속도·마모·고장·불량률·비용)
+  const mods = getResearchModifiers(s);
+
   // ── 매시 정각: 관리·전기료 + 설비 전력비 (실측 kWh) ──
   if (clock.tickOfDay % TICKS_PER_HOUR === 0) {
-    const util = ECONOMY.utilitiesPerHour;
+    const util = Math.round(ECONOMY.utilitiesPerHour * mods.utilitiesMult);
     charge(s, "utilities", util);
     // powerKwTicks(kW·틱) ÷ 시간당 틱 수(240) = 지난 1시간 소비 전력량(kWh)
     const kwh = s.production.powerKwTicks / TICKS_PER_HOUR;
     s.production.powerKwTicks = 0;
     s.production.powerKwh += kwh;
-    const powerCost = Math.round(kwh * MACHINE_ECONOMY.electricityWonPerKwh);
+    const powerCost = Math.round(kwh * MACHINE_ECONOMY.electricityWonPerKwh * mods.powerCostMult);
     if (powerCost > 0) {
       charge(s, "power", powerCost);
     }
@@ -126,12 +137,12 @@ function tickOnce(s: FactoryEmpireState): void {
     // Phase 6: 배정 직원 효과 (배정 없으면 모두 1.0 — 기존 동작 유지)
     const wf = getMachineWorkforce(s, m.id);
 
-    // Phase 5: 가동 시 내구도 서서히 감소(직원 숙련도에 따라 마모 배율) + 전력 누적
-    m.durability = Math.max(0, m.durability - MACHINE_ECONOMY.wearPerTick * wf.wearMultiplier);
+    // Phase 5: 가동 시 내구도 서서히 감소(직원 숙련도·Phase 10 예지 보전에 따라 마모 배율) + 전력 누적
+    m.durability = Math.max(0, m.durability - MACHINE_ECONOMY.wearPerTick * wf.wearMultiplier * mods.wearMult);
     s.production.powerKwTicks += getEffectivePowerKw(m);
 
-    // Phase 5: 내구도가 낮을수록 고장 확률 상승 (결정적 시드 난수)
-    const pFail = getFailureChance(m);
+    // Phase 5: 내구도가 낮을수록 고장 확률 상승 (결정적 시드 난수) · Phase 10 스마트 팩토리 관제 −35%
+    const pFail = getFailureChance(m) * mods.failureMult;
     if (pFail > 0 && hash01(clock.elapsedTicks, mi, 1) < pFail) {
       m.broken = true;
       m.progressTicks = 0;
@@ -144,11 +155,13 @@ function tickOnce(s: FactoryEmpireState): void {
     }
 
     // Phase 6: 직원 효율 → 생산 속도 (정수 진행 틱 유지, 결정적 난수로 0/1/2틱 진행)
+    // Phase 10: 자동화 기술(자동 공급 장치 +12% · 스마트 팩토리 관제 +20%)을 속도 배율에 곱한다
+    const speedFactor = wf.speedFactor * mods.speedMult;
     let step = 1;
-    if (wf.count > 0 && wf.speedFactor !== 1) {
+    if (speedFactor !== 1) {
       const r = hash01(clock.elapsedTicks, mi, 7);
-      if (wf.speedFactor > 1) step = 1 + (r < wf.speedFactor - 1 ? 1 : 0);
-      else step = r < wf.speedFactor ? 1 : 0;
+      if (speedFactor > 1) step = 1 + (r < speedFactor - 1 ? 1 : 0);
+      else step = r < speedFactor ? 1 : 0;
     }
     m.runtimeTicks += 1;
     if (step === 0) continue;
@@ -170,8 +183,9 @@ function tickOnce(s: FactoryEmpireState): void {
       s.inventory.cutParts -= 1;
       s.production.inspected += 1;
       charge(s, "assembly", prod.assemblyCost);
-      // Phase 6: 배정 직원 숙련도에 따른 불량률 배율 반영
-      const defectRate = wf.count > 0 ? getEffectiveDefectRate(s, m) : getDefectRate(m);
+      // Phase 6: 배정 직원 숙련도에 따른 불량률 배율 반영 · Phase 10 비전 품질검사 −35%
+      const baseDefectRate = wf.count > 0 ? getEffectiveDefectRate(s, m) : getDefectRate(m);
+      const defectRate = Math.min(MACHINE_ECONOMY.defectRateCap, baseDefectRate * mods.defectMult);
       const isDefect = hash01(clock.elapsedTicks, mi, 2) < defectRate;
       // Phase 7: 품질 검사 구간 누적 → 구간이 차면 최근 불량률·품질 숙련도로 등급(S/A/B) 재판정
       recordInspection(s, isDefect);
@@ -264,6 +278,7 @@ export function isStateFinite(s: FactoryEmpireState): boolean {
     s.company.expenseBreakdown.interest,
     s.company.expenseBreakdown.tax,
     s.company.expenseBreakdown.penalty,
+    s.company.expenseBreakdown.research,
     s.clock.day,
     s.clock.tickOfDay,
     s.clock.elapsedTicks,
@@ -322,6 +337,9 @@ export function isStateFinite(s: FactoryEmpireState): boolean {
     ...s.contracts.active.flatMap((a) => [a.quantity, a.amount, a.penalty, a.acceptedDay, a.dueDay]),
     // Phase 9: AI 제안 이력
     ...s.aiLogs.flatMap((l) => [l.tick, l.day, ...(l.cost !== undefined ? [l.cost] : []), ...(l.amount !== undefined ? [l.amount] : [])]),
+    // Phase 10: 연구개발
+    s.research.rp,
+    ...(s.research.activeResearch ? [s.research.activeResearch.remainingHours, s.research.activeResearch.totalHours] : []),
   ];
   return nums.every((n) => Number.isFinite(n));
 }

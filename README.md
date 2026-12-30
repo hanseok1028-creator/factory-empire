@@ -1,7 +1,7 @@
 # FACTORY EMPIRE — 한빛정밀 제1공장
 
 현실형 3D 제조 공장 경영 시뮬레이션 (Next.js App Router + React 19 + TypeScript + Tailwind CSS v4 + Three.js).
-현재 **Phase 1~9 구현 완료** (v0.9.0): 기초 3D 공장 → 카메라 3종·산업용 UI → 모바일 우선(가로 기본) UI · 터치 건설·배치 · 부지 확장 → 생산라인·재고·기계 업그레이드/고장/정비 → 직원 채용·교육·승진·부서/기계 배치·급여 협상·해고 + 3D 작업자 NPC → 다품종 3종 제품 전환 · 품질 등급(S/A/B) 단가 보너스 · 원자재 시세·경기 사이클 · 은행 대출·신용도·이자 · 주간 법인세 · 현금 흐름표 · 파산 위험 경고 → 거래처 5곳 · 결정적 수주 제안 · 최대 3건 진행 계약 · 수동 납품 · 거래처 신뢰도·장기 거래처 +8% · 기한 초과 위약금 → **AI 경영 비서 — 실제 게임 상태 기반 결정적 업무 보고·제안 카드(수리·발주·교육·급여 협상·납품·생산품 전환) 승인 실행 + 선택형 Gemini 직원 대화(키 미설정 시 정직 안내 배너, 가짜 답장 0)**.
+현재 **Phase 1~10 구현 완료** (v0.10.0): 기초 3D 공장 → 카메라 3종·산업용 UI → 모바일 우선(가로 기본) UI · 터치 건설·배치 · 부지 확장 → 생산라인·재고·기계 업그레이드/고장/정비 → 직원 채용·교육·승진·부서/기계 배치·급여 협상·해고 + 3D 작업자 NPC → 다품종 3종 제품 전환 · 품질 등급(S/A/B) 단가 보너스 · 원자재 시세·경기 사이클 · 은행 대출·신용도·이자 · 주간 법인세 · 현금 흐름표 · 파산 위험 경고 → 거래처 5곳 · 결정적 수주 제안 · 최대 3건 진행 계약 · 수동 납품 · 거래처 신뢰도·장기 거래처 +8% · 기한 초과 위약금 → AI 경영 비서 — 실제 게임 상태 기반 결정적 업무 보고·제안 카드(수리·발주·교육·급여 협상·납품·생산품 전환) 승인 실행 + 선택형 Gemini 직원 대화(키 미설정 시 정직 안내 배너, 가짜 답장 0) → **연구개발 · 기술 트리 — 3트랙 9기술(자동화·소재·품질·공정·경영) · 자정 RP 적립 · 연구비/게임 시간 진행 · 완료 시 생산 속도·마모·고장·불량률·출하 단가·품질 기준·관리비·계약 금액·위약금·전력비·신용도에 실제 반영**.
 
 ## 시작하기
 
@@ -17,18 +17,23 @@ npm run start        # 프로덕션 서버: http://localhost:3100
 
 ```bash
 npx tsc --noEmit             # 타입 검사 (오류 0)
-npm run test:sim             # 시뮬레이션 코어 + Phase 4·5·6·7·8·9 단위 테스트 (767개 단언)
+npm run test:sim             # 시뮬레이션 코어 + Phase 4·5·6·7·8·9·10 단위 테스트 (861개 단언)
 npm run verify:phase4        # Phase 4 Playwright 실제 브라우저 검증 (95개 단언 · 모바일 가로 844×390 우선)
 npm run verify:phase5        # Phase 5 Playwright 실제 브라우저 검증 (91개 단언 · 모바일 가로 844×390 우선)
 npm run verify:phase6        # Phase 6 Playwright 실제 브라우저 검증 (66개 단언 · 모바일 가로 844×390 우선)
 npm run verify:phase7        # Phase 7 Playwright 실제 브라우저 검증 (80개 단언 · 모바일 가로 844×390 우선)
 npm run verify:phase8        # Phase 8 Playwright 실제 브라우저 검증 (74개 단언 · 모바일 가로 844×390 우선)
 npm run verify:phase9        # Phase 9 Playwright 실제 브라우저 검증 (55개 단언 · 오프라인 정직 경로 · 모바일 가로 844×390 우선)
+npm run verify:phase10       # Phase 10 Playwright 실제 브라우저 검증 (48개 단언 · 연구 3트랙 9기술 · 완료 효과 · 마이그레이션 · 모바일 가로 844×390 우선)
 # 선택: GEMINI_API_KEY 를 실행 시점 환경변수로만 주입해 실제 LLM 대화 경로 검증 (8개 단언, 키는 파일·로그·커밋에 남지 않음)
 python3 scripts/verify_phase9.py --llm
 ```
 
-`npm run verify:phase4` · `npm run verify:phase5` · `npm run verify:phase6` · `npm run verify:phase7` · `npm run verify:phase8`은 프로덕션 서버를 직접 띄워 검증하고, 끝나면 반드시 종료합니다(포트 3100).
+`npm run verify:phase4` · `npm run verify:phase5` · `npm run verify:phase6` · `npm run verify:phase7` · `npm run verify:phase8` · `npm run verify:phase9` · `npm run verify:phase10`은 프로덕션 서버를 직접 띄워 검증하고, 끝나면 반드시 종료합니다(포트 3100).
+스크린샷: `screenshots/v10-research/`
+- `mobile-landscape-research-tree.png` — 844×390 좌측 연구 드로어 3트랙 기술 노드 (선행 기술·연구비/RP/게임 시간·44px 연구 시작)
+- `mobile-landscape-research-active.png` — 844×390 완료 배지(합금 가공 최적화) + 진행 중 바(비전 품질검사 5% · 남은 9.5h) + 취소 50% 환급 44px
+- `desktop-phase10.png` — 1280×800 PC 반응형 (좌측 레일 연구 패널 · 3트랙 카드 · v0.10.0)
 스크린샷: `screenshots/v9-ai/`
 - `mobile-landscape-ai-proposals.png` — 844×390 AI 보고 모달 업무 보고·제안 탭 (실제 근거 제안 카드·담당 직원·승인 실행/무시 44px)
 - `mobile-landscape-ai-chat.png` — 844×390 직원 대화 탭 + LLM 미연결 정직 안내 배너
@@ -64,7 +69,20 @@ python3 scripts/verify_phase9.py --llm
 - `mobile-portrait-hint.png` — 390×844 세로 + 가로 화면 권장 칩
 - `desktop-responsive.png` — 1280×800 PC 반응형 유지
 
-## 게임 내용 (Phase 1~9)
+## 게임 내용 (Phase 1~10)
+
+- **Phase 10 연구개발 · 기술 트리 (연구)**
+  - **연구 포인트(RP)**: 매일 자정 정산 시 기본 +10 RP + 품질·생산 직원 평균 숙련도 보너스(평균÷10, 최대 +10) + 가동 중 설비 보너스(대당 +2, 최대 +10) 누적 — RP는 현금·원장과 분리되어 현금 불변식에 영향 없음
+  - **3트랙 × 9기술** (`src/lib/sim/research.ts`, 순수 결정적 모듈 · 선행 체인 1→2→3):
+    - 자동화: `auto-feeder` 자동 공급 장치(생산 속도 +12%) → `predictive-maint` 예지 보전 센서(마모율 −25%) → `smart-factory` 스마트 팩토리 관제(전 설비 속도 +20% · 고장 확률 −35%)
+    - 소재·품질: `alloy-opt` 합금 가공 최적화(출하 단가 +6%) → `vision-qc` 비전 품질검사(불량률 −35%) → `nano-coating` 정밀 나노 코팅(출하 단가 +12% · S등급 기준 완화)
+    - 공정·경영: `lean-ops` 린 생산 관리(관리·전기료 −20%) → `erp-sync` ERP 공정 동기화(계약 납품 금액 +8% · 위약금 −25%) → `eco-power` 친환경 자가발전(유지보수/전력비 −35% · 기업 신용도 자정 +0.2)
+  - **연구 진행**: 한 번에 1개 기술만(`activeResearch {techId, remainingHours, totalHours}`). 선행 기술 완료 + `cash ≥ costCash` + `rp ≥ costRp` 확인 후 시작 → 연구비는 `expenseBreakdown.research`로 차감(현금 불변식 유지), RP 차감 → 게임 틱 경과로 남은 시간 감소 → 완료 시 `unlockedTechs` 추가 + 이벤트 로그 + UI 토스트
+  - **연구 취소**: 진행 중 취소 시 연구비 50% 환급(연구개발비·총비용 차감으로 현금 불변식 유지) · RP 미환급
+  - **실제 효과 반영** (`getResearchModifiers(state)`): 엔진 틱(속도·마모·고장·불량률·관리료·전력비·유지보수비·신용도), `economy.ts`(출하 단가·S/A 품질 기준), `clients.ts`(계약 금액·위약금), `selectors.ts`(불량률·유지보수·전력비 표시)
+  - **연구 패널**(좌측 `연구` 메뉴 활성화): RP·완료 기술 수·일일 적립·연구개발비 요약, 3트랙 카드(선행 관계·연구비·RP·게임 시간·효과 라벨), 진행 바·`연구 시작` / `취소 (50% 환급)` 44px 버튼, 시작 불가 사유 표시(선행 기술·RP 부족·자금 부족·다른 연구 진행 중)
+  - **재무·통계·AI 보고 반영**: 손익표에 `연구개발비 (기술 연구)` 행, 통계에 완료 기술 수·RP·연구개발비·기술 효과 배율, AI 보고 스탯·LLM 상태 요약에 research(RP·완료 기술·진행 연구) 추가
+  - v0.9.0 세이브는 `research: { rp: 20, unlockedTechs: [], activeResearch: null }` · `expenseBreakdown.research: 0` 기본값으로 마이그레이션, Phase 10 필드 변조(선행 기술 누락·RP 음수·activeResearch 불일치 등)는 거부
 
 - **Phase 9 AI 경영 비서 (AI 보고)**
   - **결정적 보고·제안 엔진** (`src/lib/sim/aiBriefing.ts`): LLM 0회로 실제 게임 상태(보유 자금·원자재 재고/시세·고장/저내구 기계·피로/만족도/퇴사 위험·진행 계약 D-day/재고·품질 등급·경기 사이클)만 읽어 **직원별 역할 맞춤 보고**(생산부·품질관리부·설비보전·인사·사무)와 **실행 가능한 제안 카드**를 결정적으로 생성 — 없는 수치·사건을 지어내지 않음

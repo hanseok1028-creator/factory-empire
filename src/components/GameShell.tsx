@@ -7,6 +7,7 @@ import { buyRawMaterial, repairMachine, setAutoOrder, toggleMachine, toggleShutt
 import { applyFinanceOp, isBankruptcyRisk, switchProduct } from "@/lib/sim/economy";
 import { applyContractsOp, getDueSoonContracts } from "@/lib/sim/clients";
 import { approveProposal, dismissProposal, getPendingProposalCount } from "@/lib/sim/aiBriefing";
+import { applyResearchOp, TECH_BY_ID } from "@/lib/sim/research";
 import { demolishStructure, placeStructure, purchaseExpansion } from "@/lib/sim/construction";
 import { GAME_MINUTES_PER_REAL_SECOND, PLACEABLES } from "@/lib/sim/constants";
 import { applyStaffOp, getEmployeeDetail } from "@/lib/sim/employees";
@@ -24,6 +25,7 @@ import type {
   GameSpeed,
   PlaceableKind,
   ProductId,
+  ResearchOp,
   SettingsState,
   StaffOp,
 } from "@/lib/sim/types";
@@ -84,6 +86,8 @@ export default function GameShell() {
   const lastSaveAtRef = useRef(0);
   const saveWarnAtRef = useRef(0);
   const buildKindRef = useRef<PlaceableKind | null>(null);
+  /** Phase 10: 직전에 확인한 완료 기술 수 — 증가 시 연구 완료 토스트 */
+  const unlockedCountRef = useRef(0);
 
   const [hydrated, setHydrated] = useState(false);
   const [snap, setSnap] = useState<FactoryEmpireState | null>(null);
@@ -147,6 +151,7 @@ export default function GameShell() {
       buildKindRef.current = null;
       setBuildMode(null);
       setGhost(null);
+      unlockedCountRef.current = st.research.unlockedTechs.length;
       sceneRef.current?.onStateReplaced();
       try {
         setSlots(saveRef.current?.listSlots() ?? []);
@@ -168,11 +173,13 @@ export default function GameShell() {
       const loaded = mgr.loadAutosave();
       const initial = loaded ?? createInitialState();
       stateRef.current = initial;
+      unlockedCountRef.current = initial.research.unlockedTechs.length;
       setSnap(initial);
       setSlots(mgr.listSlots());
     } catch {
       const initial = createInitialState();
       stateRef.current = initial;
+      unlockedCountRef.current = 0;
       setSnap(initial);
     }
     hydratedRef.current = true;
@@ -235,7 +242,19 @@ export default function GameShell() {
       soundAcc += dt;
       if (uiAcc >= 0.12) {
         uiAcc = 0;
-        if (stateRef.current) setSnap(stateRef.current);
+        const cur = stateRef.current;
+        if (cur) {
+          // Phase 10: 연구 완료 감지 → 토스트 + 효과음 (틱 엔진이 완료를 반영한 순간 1회)
+          const doneCount = cur.research.unlockedTechs.length;
+          if (doneCount > unlockedCountRef.current) {
+            const techId = cur.research.unlockedTechs[doneCount - 1];
+            const tech = TECH_BY_ID[techId];
+            if (tech) showToast(`연구 완료 — ${tech.name} · ${tech.effectLabel}`, "good");
+            getSound().playSuccess();
+          }
+          unlockedCountRef.current = doneCount;
+          setSnap(cur);
+        }
       }
       if (soundAcc >= 0.5) {
         soundAcc = 0;
@@ -249,7 +268,7 @@ export default function GameShell() {
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
-  }, []);
+  }, [showToast, getSound]);
 
   /* ─────────────── 4. 3D 씬 초기화 ─────────────── */
   useEffect(() => {
@@ -373,7 +392,7 @@ export default function GameShell() {
   useEffect(() => {
     const w = window as unknown as { __FACTORY_EMPIRE__?: Record<string, unknown> };
     w.__FACTORY_EMPIRE__ = {
-      version: "0.9.0",
+      version: "0.10.0",
       getState: () => stateRef.current,
       getScene: () => sceneRef.current?.getDebug() ?? null,
       getSound: () => soundRef.current?.getDebug() ?? null,
@@ -649,6 +668,24 @@ export default function GameShell() {
     [commit, getSound, showToast],
   );
 
+  /* ─────────────── Phase 10: 연구 시작·취소 핸들러 ─────────────── */
+  const handleResearchOp = useCallback(
+    (op: ResearchOp) => {
+      const cur = stateRef.current;
+      if (!cur) return;
+      const res = applyResearchOp(cur, op);
+      if (!res.ok) {
+        showToast(res.reason ?? "연구 조작에 실패했습니다", "warn");
+        getSound().playError();
+        return;
+      }
+      commit(() => res.state);
+      showToast(res.message ?? (op.type === "start" ? "연구를 시작했습니다" : "연구를 취소했습니다"), "good");
+      getSound().playSuccess();
+    },
+    [commit, getSound, showToast],
+  );
+
   /* ─────────────── Phase 6: 직원(인사) 조작 핸들러 ─────────────── */
   const handleStaffOp = useCallback(
     (op: StaffOp) => {
@@ -892,6 +929,7 @@ export default function GameShell() {
     buildKindRef.current = null;
     setBuildMode(null);
     setGhost(null);
+    unlockedCountRef.current = 0;
     sceneRef.current?.onStateReplaced();
     try {
       saveRef.current?.clearAutosave();
@@ -1154,6 +1192,7 @@ export default function GameShell() {
               onDetailOp={handleDetailOp}
               onStaffOp={handleStaffOp}
               onSwitchProduct={handleSwitchProduct}
+              onResearchOp={handleResearchOp}
             />
           )}
 

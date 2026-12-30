@@ -31,6 +31,7 @@ import {
 import { departmentLabel, getEmployeeDailyPay, getExpectedDailyPay, getStaffSummary, isInDanger, negotiateSalary, roleLabel, trainEmployee } from "./employees";
 import { formatWon } from "./format";
 import { getMaintenancePerDay, getRepairCost } from "./machines";
+import { TECH_BY_ID, TECH_COUNT } from "./research";
 import { appendLog, cloneState } from "./stateUtils";
 import type {
   AiLogEntry,
@@ -627,6 +628,14 @@ export function buildAiBriefing(s: FactoryEmpireState): AiBriefing {
       sub: `직원 ${st.count}명 · 퇴사 위험 ${st.riskCount}명 · 일 급여 ${formatWon(st.dailyPayroll)}`,
       tone: proposals.length > 0 ? "amber" : "plain",
     },
+    {
+      label: "연구 · 기술",
+      value: `${s.research.rp} RP · 완료 ${s.research.unlockedTechs.length}/${TECH_COUNT}`,
+      sub: s.research.activeResearch
+        ? `연구 중 ${TECH_BY_ID[s.research.activeResearch.techId]?.name ?? s.research.activeResearch.techId} · 남은 ${s.research.activeResearch.remainingHours.toFixed(1)}시간`
+        : `연구개발비 ${formatWon(s.company.expenseBreakdown.research)} · 진행 중 연구 없음`,
+      tone: s.research.activeResearch ? "cyan" : "plain",
+    },
   ];
 
   const headline = `${s.clock.day}일차 ${timeLabel} · 자금 ${formatWon(s.company.cash)} · ${cycle.label} · 원자재 시세 ${formatWon(s.economy.materialPrice)}/개 · 품질 ${s.economy.qualityGrade} · 활성 생산 ${prod.code} ${prod.shortName} · 대기 제안 ${proposals.length}건`;
@@ -757,6 +766,15 @@ export interface AiStateSummary {
     avgTrust: number;
   };
   finance: { creditScore: number; loanBalance: number };
+  /** Phase 10: 연구개발 상태 (RP · 완료 기술 · 진행 중 연구) */
+  research: {
+    rp: number;
+    unlockedCount: number;
+    unlockedTechs: string[];
+    totalTechs: number;
+    researchExpense: number;
+    active: { techId: string; name: string; remainingHours: number; totalHours: number } | null;
+  };
   pendingProposals: { id: string; kind: AiProposalKind; title: string; evidence: string }[];
 }
 
@@ -862,6 +880,21 @@ export function buildAiStateSummary(s: FactoryEmpireState): AiStateSummary {
       avgTrust: Math.round(cs.avgTrust * 10) / 10,
     },
     finance: { creditScore: s.finance.creditScore, loanBalance: s.finance.loanBalance },
+    research: {
+      rp: s.research.rp,
+      unlockedCount: s.research.unlockedTechs.length,
+      unlockedTechs: s.research.unlockedTechs.slice(),
+      totalTechs: TECH_COUNT,
+      researchExpense: s.company.expenseBreakdown.research,
+      active: s.research.activeResearch
+        ? {
+            techId: s.research.activeResearch.techId,
+            name: TECH_BY_ID[s.research.activeResearch.techId]?.name ?? s.research.activeResearch.techId,
+            remainingHours: Math.round(s.research.activeResearch.remainingHours * 100) / 100,
+            totalHours: s.research.activeResearch.totalHours,
+          }
+        : null,
+    },
     pendingProposals: generateProposals(s).map((p) => ({ id: p.id, kind: p.kind, title: p.title, evidence: p.evidence })),
   };
 }

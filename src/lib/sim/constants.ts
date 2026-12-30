@@ -338,7 +338,7 @@ export const ROADMAP: RoadmapPhase[] = [
   { phase: 7, title: "제품 판매 · 품질 등급 · 경제 심화", summary: "다품종 3종 전환, 품질 등급(S/A/B) 단가 보너스, 원자재 시세·경기 사이클, 은행 대출·신용도·이자, 주간 법인세, 현금 흐름표, 파산 위험 경고", status: "done" },
   { phase: 8, title: "거래처 · 계약 · 수주", summary: "B2B 거래처 5곳, 결정적 수주 제안, 최대 3건 진행 계약, 수동 납품, 신뢰도·장기 거래처 보너스, 기한 초과 위약금", status: "done" },
   { phase: 9, title: "AI 경영 비서", summary: "실제 게임 상태 기반 결정적 업무 보고·제안 카드(수리·발주·교육·급여 협상·납품·생산품 전환) 승인 실행, 선택형 Gemini 직원 대화(미연결 시 정직 안내)", status: "done" },
-  { phase: 10, title: "연구개발 · 기술 트리", summary: "자동화·소재·공정 기술 연구와 설비 해금", status: "planned" },
+  { phase: 10, title: "연구개발 · 기술 트리", summary: "자동화·소재·품질·공정·경영 3트랙 9개 기술 연구(RP·연구비·게임 시간)와 실제 효과 반영", status: "done" },
   { phase: 11, title: "물류 · 창고 · 운송", summary: "창고 확장, 배송 스케줄, 트럭 운송 관리", status: "planned" },
   { phase: 12, title: "재무 · 회계 · 대출 · 투자", summary: "손익계산서, 현금흐름표, 대출과 설비 투자", status: "planned" },
   { phase: 13, title: "시장 · 경쟁 · 이벤트", summary: "원자재 시세, 경쟁사, 돌발 이벤트와 위기 관리", status: "planned" },
@@ -639,12 +639,12 @@ export const LEFT_MENUS: LeftMenuDef[] = [
   {
     id: "research",
     label: "연구",
-    activePhase: 3,
-    phaseTitle: "Phase 10 예정 — 연구개발 · 기술 트리",
+    activePhase: 10,
+    phaseTitle: "Phase 10 구현 — 연구개발 · 기술 트리",
     phaseSummary: [
-      "자동화·소재·공정 기술 연구",
-      "스마트 팩토리 설비 해금",
-      "연구 포인트와 특허 시스템",
+      "자동화(속도·마모·고장) · 소재·품질(단가·불량·품질) · 공정·경영(비용·계약·신용) 3트랙 9기술",
+      "자정 RP 적립 + 연구비로 연구 시작 · 게임 시간 진행 · 완료 시 즉시 효과 반영",
+      "진행 중 취소 시 연구비 50% 환급 (RP 미환급)",
     ],
   },
 ];

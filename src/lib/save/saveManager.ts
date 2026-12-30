@@ -56,6 +56,7 @@ import {
 } from "../sim/clients";
 import { getMachineBaseCycleTicks, getMachineBasePowerKw } from "../sim/machines";
 import { AI_BRIEFING, isValidProposalId, proposalKindOf } from "../sim/aiBriefing";
+import { createInitialResearch, RESEARCH, TECH_BY_ID, TECH_COUNT } from "../sim/research";
 import type { StorageAdapter } from "./storage";
 
 export const SAVE_FORMAT = "factory-empire-save" as const;
@@ -165,6 +166,11 @@ export function validateStateObject(raw: unknown): FactoryEmpireState {
     return fail("expenseBreakdown.penalty 오류");
   }
   const penalty = (eb.penalty as number | undefined) ?? 0;
+  // Phase 10: v0.9.0 세이브에는 연구개발비가 없다 → 0으로 마이그레이션
+  if (eb.research !== undefined && (!isFiniteNum(eb.research) || (eb.research as number) < 0)) {
+    return fail("expenseBreakdown.research 오류");
+  }
+  const researchExpense = (eb.research as number | undefined) ?? 0;
   if (typeof c.foundedDate !== "string") return fail("foundedDate 누락");
 
   // clock
@@ -796,6 +802,53 @@ export function validateStateObject(raw: unknown): FactoryEmpireState {
     });
   }
 
+  /* ── Phase 10: 연구개발(research) ──
+   * v0.9.0 세이브에는 없다 → rp 20 · unlockedTechs [] · activeResearch null 기본값 보강.
+   * 존재하면 RP 범위 · 완료 기술 id/중복/선행 폐쇄 · 진행 연구(기술·선행·남은/전체 시간)를 엄격히 검증해 변조를 거부한다. */
+  let research: FactoryEmpireState["research"];
+  if (raw.research === undefined) {
+    research = createInitialResearch();
+  } else {
+    if (!isObj(raw.research)) return fail("research 형식 오류");
+    const rs = raw.research;
+    if (!isFiniteNum(rs.rp) || !Number.isInteger(rs.rp) || rs.rp < 0 || rs.rp > RESEARCH.maxRp) {
+      return fail("research.rp 오류 (0 이상 정수)");
+    }
+    if (!Array.isArray(rs.unlockedTechs)) return fail("research.unlockedTechs 형식 오류");
+    if (rs.unlockedTechs.length > TECH_COUNT) return fail(`research.unlockedTechs 개수 상한 초과 (최대 ${TECH_COUNT})`);
+    const unlocked: string[] = [];
+    const seenTech = new Set<string>();
+    for (let i = 0; i < rs.unlockedTechs.length; i++) {
+      const id = rs.unlockedTechs[i];
+      if (typeof id !== "string" || !TECH_BY_ID[id]) return fail(`research.unlockedTechs[${i}] 알 수 없는 기술`);
+      if (seenTech.has(id)) return fail(`research.unlockedTechs[${i}] 중복`);
+      seenTech.add(id);
+      unlocked.push(id);
+    }
+    for (const id of unlocked) {
+      for (const req of TECH_BY_ID[id].requires) {
+        if (!seenTech.has(req)) return fail(`research.unlockedTechs 선행 기술 누락 (${id} ← ${req})`);
+      }
+    }
+    let activeResearch: FactoryEmpireState["research"]["activeResearch"] = null;
+    if (rs.activeResearch !== null) {
+      if (!isObj(rs.activeResearch)) return fail("research.activeResearch 형식 오류");
+      const ar = rs.activeResearch;
+      if (typeof ar.techId !== "string" || !TECH_BY_ID[ar.techId]) return fail("research.activeResearch.techId 오류");
+      const def = TECH_BY_ID[ar.techId];
+      if (seenTech.has(ar.techId)) return fail("research.activeResearch 이미 완료된 기술");
+      for (const req of def.requires) {
+        if (!seenTech.has(req)) return fail(`research.activeResearch 선행 기술 미완료 (${req})`);
+      }
+      if (!isFiniteNum(ar.totalHours) || ar.totalHours !== def.durationHours) return fail("research.activeResearch.totalHours 오류");
+      if (!isFiniteNum(ar.remainingHours) || ar.remainingHours <= 0 || ar.remainingHours > ar.totalHours) {
+        return fail("research.activeResearch.remainingHours 오류");
+      }
+      activeResearch = { techId: def.id, remainingHours: ar.remainingHours, totalHours: ar.totalHours };
+    }
+    research = { rp: rs.rp, unlockedTechs: unlocked, activeResearch };
+  }
+
   return {
     schema: "factory-empire-state",
     version: 1,
@@ -820,6 +873,7 @@ export function validateStateObject(raw: unknown): FactoryEmpireState {
         interest,
         tax,
         penalty,
+        research: researchExpense,
       },
     },
     clock: {
@@ -865,6 +919,7 @@ export function validateStateObject(raw: unknown): FactoryEmpireState {
     contracts,
     aiLogs,
     dismissedProposals,
+    research,
   };
 }
 

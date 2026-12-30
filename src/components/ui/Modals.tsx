@@ -46,6 +46,7 @@ import {
   getUtilization,
 } from "@/lib/sim/selectors";
 import { getDailyPayrollTotal, getStaffSummary } from "@/lib/sim/employees";
+import { getDailyResearchRp, getResearchModifiers, TECH_COUNT, TECH_DEFS } from "@/lib/sim/research";
 import type { CameraMode, ContractsOp, FactoryEmpireState, FinanceOp, GraphicsPreset, SettingsState, Tone } from "@/lib/sim/types";
 import type { SlotMeta } from "@/lib/save/saveManager";
 import { Icon, type IconName } from "./Icons";
@@ -90,7 +91,7 @@ interface ModalHostProps {
 }
 
 const MODAL_META: Record<ModalId, { title: string; subtitle: string; icon: IconName }> = {
-  company: { title: "기업 관리", subtitle: "한빛정밀 · 기업 현황과 14단계 로드맵 (Phase 1~9 완료)", icon: "company" },
+  company: { title: "기업 관리", subtitle: "한빛정밀 · 기업 현황과 14단계 로드맵 (Phase 1~10 완료)", icon: "company" },
   finance: { title: "재무", subtitle: "손익·현금흐름 · 대출·신용 · 시장·경기 (3탭)", icon: "finance" },
   contacts: { title: "거래처", subtitle: "거래처 5곳 · 수주 제안 · 진행 계약 · 납품 (3탭)", icon: "contacts" },
   ai: { title: "AI 보고", subtitle: "실제 상태 기반 결정적 업무 보고·제안 승인 · 직원 대화 (2탭)", icon: "ai" },
@@ -341,7 +342,7 @@ function CompanyContent({ state }: { state: FactoryEmpireState }) {
         </Card>
       </div>
 
-      <Card title="개발 로드맵 — 14단계 (Phase 1~9 구현 완료)">
+      <Card title="개발 로드맵 — 14단계 (Phase 1~10 구현 완료)">
         <div className="grid grid-cols-1 gap-1.5 md:grid-cols-2">
           {ROADMAP.map((p) => {
             const done = p.status === "done";
@@ -501,7 +502,7 @@ function FinanceSummaryTab({ state }: { state: FactoryEmpireState }) {
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
         <Card title={`개당 수익성 (${prod.code} ${prod.shortName})`} right={<span className="text-[10px] text-[var(--dim)]">오늘 시세·품질 반영</span>}>
           <KV k="기준 판매 단가" v={formatWon(margin.basePrice)} />
-          <KV k="적용 출하 단가" v={`${formatWon(margin.unitPrice)} (수요 ×${margin.demandMult.toFixed(2)} · 품질 ${margin.grade} ×${QUALITY_GRADE_LABEL[margin.grade].includes("+12") ? "1.12" : margin.grade === "B" ? "0.92" : "1.00"})`} tone="info" />
+          <KV k="적용 출하 단가" v={`${formatWon(margin.unitPrice)} (수요 ×${margin.demandMult.toFixed(2)} · 품질 ${margin.grade} ×${QUALITY_GRADE_LABEL[margin.grade].includes("+12") ? "1.12" : margin.grade === "B" ? "0.92" : "1.00"}${margin.researchPriceMult !== 1 ? ` · 기술 ×${margin.researchPriceMult.toFixed(2)}` : ""})`} tone="info" />
           <KV k={`원자재비 (${margin.rawPerUnit}개 × ${formatWon(state.economy.materialPrice)})`} v={formatWon(margin.materialCost)} />
           <KV k="가공비 (1공정)" v={formatWon(margin.processingCost)} />
           <KV k="조립비 (2공정)" v={formatWon(margin.assemblyCost)} />
@@ -519,6 +520,11 @@ function FinanceSummaryTab({ state }: { state: FactoryEmpireState }) {
             k="대출 이자 · 법인세 · 계약 위약금"
             v={`이자 ${formatWon(state.company.expenseBreakdown.interest)} · 세금 ${formatWon(state.company.expenseBreakdown.tax)} · 위약금 ${formatWon(state.company.expenseBreakdown.penalty)}`}
             tone={state.company.expenseBreakdown.penalty > 0 ? "bad" : undefined}
+          />
+          <KV
+            k="연구개발비 · 기술 (Phase 10)"
+            v={`누적 ${formatWon(state.company.expenseBreakdown.research)} · RP ${formatNumber(state.research.rp)} · 완료 기술 ${state.research.unlockedTechs.length}/${TECH_COUNT}`}
+            tone={state.research.unlockedTechs.length > 0 ? "good" : undefined}
           />
         </Card>
         <Card title="최근 재무 이벤트" right={<span className="text-[10px] text-[var(--dim)]">최신 14건</span>}>
@@ -965,6 +971,14 @@ function ContactsContent({
                       장기 거래처 +8%
                     </span>
                   )}
+                  {getResearchModifiers(state).contractBonus > 0 && (
+                    <span
+                      data-testid={`offer-erp-${o.id}`}
+                      className="rounded-md border border-[var(--cyan)]/45 bg-[var(--cyan)]/12 px-1.5 py-0.5 text-[9.5px] font-bold text-[var(--cyan)]"
+                    >
+                      ERP 동기화 +{Math.round(getResearchModifiers(state).contractBonus * 100)}%
+                    </span>
+                  )}
                   <span className="font-num ml-auto text-[15px] font-extrabold text-[var(--cyan)]">{formatWon(amount)}</span>
                 </div>
                 <div className="mt-1 text-[11px] leading-relaxed text-[var(--muted)]">
@@ -1295,6 +1309,39 @@ function StatsContent({ state }: { state: FactoryEmpireState }) {
           testId="stats-due-soon"
         />
       </div>
+      <div className="grid grid-cols-2 gap-2 md:grid-cols-4" data-testid="stats-phase10">
+        <Stat
+          label="연구개발 · 완료 기술"
+          value={`${state.research.unlockedTechs.length}/${TECH_COUNT}`}
+          sub={
+            state.research.activeResearch
+              ? `연구 중 ${TECH_DEFS.find((t) => t.id === state.research.activeResearch!.techId)?.name ?? state.research.activeResearch.techId} · 남은 ${state.research.activeResearch.remainingHours.toFixed(1)}h`
+              : "3트랙 9기술 · 진행 중 연구 없음"
+          }
+          tone={state.research.unlockedTechs.length > 0 ? "good" : "plain"}
+          testId="stats-research-done"
+        />
+        <Stat
+          label="연구 포인트 (RP)"
+          value={`${formatNumber(state.research.rp)} RP`}
+          sub={`자정 적립 +${getDailyResearchRp(state).total} RP · 기본 ${getDailyResearchRp(state).base} + 숙련 ${getDailyResearchRp(state).staffBonus} + 설비 ${getDailyResearchRp(state).machineBonus}`}
+          tone="cyan"
+          testId="stats-research-rp"
+        />
+        <Stat
+          label="연구개발비 (누적)"
+          value={formatWon(state.company.expenseBreakdown.research)}
+          sub={`기술 효과 ${getResearchModifiers(state).unlockedCount}종 적용 중`}
+          tone="amber"
+          testId="stats-research-cost"
+        />
+        <Stat
+          label="기술 효과 (속도 · 단가)"
+          value={`×${getResearchModifiers(state).speedMult.toFixed(2)} · ×${getResearchModifiers(state).priceMult.toFixed(2)}`}
+          sub={`마모 ×${getResearchModifiers(state).wearMult.toFixed(2)} · 불량 ×${getResearchModifiers(state).defectMult.toFixed(2)} · 고장 ×${getResearchModifiers(state).failureMult.toFixed(2)}`}
+          testId="stats-research-mods"
+        />
+      </div>
       <Card title="설비별 실적">
         <div className="scroll-thin overflow-x-auto rounded-lg border border-white/8">
           <table className="w-full min-w-[430px] text-[11.5px]">
@@ -1611,7 +1658,7 @@ function SettingsContent({
       {/* 게임 정보 */}
       <section className="flex flex-col gap-2 rounded-xl border border-white/8 bg-white/[0.025] p-3.5 md:flex-row md:items-center">
         <div className="flex-1 text-[10.5px] leading-relaxed text-[var(--dim)]">
-          FACTORY EMPIRE v0.9.0 — Phase 1~9 구현 (모바일 우선 가로 UI · 터치 건설·배치 · 부지 확장 · 설비 내구도·고장·정비·업그레이드 · 생산라인·품질·수동 발주 · 직원 채용·교육·승진·배치·급여·해고 · 3D 작업자 NPC · 다품종 3종·품질 등급(S/A/B)·원자재 시세·경기 사이클·은행 대출·신용도·법인세·현금흐름표·파산 위험 경고 · 거래처 5곳·수주 계약·납품·신뢰도·장기 거래처·위약금 · AI 경영 비서(실제 상태 기반 결정적 보고·제안 승인 실행·선택형 Gemini 직원 대화)).<br />
+          FACTORY EMPIRE v0.10.0 — Phase 1~10 구현 (모바일 우선 가로 UI · 터치 건설·배치 · 부지 확장 · 설비 내구도·고장·정비·업그레이드 · 생산라인·품질·수동 발주 · 직원 채용·교육·승진·배치·급여·해고 · 3D 작업자 NPC · 다품종 3종·품질 등급(S/A/B)·원자재 시세·경기 사이클·은행 대출·신용도·법인세·현금흐름표·파산 위험 경고 · 거래처 5곳·수주 계약·납품·신뢰도·장기 거래처·위약금 · AI 경영 비서(실제 상태 기반 결정적 보고·제안 승인 실행·선택형 Gemini 직원 대화) · 연구개발·기술 트리(3트랙 9기술 · RP 자정 적립 · 연구비/게임 시간 · 실제 효과 반영)).<br />
           저장 스키마 v1 · 저장 데이터는 브라우저 localStorage에만 보관되며 외부로 전송되지 않습니다.
         </div>
         <button

@@ -1,6 +1,6 @@
 # FACTORY EMPIRE — 아키텍처 문서
 
-> 현실형 3D 제조 공장 경영 시뮬레이션. **Phase 1~9 구현 완료** (v0.9.0).
+> 현실형 3D 제조 공장 경영 시뮬레이션. **Phase 1~10 구현 완료** (v0.10.0).
 > **모바일 최우선(mobile-first) · 가로 화면(Landscape) 기본** — PC(1280×800)와 세로(390×844)는 반응형으로 함께 지원한다.
 > 이 문서는 1단계(기술 검토) 산출물에서 출발했으며, 4단계 이후 확장의 기준점 역할을 한다.
 
@@ -214,18 +214,18 @@ factory-empire/
 | 6 | 직원 채용 · 교육 · 승진 · 3D 작업자 | ✅ 완료 | 개별 직원·성장, 채용·교육·승진·부서/기계 배치·급여 협상·교대·해고, 기계별 인력 효과, 일일 급여 정산, 3D 작업자 NPC (`employees.ts`, `workers.ts`, `EmployeeDetail.tsx`) |
 | 7 | 제품 판매 · 품질 등급 · 경제 심화 | ✅ 완료 | 다품종 3종 전환, 품질 등급(S/A/B) 단가, 원자재 시세·경기 사이클, 은행 대출·신용도·이자, 주간 법인세, 현금 흐름표, 파산 위험 경고 (`economy.ts`, `Modals.tsx`) |
 | 8 | 거래처 · 계약 · 수주 | ✅ 완료 | 거래처 5곳, 결정적 수주 제안 풀(3~5건), 최대 3건 진행 계약, 수동 납품(재고 유보), 신뢰도·장기 거래처 +8%, 기한 초과 위약금·신용도, 거래처 모달 3탭, 임박 경고 배지 (`clients.ts`) |
-| 9 | AI 경영 비서 | ⏳ 예정 | 서버 경유 AI 조언(키는 서버 환경 변수로만 주입) |
-| 10 | 연구개발 · 기술 트리 | ⏳ 예정 | 연구 포인트, 기술 해금 |
+| 9 | AI 경영 비서 | ✅ 완료 | 실제 상태 기반 결정적 업무 보고·제안 카드 6종(수리·발주·교육·급여 협상·납품·생산품 전환) 승인 실행·보류, 선택형 Gemini 직원 대화(미연결 시 503 정직 안내), AI 보고 모달 2탭 (`aiBriefing.ts`, `AiBriefingPanel.tsx`) |
+| 10 | 연구개발 · 기술 트리 | ✅ 완료 | 자동화·소재·품질·공정·경영 3트랙 9기술, 자정 RP 적립(기본+숙련+가동 설비), 연구비/게임 시간 진행, 완료 시 속도·마모·고장·불량률·단가·품질 기준·관리비·계약·위약금·전력비·신용도 실제 반영, 취소 50% 환급 (`research.ts`, `LeftMenu.tsx`) |
 | 11 | 물류 · 창고 · 운송 | ⏳ 예정 | 창고 확장, 배차·운송비, 안전재고 정책 |
 | 12 | 재무 · 회계 · 대출 · 투자 | ⏳ 예정 | 손익계산서·현금흐름표·대출 |
 | 13 | 시장 · 경쟁 · 이벤트 | ⏳ 예정 | 원자재 시세, 경쟁사, 돌발 이벤트 |
 | 14 | 다중 공장 · 기업 그룹 · 승급 | ⏳ 예정 | 2호 공장, 지주회사, 최종 목표 |
 
 ### 가짜 버튼 금지 원칙
-- 아직 구현되지 않은 기능(Phase 9~14)은 **눌러도 아무 일도 없는 버튼으로 만들지 않는다.**
-  - 좌측 `건설`(Phase 4)·`기계`(Phase 5)·`생산`(Phase 7)·`직원`(Phase 6)은 모두 실제로 동작하는 조작만 제공한다.
-  - 하단 `거래처`(Phase 8)는 거래처 5곳·수주 제안·진행 계약·납품·위약금이 모두 동작하는 3탭 모달이다.
-  - `연구`는 기술 트리 미리보기와 `Phase 10 예정` 배지의 비활성 목록.
+- 아직 구현되지 않은 기능(Phase 11~14)은 **눌러도 아무 일도 없는 버튼으로 만들지 않는다.**
+  - 좌측 `건설`(Phase 4)·`기계`(Phase 5)·`생산`(Phase 7)·`직원`(Phase 6)·`연구`(Phase 10)는 모두 실제로 동작하는 조작만 제공한다.
+  - 하단 `거래처`(Phase 8)·`AI 보고`(Phase 9)는 모두 동작하는 모달이다.
+  - `연구`는 3트랙 9기술의 연구 시작·진행·취소·완료가 모두 동작하는 패널이다(잠금 미리보기 아님).
   - 하단 `물류` 모달은 현재의 실제 데이터와 `Phase 11 예정` 안내 배너.
   - 설정 모달의 모든 항목(카메라 3종·FOV·감도·자동 저장·3슬롯 저장/불러오기/삭제·JSON 내보내기/불러오기·그래픽 프리셋 3종·소리·새 게임)은 실제 동작한다.
 - 새 게임 초기화·슬롯 삭제는 2단계 확인(한 번 더 누르기)으로 실수를 막는다.
@@ -502,3 +502,47 @@ SaveFile (format: "factory-empire-save", version: 1)
 - 단위 테스트 섹션 11 (전체 767개 단언 중 Phase 9 추가 72개): 초기 제안(교육 2건)·결정성·근거 값·시나리오 6종 제안(담당 직원·비용·근거)·승인 실행 6종(자금/재고/수리/교육/납품/전환 + 현금 불변식)·중복/보류/다음 날 재제안·자금 부족·경영 보고/역할 4종 보고/직원 0명·LLM 상태 요약·v0.8.0 마이그레이션·저장 라운드트립·변조 20종·결정적 240틱.
 - 브라우저 검증 `scripts/verify_phase9.py` 오프라인 55개 단언(모바일 가로 우선 → 승인 7건 전체 흐름 → 새 브라우저 복원 → 변조 거부 → 세로 → PC, pageerror·console.error 0, 포트 3100 종료) · `--llm` 8개 단언(실제 Gemini 응답·상태 인용·게임 상태 불변).
 - 픽스처: `scripts/fixtures/v0.9.0-ai-state.json`(2일차 08:00 · 절단기 고장 12% · 조립기 100% · 프레스 설치 · 자금 ₩39,600,000 · 원자재 6 · 완제품 12 · 원자재 시세 ₩4,200 · 계약 2건(HB-100 8개 D-1 · HP-200 10개 D-3) · 직원 3명(김민수 만족도 38 · 박지훈 · 설비보전 이서준)) — 제안 7건.
+
+---
+
+## 13. Phase 10 — 연구개발 · 기술 트리 (3트랙 9기술 · RP 자정 적립 · 실제 효과 반영)
+
+### 모듈 · 데이터 모델 (스키마 v1 유지)
+- `src/lib/sim/research.ts` — 순수 결정적 모듈(React/Three 비의존): 카탈로그 `TECH_DEFS`(3트랙×9기술) · `getResearchModifiers(state)` · `getDailyResearchRp(state)` · `accrueResearchDay(s)` · `tickResearch(s)` · `getTechStartBlock` · `startResearch` / `cancelResearch` / `applyResearchOp`.
+- 상태에 `research: { rp, unlockedTechs: string[], activeResearch: { techId, remainingHours, totalHours } | null }` 추가(초기 RP 20). `company.expenseBreakdown.research`(연구개발비) 신설. `cloneState`·`isStateFinite`·초기 상태·저장 검증·마이그레이션 반영.
+- 현금·원장 불변식 유지: 연구 시작 시 `expenseBreakdown.research += costCash`, `totalExpenses += costCash`, `cash -= costCash`, `rp -= costRp`. 취소 시 환급액(연구비 50%)만큼 `cash += refund` · `expenseBreakdown.research -= refund` · `totalExpenses -= refund` (RP 미환급). RP 적립은 현금·원장과 완전히 분리.
+
+### RP 자정 적립 (`getDailyResearchRp`)
+- 매일 자정(일차 증가 직후) `baseDailyRp 10 + 품질·생산 직원 평균 숙련도 ÷ 10(반올림, 최대 +10) + 가동 중(enabled & 미고장) 설비 × 2(최대 +10)` RP 누적 + 이벤트 로그. 자정 블록 맨 앞(시장 갱신 직후)에서 기록해 다른 자정 정산 로그 순서를 바꾸지 않는다.
+
+### 기술 카탈로그 (3트랙 × 9노드 · 선행 체인)
+| 트랙 | 티어 1 (RP 20 · 6h) | 티어 2 (RP 40 · 10h) | 티어 3 (RP 70 · 16h) |
+|---|---|---|---|
+| 자동화 | `auto-feeder` 자동 공급 장치 — 생산 속도 +12% (₩800,000) | `predictive-maint` 예지 보전 센서 — 마모율 −25% (₩1,500,000) | `smart-factory` 스마트 팩토리 관제 — 속도 +20% · 고장 확률 −35% (₩3,200,000) |
+| 소재·품질 | `alloy-opt` 합금 가공 최적화 — 출하 단가 +6% (₩900,000) | `vision-qc` 비전 품질검사 — 불량률 −35% (₩1,700,000) | `nano-coating` 정밀 나노 코팅 — 출하 단가 +12% · S/A 기준 +25% 완화 (₩3,500,000) |
+| 공정·경영 | `lean-ops` 린 생산 관리 — 관리·전기료 −20% (₩700,000) | `erp-sync` ERP 공정 동기화 — 계약 금액 +8% · 위약금 −25% (₩1,400,000) | `eco-power` 친환경 자가발전 — 유지보수/전력비 −35% · 자정 신용도 +0.2 (₩3,000,000) |
+
+- 한 번에 1개 기술만(`activeResearch`). 시작 조건: 선행 기술 완료 · `rp ≥ costRp` · `cash ≥ costCash` · 진행 중 연구 없음 · 미완료 기술. 게임 틱마다 `remainingHours -= 1/240`(1틱=0.25분) → 0 이면 `unlockedTechs` 추가 · `activeResearch = null` · 이벤트 로그(`연구 완료 — …`) · UI 토스트(GameShell 루프가 완료 기술 수 증가 감지).
+- 취소: 연구비 50% 환급 · RP 미환급.
+
+### 실제 효과 연결 (`getResearchModifiers`)
+- `engine.ts` 틱: 생산 속도 `wf.speedFactor × speedMult`(직원과 같은 결정적 hash01 0/1/2틱 진행), 마모 `wearPerTick × wf.wearMultiplier × wearMult`, 고장 확률 `getFailureChance × failureMult`, 불량률 `… × defectMult`, 시간당 관리·전기료 `× utilitiesMult`, 전력비 `× powerCostMult`, 자정 유지보수비 `× maintenanceMult`(100원 단위).
+- `economy.ts`: `getEffectiveUnitPrice` = `기준가 × 수요 × 품질등급 × priceMult` · `getProductMargin`/`getUnitMargin` 동일 · `evaluateQualityGrade(defects, inspected, skill, thresholdRelax)`로 S/A 기준 완화(nano-coating +25%: S 2.0→2.5% · A 4.5→5.625%) · `tickFinanceDay` 자정 신용도 +0.2 추가.
+- `clients.ts`: `getOfferAmount`·`acceptOffer` 계약 금액 `× (1 + contractBonus)`(장기 거래처 +8% 뒤에 순차 적용) · `tickContractsDay` 기한 초과 위약금 `× (1 − penaltyReduction)`.
+- `selectors.ts`: 기계 상세·설계 불량률·일 유지보수비·시간당 전력비 표시에 같은 배율, `getFinanceSummary.rows`에 `research: 연구개발비 (기술 연구)` 행.
+- `aiBriefing.ts`: 경영 보고 스탯에 `연구 · 기술`(RP·완료 n/9·진행 중 연구), `buildAiStateSummary.research`(rp·unlockedCount/unlockedTechs·totalTechs·researchExpense·active) 추가.
+
+### UI (모바일 가로 844×390 최우선)
+- 좌측 `연구` 메뉴 활성화(Phase 10, 예정 배지 제거) → `ResearchContent`: 요약(RP·완료 n/9·자정 적립 +N RP·연구개발비·진행 중 요약) + 3트랙 섹션 + 기술 카드(티어·효과 라벨·연구비·RP·게임 시간·선행 관계·상태 배지 완료/연구 중/선행 잠금·시작 불가 사유) + `연구 시작` / `취소 (50% 환급 ₩…)` 44px 버튼 + 진행 바·남은 시간.
+- `data-testid`: `research-panel` · `research-rp` · `research-unlocked-count` · `research-daily-rp` · `research-expense` · `research-track-{automation|materials|process}` · `tech-card-{id}`(data-state done/active/locked/available) · `tech-start-{id}` · `tech-block-{id}` · `tech-progress-{id}` · `tech-progress-label-{id}` · `tech-cancel-{id}` · `tech-done-{id}` · `tech-requires-{id}`.
+- 재무 요약에 `연구개발비 · 기술 (Phase 10)` 행 · 통계에 `stats-phase10` 4지표(완료 기술·RP·연구개발비·기술 효과 배율) · 기업 관리 로드맵 `Phase 1~10 구현 완료` · 하단 바 `Phase 1~10 구현 · v0.10.0`.
+
+### 세이브 (스키마 v1 유지, v0.9.0 → v0.10.0 마이그레이션)
+- v0.9.0 세이브(`research` · `expenseBreakdown.research` 없음) → `research: { rp: 20, unlockedTechs: [], activeResearch: null }` · `expenseBreakdown.research: 0` 기본값 보강.
+- 존재하면: `rp` 0 이상 정수(≤ `RESEARCH.maxRp`) · `unlockedTechs` 배열(고유·유효 id·최대 9·모든 선행 기술 폐쇄) · `activeResearch` null 또는 `{ techId(유효·미완료·선행 폐쇄), remainingHours ∈ (0, totalHours], totalHours === 기술.durationHours }` · `expenseBreakdown.research ≥ 0` 을 엄격 검증해 변조를 거부.
+
+### 검증
+- 단위 테스트 섹션 12 (전체 861개 단언 중 Phase 10 추가 94개): 9기술 카탈로그·선행 체인·효과 수치, 초기 상태·로드맵, 수정자(단일/전체), RP 자정 적립(기본+숙련+설비·상한·현금 불변), 시작 조건 거부(선행·RP·자금·중복·진행 중), 시작/진행/완료(1440틱)/취소 50% 환급, 9기술 실제 효과(속도·마모·고장·불량·단가·S기준·관리비·계약·위약금·유지보수/전력·신용도), v0.9.0 마이그레이션·저장 라운드트립, 변조 거부 24종, AI 보고/상태 요약, 결정적 480틱.
+- 브라우저 검증 `scripts/verify_phase10.py` (48개 단언): 모바일 가로 844×390 최우선(v0.9.0 마이그레이션 → 연구 드로어 3트랙 9카드 → 합금 가공 최적화 시작(자금·RP 차감) → 10x 배속 6게임시간 완료 → 출하 단가 +6% 반영 → 저장·새로고침·새 브라우저 복원) + 진행 중 바·완료 배지 스크린샷·취소 50% 환급 + 변조 거부 3종 + 세로 390×844 + PC 1280×800(재무·통계·로드맵). pageerror·console.error 0, 포트 3100 종료 확인.
+- 픽스처: `scripts/fixtures/v0.9.0-state.json`(2일차 08:00 · 정상 가동 기계 3대 · 자금 ₩39,600,000 · RP 필드 없음 — v0.9.0 세이브 마이그레이션용).
+- 스크린샷 `screenshots/v10-research/`: `mobile-landscape-research-tree.png` · `mobile-landscape-research-active.png` · `desktop-phase10.png`.

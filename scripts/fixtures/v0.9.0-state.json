@@ -1,0 +1,437 @@
+{
+ "schema": "factory-empire-state",
+ "version": 1,
+ "company": {
+  "name": "한빛정밀",
+  "factoryName": "한빛정밀 제1공장",
+  "tier": 1,
+  "foundedDate": "2026-03-02",
+  "cash": 39600000,
+  "totalRevenue": 0,
+  "totalExpenses": 10400000,
+  "expenseBreakdown": {
+   "material": 0,
+   "processing": 0,
+   "assembly": 0,
+   "utilities": 0,
+   "rent": 0,
+   "capital": 10400000,
+   "power": 0,
+   "maintenance": 0,
+   "payroll": 0,
+   "interest": 0,
+   "tax": 0,
+   "penalty": 0
+  }
+ },
+ "clock": {
+  "day": 2,
+  "tickOfDay": 1920,
+  "elapsedTicks": 2880,
+  "carry": 0,
+  "speed": 0
+ },
+ "machines": [
+  {
+   "id": "cutter-1",
+   "facilityId": "machine-cutter-1",
+   "kind": "cutter",
+   "name": "CNC 절단기 #1",
+   "enabled": true,
+   "progressTicks": 0,
+   "cycleTicks": 8,
+   "baseCycleTicks": 8,
+   "unitsDone": 0,
+   "runtimeTicks": 0,
+   "durability": 100,
+   "broken": false,
+   "level": 1,
+   "powerKw": 15
+  },
+  {
+   "id": "assembler-1",
+   "facilityId": "machine-assembler-1",
+   "kind": "assembler",
+   "name": "자동 조립기 #1",
+   "enabled": true,
+   "progressTicks": 0,
+   "cycleTicks": 12,
+   "baseCycleTicks": 12,
+   "unitsDone": 0,
+   "runtimeTicks": 0,
+   "durability": 100,
+   "broken": false,
+   "level": 1,
+   "powerKw": 9
+  },
+  {
+   "id": "m-built-1",
+   "facilityId": "built-1",
+   "kind": "press",
+   "name": "유압 프레스 #1",
+   "enabled": true,
+   "progressTicks": 0,
+   "cycleTicks": 10,
+   "baseCycleTicks": 10,
+   "unitsDone": 0,
+   "runtimeTicks": 0,
+   "durability": 100,
+   "broken": false,
+   "level": 1,
+   "powerKw": 11
+  }
+ ],
+ "inventory": {
+  "rawMaterial": 100,
+  "cutParts": 20,
+  "finishedGoods": 8,
+  "autoOrder": true
+ },
+ "production": {
+  "productId": "hb-100",
+  "unitsProduced": 0,
+  "unitsShipped": 0,
+  "batchesShipped": 0,
+  "deliveriesReceived": 0,
+  "lastBatchRevenue": 0,
+  "defects": 0,
+  "inspected": 0,
+  "manualOrders": 0,
+  "powerKwh": 0,
+  "powerKwTicks": 0
+ },
+ "facilities": {
+  "shutterOpen": false
+ },
+ "eventLog": [
+  {
+   "id": 4,
+   "tick": 2880,
+   "type": "facility",
+   "message": "유압 프레스 #1 설치 완료 — ₩3,800,000 · 위치 (4.5m, -1.5m) · 0° 회전",
+   "amount": -3800000
+  },
+  {
+   "id": 3,
+   "tick": 0,
+   "type": "info",
+   "message": "주요 생산품: HB-100 정밀 브래킷 — 개당 ₩15,000 (배치 5개 단위 출하)"
+  },
+  {
+   "id": 2,
+   "tick": 0,
+   "type": "info",
+   "message": "초기 설비: CNC 절단기 1대 · 자동 조립기 1대 / 초기 재고: 자재 120 · 반제품 12 · 완제품 3"
+  },
+  {
+   "id": 1,
+   "tick": 0,
+   "type": "system",
+   "message": "한빛정밀 제1공장 가동 시작 — 초기 자금 ₩50,000,000 · 소규모 임대 공장 1동"
+  }
+ ],
+ "nextEventId": 5,
+ "settings": {
+  "cameraMode": "manage",
+  "graphics": "balanced",
+  "autosave": true,
+  "shadows": "medium",
+  "sound": false,
+  "lookSensitivity": 1,
+  "fov": 58
+ },
+ "built": [
+  {
+   "id": "built-1",
+   "kind": "press",
+   "x": 4.5,
+   "z": -1.5,
+   "rot": 0,
+   "enabled": true,
+   "installedDay": 2,
+   "purchasePrice": 3800000,
+   "machineId": "m-built-1"
+  }
+ ],
+ "expansion": {
+  "east": false,
+  "north": false
+ },
+ "employees": [
+  {
+   "id": "emp-1",
+   "name": "김민수",
+   "age": 34,
+   "role": "production",
+   "rank": "사원",
+   "department": "production",
+   "salary": 120000,
+   "payType": "daily",
+   "experience": 18,
+   "skill": 42,
+   "efficiency": 0.848,
+   "personality": "성실",
+   "satisfaction": 38,
+   "fatigue": 30,
+   "shift": "day",
+   "assignedMachineId": "cutter-1",
+   "status": "working",
+   "onBreak": false,
+   "dangerHours": 0,
+   "hiredDay": 1
+  },
+  {
+   "id": "emp-2",
+   "name": "박지훈",
+   "age": 41,
+   "role": "quality",
+   "rank": "사원",
+   "department": "quality",
+   "salary": 135000,
+   "payType": "daily",
+   "experience": 24,
+   "skill": 50,
+   "efficiency": 0.936,
+   "personality": "신중",
+   "satisfaction": 70,
+   "fatigue": 6,
+   "shift": "day",
+   "assignedMachineId": null,
+   "status": "idle",
+   "onBreak": false,
+   "dangerHours": 0,
+   "hiredDay": 1
+  },
+  {
+   "id": "emp-3",
+   "name": "이서준",
+   "age": 36,
+   "role": "maintenance",
+   "rank": "사원",
+   "department": "maintenance",
+   "salary": 135000,
+   "payType": "daily",
+   "experience": 30,
+   "skill": 64,
+   "efficiency": 1.001,
+   "personality": "신중",
+   "satisfaction": 75,
+   "fatigue": 5,
+   "shift": "day",
+   "assignedMachineId": null,
+   "status": "idle",
+   "onBreak": false,
+   "dangerHours": 0,
+   "hiredDay": 1
+  }
+ ],
+ "applicants": [
+  {
+   "id": "app-2",
+   "name": "전소민",
+   "age": 33,
+   "role": "office",
+   "rank": "대리",
+   "department": "office",
+   "payType": "daily",
+   "expectedSalary": 157000,
+   "signingBonus": 240000,
+   "skill": 77,
+   "experience": 44,
+   "personality": "까다로움"
+  },
+  {
+   "id": "app-3",
+   "name": "조현우",
+   "age": 45,
+   "role": "production",
+   "rank": "사원",
+   "department": "production",
+   "payType": "daily",
+   "expectedSalary": 134000,
+   "signingBonus": 200000,
+   "skill": 66,
+   "experience": 114,
+   "personality": "까다로움"
+  },
+  {
+   "id": "app-4",
+   "name": "황예린",
+   "age": 39,
+   "role": "office",
+   "rank": "과장",
+   "department": "office",
+   "payType": "daily",
+   "expectedSalary": 178000,
+   "signingBonus": 270000,
+   "skill": 64,
+   "experience": 4,
+   "personality": "활발"
+  }
+ ],
+ "applicantSeq": 4,
+ "economy": {
+  "cycle": "stable",
+  "cycleStartDay": 1,
+  "cycleEndDay": 4,
+  "materialPrice": 4200,
+  "demandMultiplier": 1,
+  "qualityGrade": "A",
+  "qWindowInspected": 40,
+  "qWindowDefects": 1,
+  "nextTaxDay": 8,
+  "taxLastRevenue": 0,
+  "taxLastExpense": 0,
+  "lastTaxAmount": 0,
+  "taxSettlements": 0,
+  "bankruptcyWarned": false
+ },
+ "finance": {
+  "creditScore": 70,
+  "loanBalance": 0,
+  "totalBorrowed": 0,
+  "totalRepaid": 0,
+  "loanCount": 0
+ },
+ "productStock": {
+  "hb-100": 0,
+  "hp-200": 0,
+  "he-300": 0
+ },
+ "clients": [
+  {
+   "id": "daehan",
+   "name": "대한오토모티브",
+   "industry": "자동차 부품",
+   "scale": "대",
+   "preferredProducts": [
+    "hb-100",
+    "hp-200"
+   ],
+   "requiredQuality": "A",
+   "trust": 50,
+   "isLongTerm": false,
+   "completedContracts": 0,
+   "failedContracts": 0
+  },
+  {
+   "id": "sejin",
+   "name": "세진정밀",
+   "industry": "정밀 가공",
+   "scale": "중",
+   "preferredProducts": [
+    "hp-200",
+    "he-300"
+   ],
+   "requiredQuality": "A",
+   "trust": 50,
+   "isLongTerm": false,
+   "completedContracts": 0,
+   "failedContracts": 0
+  },
+  {
+   "id": "hangang",
+   "name": "한강로보틱스",
+   "industry": "로봇·자동화",
+   "scale": "중",
+   "preferredProducts": [
+    "he-300"
+   ],
+   "requiredQuality": "S",
+   "trust": 50,
+   "isLongTerm": false,
+   "completedContracts": 0,
+   "failedContracts": 0
+  },
+  {
+   "id": "next",
+   "name": "넥스트모빌리티",
+   "industry": "전기차·모빌리티",
+   "scale": "소",
+   "preferredProducts": [
+    "hb-100",
+    "he-300"
+   ],
+   "requiredQuality": "B",
+   "trust": 50,
+   "isLongTerm": false,
+   "completedContracts": 0,
+   "failedContracts": 0
+  },
+  {
+   "id": "dongyang",
+   "name": "동양산업기계",
+   "industry": "산업기계",
+   "scale": "대",
+   "preferredProducts": [
+    "hb-100",
+    "hp-200",
+    "he-300"
+   ],
+   "requiredQuality": "B",
+   "trust": 50,
+   "isLongTerm": false,
+   "completedContracts": 0,
+   "failedContracts": 0
+  }
+ ],
+ "contracts": {
+  "offers": [
+   {
+    "id": "offer-1",
+    "clientId": "sejin",
+    "productId": "hp-200",
+    "quantity": 10,
+    "requiredQuality": "A",
+    "deadlineDays": 2,
+    "baseAmount": 360000,
+    "penalty": 72000
+   },
+   {
+    "id": "offer-2",
+    "clientId": "next",
+    "productId": "hb-100",
+    "quantity": 8,
+    "requiredQuality": "B",
+    "deadlineDays": 5,
+    "baseAmount": 127000,
+    "penalty": 25000
+   },
+   {
+    "id": "offer-3",
+    "clientId": "daehan",
+    "productId": "hb-100",
+    "quantity": 20,
+    "requiredQuality": "A",
+    "deadlineDays": 5,
+    "baseAmount": 300000,
+    "penalty": 60000
+   },
+   {
+    "id": "offer-4",
+    "clientId": "next",
+    "productId": "hb-100",
+    "quantity": 8,
+    "requiredQuality": "B",
+    "deadlineDays": 2,
+    "baseAmount": 122000,
+    "penalty": 24000
+   },
+   {
+    "id": "offer-5",
+    "clientId": "hangang",
+    "productId": "he-300",
+    "quantity": 10,
+    "requiredQuality": "S",
+    "deadlineDays": 3,
+    "baseAmount": 670000,
+    "penalty": 134000
+   }
+  ],
+  "active": [],
+  "offerSeq": 6,
+  "contractSeq": 3
+ },
+ "aiLogs": [],
+ "dismissedProposals": []
+}

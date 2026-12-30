@@ -12,7 +12,6 @@ import {
   PLACEABLES,
   PLACEABLE_KINDS,
   PRODUCTS,
-  type LeftMenuDef,
 } from "@/lib/sim/constants";
 import {
   getActiveProduct,
@@ -35,6 +34,15 @@ import {
 } from "@/lib/sim/employees";
 import { formatDurationMinutes, formatNumber, formatWon } from "@/lib/sim/format";
 import {
+  getDailyResearchRp,
+  getResearchProgress,
+  getTechStartBlock,
+  RESEARCH,
+  RESEARCH_TRACKS,
+  TECH_BY_ID,
+  TECH_DEFS,
+} from "@/lib/sim/research";
+import {
   getAverageDesignDefectRate,
   getBrokenMachines,
   getCurrentPowerKw,
@@ -47,7 +55,7 @@ import {
   getUnitMargin,
   getUtilization,
 } from "@/lib/sim/selectors";
-import type { ExpansionSide, FactoryEmpireState, PlaceableKind, ProductId, StaffOp, Tone } from "@/lib/sim/types";
+import type { ExpansionSide, FactoryEmpireState, PlaceableKind, ProductId, ResearchOp, StaffOp, Tone } from "@/lib/sim/types";
 import { Icon, type IconName } from "./Icons";
 import type { LayoutMode } from "./TopBar";
 
@@ -66,7 +74,7 @@ const MENU_PHASE: Record<LeftMenuId, string> = {
   machine: "Phase 5 구현",
   production: "Phase 5·7 구현",
   staff: "Phase 6 구현",
-  research: "Phase 8 예정",
+  research: "Phase 10 구현",
 };
 
 const TONE_TEXT: Record<Tone, string> = {
@@ -175,6 +183,8 @@ interface CategoryPanelProps {
   onStaffOp?: (op: StaffOp) => void;
   /** Phase 7: 생산 패널의 활성 생산품 전환 */
   onSwitchProduct?: (productId: ProductId) => void;
+  /** Phase 10: 연구 패널의 연구 시작·취소 */
+  onResearchOp?: (op: ResearchOp) => void;
 }
 
 export default function CategoryPanel({
@@ -191,6 +201,7 @@ export default function CategoryPanel({
   onDetailOp,
   onStaffOp,
   onSwitchProduct,
+  onResearchOp,
 }: CategoryPanelProps) {
   const menuDef = LEFT_MENUS.find((m) => m.id === menu)!;
   const landscape = layout === "landscape";
@@ -209,7 +220,7 @@ export default function CategoryPanel({
       {menu === "machine" && <MachineContent state={state} selectedId={selectedId} onSelectFacility={onSelectFacility} />}
       {menu === "production" && <ProductionContent state={state} onSelectFacility={onSelectFacility} onDetailOp={onDetailOp} onSwitchProduct={onSwitchProduct} />}
       {menu === "staff" && <StaffContent state={state} onSelectFacility={onSelectFacility} onStaffOp={onStaffOp} />}
-      {menu === "research" && <ResearchContent />}
+      {menu === "research" && <ResearchContent state={state} onResearchOp={onResearchOp} />}
     </>
   );
 
@@ -230,7 +241,7 @@ export default function CategoryPanel({
             </div>
             <div className="leading-tight">
               <div className="text-[14px] font-bold">공장 메뉴</div>
-              <div className="text-[10px] text-[var(--muted)]">{state.company.factoryName} · Phase 1~7</div>
+              <div className="text-[10px] text-[var(--muted)]">{state.company.factoryName} · Phase 1~10</div>
             </div>
             <button
               data-testid="category-close"
@@ -294,33 +305,7 @@ export default function CategoryPanel({
   );
 }
 
-/* ────────────────────────── 공용: 예정 기능 블록 ────────────────────────── */
-function PlannedBlock({ menu, badge }: { menu: LeftMenuDef; badge?: string }) {
-  return (
-    <div className="rounded-xl border border-[var(--amber)]/25 bg-[var(--amber)]/[0.06] p-3" data-testid="phase-badge">
-      <div className="flex items-center gap-2">
-        <span className="inline-flex items-center gap-1 rounded-md border border-[var(--amber)]/45 bg-[var(--amber)]/12 px-2 py-0.5 text-[10px] font-bold text-[var(--amber)]">
-          <Icon name="lock" size={11} />
-          {badge ?? `${menu.phaseTitle.split(" — ")[0]}`}
-        </span>
-        <span className="text-[11px] font-semibold text-[var(--amber)]/90">아직 구현되지 않은 기능</span>
-      </div>
-      <div className="mt-2 text-[12.5px] font-bold text-[var(--text)]">{menu.phaseTitle.split(" — ")[1] ?? menu.phaseTitle}</div>
-      <ul className="mt-2 space-y-1.5">
-        {menu.phaseSummary.map((item) => (
-          <li key={item} className="flex items-start gap-2 text-[11.5px] leading-snug text-[var(--muted)]">
-            <Icon name="lock" size={12} className="mt-0.5 shrink-0 text-[var(--dim)]" />
-            <span>{item}</span>
-          </li>
-        ))}
-      </ul>
-      <div className="mt-2.5 text-[10px] leading-relaxed text-[var(--dim)]">
-        이 단계가 열리면 이 메뉴에서 직접 조작할 수 있습니다. 현재는 잠김 상태로 표시만 됩니다.
-      </div>
-    </div>
-  );
-}
-
+/* ────────────────────────── 공용: 섹션 제목 ────────────────────────── */
 function SectionTitle({ children, right }: { children: React.ReactNode; right?: React.ReactNode }) {
   return (
     <div className="mb-2 mt-1 flex items-center justify-between">
@@ -672,7 +657,7 @@ function ProductionContent({
           </div>
         </div>
         <div className="mt-1.5 text-[9.5px] leading-snug text-[var(--dim)]">
-          기준 {formatWon(margin.basePrice)} × 수요 {eff.demandMult.toFixed(2)} × 품질 {eff.grade} {eff.gradeMult.toFixed(2)} = {formatWon(eff.unitPrice)} · 원자재 {margin.rawPerUnit}개({formatWon(margin.materialCost)}) + 가공 {formatWon(margin.processingCost)} + 조립 {formatWon(margin.assemblyCost)}
+          기준 {formatWon(margin.basePrice)} × 수요 {eff.demandMult.toFixed(2)} × 품질 {eff.grade} {eff.gradeMult.toFixed(2)}{eff.researchPriceMult !== 1 ? ` × 기술 ${eff.researchPriceMult.toFixed(2)}` : ""} = {formatWon(eff.unitPrice)} · 원자재 {margin.rawPerUnit}개({formatWon(margin.materialCost)}) + 가공 {formatWon(margin.processingCost)} + 조립 {formatWon(margin.assemblyCost)}
         </div>
       </div>
 
@@ -1103,38 +1088,183 @@ function StaffContent({
   );
 }
 
-/* ────────────────────────── 연구 ────────────────────────── */
-function ResearchContent() {
-  const menu = LEFT_MENUS.find((m) => m.id === "research")!;
-  const techs = [
-    { name: "5축 CNC 정밀 가공", desc: "절단 정밀도 향상 · 고부가 제품 해금" },
-    { name: "자동화 컨베이어 라인", desc: "공정 간 이송 자동화 · 사이클 단축" },
-    { name: "AOI 자동 품질 검사", desc: "불량률 감소 · 품질 등급 상승" },
-    { name: "스마트 팩토리 MES", desc: "실시간 생산 최적화 · 설비 예지 정비" },
-  ];
+/* ────────────────────────── 연구 (Phase 10: 연구개발 · 기술 트리 3트랙 9기술) ────────────────────────── */
+function ResearchContent({
+  state,
+  onResearchOp,
+}: {
+  state: FactoryEmpireState;
+  onResearchOp?: (op: ResearchOp) => void;
+}) {
+  const rs = state.research;
+  const daily = getDailyResearchRp(state);
+  const active = rs.activeResearch;
+  const activeDef = active ? TECH_BY_ID[active.techId] : null;
+  const activeProgress = active ? getResearchProgress(active) : 0;
+  const doneCount = rs.unlockedTechs.length;
   return (
-    <div className="space-y-3">
-      <div className="flex items-center justify-between rounded-xl border border-white/8 bg-white/[0.03] px-3 py-2.5">
-        <span className="text-[11.5px] font-semibold text-[var(--muted)]">현재 연구 수준</span>
-        <span className="font-num text-[13px] font-bold">
-          Lv.0 <span className="text-[10px] font-semibold text-[var(--dim)]">· 연구 포인트 0</span>
-        </span>
-      </div>
-      <div className="space-y-1.5">
-        {techs.map((t) => (
-          <div key={t.name} className="flex items-center gap-2.5 rounded-lg border border-white/8 border-dashed bg-white/[0.02] px-2.5 py-2">
-            <span className="grid h-7 w-7 shrink-0 place-items-center rounded-md bg-white/5 text-[var(--dim)]">
-              <Icon name="lock" size={13} />
-            </span>
-            <div className="min-w-0 leading-tight">
-              <div className="text-[12px] font-semibold text-[var(--muted)]">{t.name}</div>
-              <div className="text-[10px] text-[var(--dim)]">{t.desc}</div>
+    <div className="space-y-3" data-testid="research-panel">
+      {/* 연구 포인트 · 완료 기술 · 일일 적립 요약 */}
+      <div className="rounded-xl border border-[var(--cyan)]/30 bg-[var(--cyan)]/[0.06] p-3" data-testid="research-summary">
+        <div className="flex items-center justify-between">
+          <span className="text-[11.5px] font-bold text-[var(--text)]">연구 포인트</span>
+          <span data-testid="research-rp" className="font-num text-[15px] font-extrabold text-[var(--cyan)]">
+            {formatNumber(rs.rp)} RP
+          </span>
+        </div>
+        <div className="mt-2 grid grid-cols-3 gap-1.5 text-center">
+          <div className="rounded-lg bg-black/25 px-1 py-1.5">
+            <div className="text-[9px] text-[var(--dim)]">완료 기술</div>
+            <div data-testid="research-unlocked-count" className="font-num text-[12px] font-bold text-[var(--good)]">
+              {doneCount}/{TECH_DEFS.length}
             </div>
-            <span className="ml-auto shrink-0 rounded border border-white/10 px-1.5 py-0.5 text-[9px] font-bold text-[var(--dim)]">Phase 8</span>
           </div>
-        ))}
+          <div className="rounded-lg bg-black/25 px-1 py-1.5">
+            <div className="text-[9px] text-[var(--dim)]">자정 적립</div>
+            <div data-testid="research-daily-rp" className="font-num text-[12px] font-bold text-[var(--cyan)]">
+              +{daily.total} RP
+            </div>
+          </div>
+          <div className="rounded-lg bg-black/25 px-1 py-1.5">
+            <div className="text-[9px] text-[var(--dim)]">연구개발비</div>
+            <div data-testid="research-expense" className="font-num text-[12px] font-bold text-[var(--text)]">
+              {formatWon(state.company.expenseBreakdown.research)}
+            </div>
+          </div>
+        </div>
+        <div className="mt-1.5 text-[9.5px] leading-snug text-[var(--dim)]">
+          자정마다 기본 {daily.base} + 품질·생산 숙련 +{daily.staffBonus} (평균 {daily.staffAvgSkill.toFixed(0)}) + 가동 설비 {daily.runningMachines}대 +{daily.machineBonus} ={" "}
+          <b className="text-[var(--cyan)]">+{daily.total} RP</b>
+        </div>
+        {active && activeDef ? (
+          <div data-testid="research-active-summary" className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-[var(--amber)]/40 bg-[var(--amber)]/[0.08] px-2.5 py-1.5 text-[10.5px]">
+            <span className="min-w-0 truncate font-bold text-[var(--amber)]">연구 중 · {activeDef.name}</span>
+            <span className="font-num shrink-0 font-bold text-[var(--amber-strong)]">
+              {Math.round(activeProgress * 100)}% · 남은 {active.remainingHours.toFixed(1)}h
+            </span>
+          </div>
+        ) : (
+          <div data-testid="research-idle-summary" className="mt-2 text-[10px] leading-snug text-[var(--muted)]">
+            진행 중인 연구가 없습니다 — 아래 3트랙에서 기술을 선택해 연구를 시작하세요. 한 번에 1개 기술만 연구할 수 있습니다.
+          </div>
+        )}
       </div>
-      <PlannedBlock menu={menu} />
+
+      {/* 3트랙 기술 노드 */}
+      {RESEARCH_TRACKS.map((track) => (
+        <section key={track.id} data-testid={`research-track-${track.key}`} data-track={track.id}>
+          <SectionTitle right={<span className="text-[10px] text-[var(--dim)]">{track.desc}</span>}>{track.id}</SectionTitle>
+          <div className="space-y-1.5">
+            {TECH_DEFS.filter((t) => t.track === track.id).map((tech) => {
+              const done = rs.unlockedTechs.includes(tech.id);
+              const researching = active?.techId === tech.id;
+              const block = done ? null : getTechStartBlock(state, tech.id);
+              const prereqMissing = tech.requires.filter((id) => !rs.unlockedTechs.includes(id));
+              const locked = !done && prereqMissing.length > 0;
+              return (
+                <div
+                  key={tech.id}
+                  data-testid={`tech-card-${tech.id}`}
+                  data-state={done ? "done" : researching ? "active" : locked ? "locked" : "available"}
+                  className={`rounded-xl border p-2.5 ${
+                    done
+                      ? "border-[var(--good)]/35 bg-[var(--good)]/[0.06]"
+                      : researching
+                        ? "border-[var(--amber)]/55 bg-[var(--amber)]/[0.08]"
+                        : locked
+                          ? "border-white/8 bg-black/20 opacity-80"
+                          : "border-white/10 bg-white/[0.03]"
+                  }`}
+                >
+                  <div className="flex items-center gap-1.5">
+                    <span
+                      className={`grid h-6 w-6 shrink-0 place-items-center rounded-md ${
+                        done ? "bg-[var(--good)]/15 text-[var(--good)]" : researching ? "bg-[var(--amber)]/15 text-[var(--amber)]" : locked ? "bg-white/5 text-[var(--dim)]" : "bg-[var(--cyan)]/12 text-[var(--cyan)]"
+                      }`}
+                    >
+                      <Icon name={done ? "check" : locked ? "lock" : "research"} size={13} />
+                    </span>
+                    <span className="min-w-0 flex-1 truncate text-[12px] font-bold text-[var(--text)]">{tech.name}</span>
+                    <span className="shrink-0 rounded border border-white/10 px-1 py-0.5 text-[8.5px] font-bold text-[var(--dim)]">T{tech.tier}</span>
+                    {done && (
+                      <span data-testid={`tech-done-${tech.id}`} className="shrink-0 rounded-md border border-[var(--good)]/45 bg-[var(--good)]/12 px-1.5 py-0.5 text-[9px] font-bold text-[var(--good)]">
+                        완료
+                      </span>
+                    )}
+                    {researching && (
+                      <span data-testid={`tech-active-${tech.id}`} className="shrink-0 rounded-md border border-[var(--amber)]/45 bg-[var(--amber)]/12 px-1.5 py-0.5 text-[9px] font-bold text-[var(--amber)]">
+                        연구 중
+                      </span>
+                    )}
+                  </div>
+                  <div className="mt-1 text-[10px] leading-snug text-[var(--muted)]">{tech.effectLabel}</div>
+                  <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[9.5px] text-[var(--dim)]">
+                    <span className="font-num">연구비 {formatWon(tech.costCash)}</span>
+                    <span className="font-num text-[var(--cyan)]">{tech.costRp} RP</span>
+                    <span>게임 {tech.durationHours}시간</span>
+                  </div>
+                  {tech.requires.length > 0 && (
+                    <div className="mt-0.5 text-[9.5px] leading-snug text-[var(--dim)]" data-testid={`tech-requires-${tech.id}`}>
+                      선행: {tech.requires.map((id) => `${TECH_BY_ID[id]?.name ?? id}${rs.unlockedTechs.includes(id) ? " ✓" : ""}`).join(", ")}
+                    </div>
+                  )}
+
+                  {!done && !researching && (
+                    <>
+                      <button
+                        data-testid={`tech-start-${tech.id}`}
+                        disabled={!!block}
+                        onClick={() => onResearchOp?.({ type: "start", techId: tech.id })}
+                        className={`hud-btn mt-2 flex h-11 min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border text-[11.5px] font-bold ${
+                          block
+                            ? "border-white/8 bg-black/25 text-[var(--dim)] opacity-60"
+                            : "border-[var(--cyan)]/50 bg-[var(--cyan)]/10 text-[var(--cyan)] hover:bg-[var(--cyan)]/18"
+                        }`}
+                      >
+                        <Icon name="research" size={13} />
+                        연구 시작
+                      </button>
+                      {block && (
+                        <div data-testid={`tech-block-${tech.id}`} className="mt-1 text-[9.5px] leading-snug text-[var(--amber)]">
+                          {block}
+                        </div>
+                      )}
+                    </>
+                  )}
+
+                  {researching && active && (
+                    <div className="mt-2" data-testid={`tech-progress-${tech.id}`}>
+                      <div className="h-2 w-full overflow-hidden rounded-full bg-white/10">
+                        <div
+                          className="h-full rounded-full bg-gradient-to-r from-[var(--amber)]/70 to-[var(--amber)] transition-[width] duration-200"
+                          style={{ width: `${Math.min(100, Math.max(2, activeProgress * 100))}%` }}
+                        />
+                      </div>
+                      <div className="mt-1 flex items-center justify-between gap-2">
+                        <span data-testid={`tech-progress-label-${tech.id}`} className="font-num text-[10px] font-bold text-[var(--amber-strong)]">
+                          {Math.round(activeProgress * 100)}% · 남은 {active.remainingHours.toFixed(1)}h / {active.totalHours}h
+                        </span>
+                      </div>
+                      <button
+                        data-testid={`tech-cancel-${tech.id}`}
+                        onClick={() => onResearchOp?.({ type: "cancel" })}
+                        className="hud-btn mt-1.5 flex h-11 min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border border-[var(--bad)]/45 bg-[var(--bad)]/10 text-[11.5px] font-bold text-[var(--bad)] hover:bg-[var(--bad)]/18"
+                      >
+                        <Icon name="close" size={13} />
+                        취소 (50% 환급 {formatWon(Math.floor(tech.costCash * RESEARCH.cancelRefundRate))})
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      ))}
+
+      <div className="rounded-lg border border-white/6 bg-black/20 px-3 py-2 text-[10.5px] leading-relaxed text-[var(--dim)]">
+        연구 시작 시 연구비(자금)와 RP가 차감되고 게임 시간이 지나면 완료됩니다. 완료 기술은 생산 속도·마모·고장·불량률·출하 단가·품질 기준·관리비·계약 금액·위약금·전력비·신용도에 즉시 반영됩니다. 진행 중 취소 시 연구비 50% 환급(RP 미환급).
+      </div>
     </div>
   );
 }

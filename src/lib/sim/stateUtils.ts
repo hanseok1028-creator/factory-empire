@@ -34,6 +34,11 @@ export function cloneState(s: FactoryEmpireState): FactoryEmpireState {
     },
     aiLogs: s.aiLogs.map((l) => ({ ...l })),
     dismissedProposals: s.dismissedProposals.slice(),
+    research: {
+      rp: s.research.rp,
+      unlockedTechs: s.research.unlockedTechs.slice(),
+      activeResearch: s.research.activeResearch ? { ...s.research.activeResearch } : null,
+    },
   };
 }
 

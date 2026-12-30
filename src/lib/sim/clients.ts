@@ -7,6 +7,7 @@ import { PRODUCTS } from "./constants";
 import { FINANCE, getProduct } from "./economy";
 import { formatWon } from "./format";
 import { hash01 } from "./machines";
+import { getResearchModifiers } from "./research";
 import { appendLog, cloneState } from "./stateUtils";
 import type {
   ActiveContract,
@@ -137,10 +138,20 @@ export function applyLongTermBonus(baseAmount: number, isLongTerm: boolean): num
   return isLongTerm ? Math.round(baseAmount * (1 + CONTRACTS.longTermBonus)) : baseAmount;
 }
 
-/** 현재 거래처 상태를 반영한 제안 금액 (장기 거래처가 되면 기존 제안에도 자동 +8%) */
-export function getOfferAmount(state: Pick<FactoryEmpireState, "clients">, offer: ContractOffer): number {
+/** Phase 10: ERP 공정 동기화 — 계약 납품 금액 +8% (bonus 0 이면 그대로) */
+export function applyContractBonus(amount: number, bonus: number): number {
+  return bonus > 0 ? Math.round(amount * (1 + bonus)) : amount;
+}
+
+/** Phase 10: 계약 위약금 −25% (기한 초과 정산 시 실제 차감액) */
+export function applyPenaltyReduction(penalty: number, reduction: number): number {
+  return reduction > 0 ? Math.round(penalty * (1 - reduction)) : penalty;
+}
+
+/** 현재 거래처 상태(장기 거래처 +8%)와 ERP 기술(+8%)를 반영한 제안 금액 */
+export function getOfferAmount(state: Pick<FactoryEmpireState, "clients" | "research">, offer: ContractOffer): number {
   const client = state.clients.find((c) => c.id === offer.clientId);
-  return applyLongTermBonus(offer.baseAmount, !!client?.isLongTerm);
+  return applyContractBonus(applyLongTermBonus(offer.baseAmount, !!client?.isLongTerm), getResearchModifiers(state).contractBonus);
 }
 
 /* ────────────────────────── 초기값 ────────────────────────── */
@@ -265,7 +276,8 @@ export function acceptOffer(state: FactoryEmpireState, offerId: string): Contrac
   const dc = draft.contracts;
   dc.offers = dc.offers.filter((o) => o.id !== offerId);
   const dcl = draft.clients.find((cl) => cl.id === client.id)!;
-  const amount = applyLongTermBonus(offer.baseAmount, dcl.isLongTerm);
+  const contractBonus = getResearchModifiers(state).contractBonus;
+  const amount = applyContractBonus(applyLongTermBonus(offer.baseAmount, dcl.isLongTerm), contractBonus);
   const contract: ActiveContract = {
     id: `contract-${dc.contractSeq}`,
     offerId: offer.id,
@@ -281,7 +293,7 @@ export function acceptOffer(state: FactoryEmpireState, offerId: string): Contrac
   dc.contractSeq += 1;
   dc.active.push(contract);
   ensureOfferPoolState(dc);
-  const msg = `수주 계약 체결 — ${dcl.name} · ${productCode(offer.productId)} ${offer.quantity}개 · 계약금 ${formatWon(amount)} · 납품 기한 ${contract.dueDay}일차 (D-${offer.deadlineDays})${dcl.isLongTerm ? " · 장기 거래처 +8%" : ""}`;
+  const msg = `수주 계약 체결 — ${dcl.name} · ${productCode(offer.productId)} ${offer.quantity}개 · 계약금 ${formatWon(amount)} · 납품 기한 ${contract.dueDay}일차 (D-${offer.deadlineDays})${dcl.isLongTerm ? " · 장기 거래처 +8%" : ""}${contractBonus > 0 ? ` · ERP 동기화 +${Math.round(contractBonus * 100)}%` : ""}`;
   appendLog(draft, "contract", msg);
   return { ok: true, state: draft, message: msg };
 }
@@ -370,11 +382,14 @@ export function tickContractsDay(s: FactoryEmpireState): void {
   const overdue = s.contracts.active.filter((a) => s.clock.day > a.dueDay);
   if (overdue.length > 0) {
     s.contracts.active = s.contracts.active.filter((a) => s.clock.day <= a.dueDay);
+    // Phase 10: ERP 공정 동기화 — 위약금 −25%
+    const penaltyReduction = getResearchModifiers(s).penaltyReduction;
     for (const a of overdue) {
       const client = s.clients.find((cl) => cl.id === a.clientId);
-      s.company.expenseBreakdown.penalty += a.penalty;
-      s.company.totalExpenses += a.penalty;
-      s.company.cash -= a.penalty;
+      const penalty = applyPenaltyReduction(a.penalty, penaltyReduction);
+      s.company.expenseBreakdown.penalty += penalty;
+      s.company.totalExpenses += penalty;
+      s.company.cash -= penalty;
       if (client) {
         client.failedContracts += 1;
         client.trust = clamp(client.trust - CONTRACTS.expireTrustLoss, CONTRACTS.trustMin, CONTRACTS.trustMax);
@@ -386,8 +401,8 @@ export function tickContractsDay(s: FactoryEmpireState): void {
       appendLog(
         s,
         "finance",
-        `계약 기한 초과 — ${client?.name ?? "거래처"} · ${productCode(a.productId)} ${a.quantity}개 미납품 (기한 ${a.dueDay}일차) · 위약금 ${formatWon(a.penalty)} 차감 (신뢰도 −${CONTRACTS.expireTrustLoss} · 신용도 −${CONTRACTS.expireCreditLoss})`,
-        -a.penalty,
+        `계약 기한 초과 — ${client?.name ?? "거래처"} · ${productCode(a.productId)} ${a.quantity}개 미납품 (기한 ${a.dueDay}일차) · 위약금 ${formatWon(penalty)} 차감${penaltyReduction > 0 ? ` (ERP −${Math.round(penaltyReduction * 100)}%)` : ""} (신뢰도 −${CONTRACTS.expireTrustLoss} · 신용도 −${CONTRACTS.expireCreditLoss})`,
+        -penalty,
       );
     }
   }

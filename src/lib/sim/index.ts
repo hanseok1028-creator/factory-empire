@@ -15,4 +15,5 @@ export * from "./employees";
 export * from "./economy";
 export * from "./clients";
 export * from "./aiBriefing";
+export * from "./research";
 export * from "./stateUtils";

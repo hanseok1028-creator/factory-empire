@@ -86,6 +86,9 @@ import {
   getAverageDesignDefectRate,
   getCurrentPowerKw,
   getDailyMaintenanceCost,
+  getMachineOpsDetail,
+  getPowerCostPerHour,
+  LEFT_MENUS,
   getBrokenMachines,
   // Phase 6
   EMPLOYEE_ECONOMY,
@@ -189,6 +192,27 @@ import {
   dismissProposal,
   isValidProposalId,
   aiTimeLabel,
+  // Phase 10
+  RESEARCH,
+  RESEARCH_TRACKS,
+  TECH_DEFS,
+  TECH_BY_ID,
+  TECH_COUNT,
+  createInitialResearch,
+  getResearchModifiers,
+  getRunningMachineCount,
+  getResearchStaffSkill,
+  getDailyResearchRp,
+  accrueResearchDay,
+  getResearchProgress,
+  tickResearch,
+  getTechStartBlock,
+  startResearch,
+  cancelResearch,
+  applyResearchOp,
+  applyContractBonus,
+  applyPenaltyReduction,
+  hash01,
   type FactoryEmpireState,
   type PlaceableKind,
   type Vec3,
@@ -288,7 +312,7 @@ section("1. 초기 기업 데이터 일관성");
   check(md.action?.id === "toggle-machine" && md.statusLabel === "가동 중", "절단기 상세: 상태 '가동 중' + 가동 토글 액션");
   const sh = getFacilityDetail(s, "door-shutter")!;
   check(sh.action?.id === "toggle-shutter" && sh.statusLabel === "닫힘", "셔터 상세: 상태 '닫힘' + 열기 액션");
-  check(ROADMAP.length === 14 && ROADMAP.filter((p) => p.status === "done").length === 9 && ROADMAP[7].phase === 8 && ROADMAP[7].title.includes("거래처") && ROADMAP[7].status === "done" && ROADMAP[8].phase === 9 && ROADMAP[8].title.includes("AI") && ROADMAP[8].status === "done", "14단계 로드맵 · 1~9단계 완료 표기 (Phase 9 AI 경영 비서 완료)");
+  check(ROADMAP.length === 14 && ROADMAP.filter((p) => p.status === "done").length === 10 && ROADMAP[7].phase === 8 && ROADMAP[7].title.includes("거래처") && ROADMAP[7].status === "done" && ROADMAP[8].phase === 9 && ROADMAP[8].title.includes("AI") && ROADMAP[8].status === "done" && ROADMAP[9].phase === 10 && ROADMAP[9].title.includes("연구") && ROADMAP[9].status === "done", "14단계 로드맵 · 1~10단계 완료 표기 (Phase 10 연구개발·기술 트리 완료)");
   check(CAMERA_MODES.length === 3, "카메라 모드 3종 정의");
   const mapStartId = s.machines[0].facilityId;
   check(FACILITIES.some((f) => f.id === mapStartId), "기계 ↔ 시설 카탈로그 연결");
@@ -2639,6 +2663,514 @@ section("8. Phase 6 — 직원 채용·교육·승진·배치·기계 효과·�
   const det9A = advanceTicks(sc, 240);
   const det9B = advanceTicks(sc, 240);
   check(JSON.stringify(det9A) === JSON.stringify(det9B) && isStateFinite(det9A), "결정적 시뮬레이션: Phase 9 상태 포함 240틱 완전 동일");
+}
+
+/* ────────────────────────── 12. Phase 10 — 연구개발 · 기술 트리 (3트랙 9기술 · RP · 실제 효과 · 마이그레이션) ────────────────────────── */
+{
+  const s0 = createInitialState();
+  const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
+  const cashInvariant = (s: FactoryEmpireState) =>
+    s.company.cash === INITIAL_CASH + s.company.totalRevenue - s.company.totalExpenses + s.finance.totalBorrowed - s.finance.totalRepaid;
+  const withTechs = (base: FactoryEmpireState, unlockedTechs: string[]): FactoryEmpireState => {
+    const s = clone(base);
+    s.research.unlockedTechs = [...unlockedTechs];
+    return s;
+  };
+  const tamper10 = (mut: (o: Record<string, any>) => void, name: string, base: FactoryEmpireState = s0) => {
+    const obj = clone(base) as Record<string, any>;
+    mut(obj);
+    let threw = false;
+    try {
+      validateStateObject(obj);
+    } catch {
+      threw = true;
+    }
+    check(threw, `Phase 10 변조 거부: ${name}`);
+  };
+  section("12. Phase 10 — 연구개발 · 기술 트리: 9기술 카탈로그 · RP 자정 적립 · 시작/진행/완료/취소 · 실제 효과 · 마이그레이션");
+
+  // 12-1. 카탈로그 — 3트랙 · 9기술 · 선행 체인 · 비용/시간/효과
+  const tracks = TECH_DEFS.map((t) => t.track);
+  check(
+    TECH_COUNT === 9 && TECH_DEFS.length === 9 && RESEARCH_TRACKS.length === 3 &&
+      RESEARCH_TRACKS.map((t) => t.id).join(",") === "자동화,소재·품질,공정·경영",
+    "기술 카탈로그: 3트랙(자동화 · 소재·품질 · 공정·경영) × 9기술",
+  );
+  check(
+    TECH_DEFS.map((t) => t.id).join(",") === "auto-feeder,predictive-maint,smart-factory,alloy-opt,vision-qc,nano-coating,lean-ops,erp-sync,eco-power" &&
+      ["자동화", "소재·품질", "공정·경영"].every((tr) => TECH_DEFS.filter((t) => t.track === tr).length === 3) &&
+      new Set(tracks).size === 3 && Object.keys(TECH_BY_ID).length === 9,
+    "9개 기술 id·트랙별 3개씩 (자동화 ①→②→③ · 소재·품질 ①→②→③ · 공정·경영 ①→②→③)",
+  );
+  check(
+    TECH_DEFS.every((t) => t.costCash > 0 && t.costRp > 0 && t.durationHours > 0 && t.effectLabel.length > 0 && t.description.length > 10 && Object.keys(t.effects).length >= 1 && TECH_BY_ID[t.id] === t) &&
+      TECH_DEFS.every((t, i) => t.tier === ((i % 3) + 1) as 1 | 2 | 3),
+    "모든 기술: 연구비(costCash)·RP(costRp)·게임 시간(durationHours)·effectLabel·effects·description 완비 (티어 1→3)",
+  );
+  check(
+    TECH_DEFS[0].requires.length === 0 && TECH_DEFS[1].requires.join(",") === "auto-feeder" && TECH_DEFS[2].requires.join(",") === "predictive-maint" &&
+      TECH_DEFS[3].requires.length === 0 && TECH_DEFS[4].requires.join(",") === "alloy-opt" && TECH_DEFS[5].requires.join(",") === "vision-qc" &&
+      TECH_DEFS[6].requires.length === 0 && TECH_DEFS[7].requires.join(",") === "lean-ops" && TECH_DEFS[8].requires.join(",") === "erp-sync",
+    "선행 관계: 자동화 auto-feeder→predictive-maint→smart-factory · 소재·품질 alloy-opt→vision-qc→nano-coating · 공정·경영 lean-ops→erp-sync→eco-power",
+  );
+  check(
+    TECH_DEFS[0].effects.speedBonus === 0.12 && TECH_DEFS[1].effects.wearReduction === 0.25 && TECH_DEFS[2].effects.speedBonus === 0.2 && TECH_DEFS[2].effects.failureReduction === 0.35 &&
+      TECH_DEFS[3].effects.priceBonus === 0.06 && TECH_DEFS[4].effects.defectReduction === 0.35 && TECH_DEFS[5].effects.priceBonus === 0.12 && TECH_DEFS[5].effects.qualityThresholdRelax === 0.25 &&
+      TECH_DEFS[6].effects.overheadReduction === 0.2 && TECH_DEFS[7].effects.contractBonus === 0.08 && TECH_DEFS[7].effects.penaltyReduction === 0.25 &&
+      TECH_DEFS[8].effects.powerReduction === 0.35 && TECH_DEFS[8].effects.creditDailyBonus === 0.2,
+    "9기술 효과 수치: 속도 +12%·마모 −25%·속도 +20%/고장 −35%·단가 +6%·불량 −35%·단가 +12%/S기준 완화·관리비 −20%·계약 +8%/위약금 −25%·전력비 −35%/신용도 +0.2",
+  );
+  check(
+    TECH_DEFS[0].effectLabel === "생산 속도 +12%" && TECH_DEFS[1].effectLabel === "기계 마모율 −25%" && TECH_DEFS[2].effectLabel.includes("+20%") && TECH_DEFS[2].effectLabel.includes("−35%") &&
+      TECH_DEFS[5].effectLabel.includes("+12%") && TECH_DEFS[7].effectLabel.includes("+8%") && TECH_DEFS[8].effectLabel.includes("−35%") && TECH_DEFS[8].effectLabel.includes("+0.2"),
+    "효과 라벨 문구가 효과 수치와 일치",
+  );
+
+  // 12-2. 초기 상태 · 로드맵 · 메뉴
+  check(
+    s0.research.rp === 20 && s0.research.unlockedTechs.length === 0 && s0.research.activeResearch === null && JSON.stringify(s0.research) === JSON.stringify(createInitialResearch()),
+    "초기 연구 상태: RP 20 · 완료 기술 0 · 진행 중 연구 없음",
+  );
+  check(s0.company.expenseBreakdown.research === 0 && isStateFinite(s0) && s0.company.cash === INITIAL_CASH, "초기 연구개발비 0 · 수치 유한 · 현금 불변");
+  check(
+    LEFT_MENUS.find((m) => m.id === "research")!.activePhase === 10 && LEFT_MENUS.find((m) => m.id === "research")!.phaseTitle.includes("Phase 10 구현") &&
+      ROADMAP[9].status === "done",
+    "연구 메뉴 Phase 10 활성(더 이상 예정 잠금 아님) · 로드맵 10단계 완료",
+  );
+
+  // 12-3. 수정자 — 미완료면 모두 1/0, 단일·전체 기술 수치
+  const neutral = getResearchModifiers(s0);
+  check(
+    neutral.unlockedCount === 0 && neutral.speedMult === 1 && neutral.wearMult === 1 && neutral.failureMult === 1 && neutral.priceMult === 1 && neutral.defectMult === 1 &&
+      neutral.qualityThresholdRelax === 0 && neutral.utilitiesMult === 1 && neutral.contractBonus === 0 && neutral.penaltyMult === 1 && neutral.maintenanceMult === 1 &&
+      neutral.powerCostMult === 1 && neutral.creditDailyBonus === 0,
+    "미완료 기술 0개: 모든 수정자 중립 (배율 1 · 보너스 0)",
+  );
+  const mAuto = getResearchModifiers(withTechs(s0, ["auto-feeder"]));
+  const mAlloy = getResearchModifiers(withTechs(s0, ["alloy-opt"]));
+  const mVision = getResearchModifiers(withTechs(s0, ["alloy-opt", "vision-qc"]));
+  const mErp = getResearchModifiers(withTechs(s0, ["lean-ops", "erp-sync"]));
+  check(
+    mAuto.speedMult === 1.12 && mAuto.speedBonus === 0.12 && mAlloy.priceMult === 1.06 && mVision.defectMult === 0.65 && mVision.defectReduction === 0.35 &&
+      mErp.contractBonus === 0.08 && mErp.penaltyMult === 0.75 && mErp.utilitiesMult === 0.8,
+    "단일/체인 기술 수정자: 자동 공급 속도 ×1.12 · 합금 단가 ×1.06 · 비전 불량 ×0.65 · ERP 계약 +0.08/위약금 ×0.75 · 린 관리비 ×0.80",
+  );
+  const allTechs = withTechs(s0, TECH_DEFS.map((t) => t.id));
+  const mAll = getResearchModifiers(allTechs);
+  check(
+    mAll.unlockedCount === 9 && mAll.speedMult === 1.32 && mAll.wearMult === 0.75 && mAll.failureMult === 0.65 && mAll.priceMult === 1.18 && mAll.defectMult === 0.65 &&
+      mAll.qualityThresholdRelax === 0.25 && mAll.utilitiesMult === 0.8 && mAll.contractBonus === 0.08 && mAll.penaltyMult === 0.75 && mAll.maintenanceMult === 0.65 &&
+      mAll.powerCostMult === 0.65 && mAll.creditDailyBonus === 0.2,
+    "9기술 전부 완료 수정자: 속도 ×1.32 · 마모 ×0.75 · 고장 ×0.65 · 단가 ×1.18 · 불량 ×0.65 · S기준 +25% · 관리비 ×0.80 · 계약 +8% · 위약금 ×0.75 · 유지보수/전력 ×0.65 · 신용 +0.2",
+  );
+
+  // 12-4. RP 자정 적립 — 기본 10 + 품질·생산 숙련 + 가동 설비
+  const d0 = getDailyResearchRp(s0);
+  check(
+    d0.base === 10 && d0.staffCount === 2 && approx(d0.staffAvgSkill, 46) && d0.staffBonus === 5 && d0.runningMachines === 2 && d0.machineBonus === 4 && d0.total === 19,
+    "초기 일일 RP: 기본 10 + 품질·생산 평균 숙련 46→+5 + 가동 설비 2대→+4 = +19 RP",
+  );
+  const noStaff = clone(s0);
+  noStaff.employees = [];
+  const dNoStaff = getDailyResearchRp(noStaff);
+  const highStaff = clone(s0);
+  highStaff.employees.forEach((e) => (e.skill = 100));
+  const dHigh = getDailyResearchRp(highStaff);
+  const noneRun = clone(s0);
+  noneRun.machines.forEach((m) => (m.enabled = false));
+  const dNone = getDailyResearchRp(noneRun);
+  const oneRun = clone(s0);
+  oneRun.machines[0].broken = true;
+  const dOne = getDailyResearchRp(oneRun);
+  const manyMachines = clone(s0);
+  for (let i = 0; i < 6; i++) manyMachines.machines.push({ ...manyMachines.machines[1], id: `m-extra-${i}`, facilityId: `built-extra-${i}` });
+  const dMany = getDailyResearchRp(manyMachines);
+  check(
+    dNoStaff.staffBonus === 0 && dNoStaff.total === 14 && dHigh.staffBonus === 10 && dHigh.total === 24 && getResearchStaffSkill(s0).count === 2 && approx(getResearchStaffSkill(s0).avgSkill, 46),
+    "RP 보너스: 직원 0명 → 숙련 +0(14) · 숙련 100 → +10(24) · 연구 인력은 품질·생산직만",
+  );
+  check(
+    dNone.machineBonus === 0 && dNone.total === 15 && dOne.runningMachines === 1 && dOne.machineBonus === 2 && dMany.machineBonus === 10 && getRunningMachineCount(s0) === 2,
+    "설비 보너스: 전부 정지 +0 · 1대 고장 → +2 · 8대 가동 → 상한 +10 · 가동 설비 = enabled & 미고장",
+  );
+  const accDraft = clone(s0);
+  const accBefore = { cash: accDraft.company.cash, exp: accDraft.company.totalExpenses };
+  const accGain = accrueResearchDay(accDraft);
+  check(
+    accGain === 19 && accDraft.research.rp === 39 && accDraft.company.cash === accBefore.cash && accDraft.company.totalExpenses === accBefore.exp && accDraft.company.expenseBreakdown.research === 0 &&
+      accDraft.eventLog[0].message.includes("연구 포인트 +19 RP") && accDraft.eventLog[0].message.includes("누적 39 RP"),
+    "accrueResearchDay: RP 20→39 · 현금·원장 불변 · 이벤트 로그 기록",
+  );
+  const beforeMid = advanceTicks(s0, 3840 - 1);
+  const day2 = advanceTicks(s0, 3840);
+  check(beforeMid.research.rp === 20 && beforeMid.clock.day === 1, "자정 전에는 RP 미적립 (1일차 23:59:45 → 20 RP 유지)");
+  check(
+    day2.clock.day === 2 && day2.clock.tickOfDay === 0 && day2.research.rp === 39 && day2.eventLog.some((e) => e.message.includes("연구 포인트 +19 RP")) &&
+      cashInvariant(day2) && isStateFinite(day2),
+    "자정 정산: 2일차 00:00 → RP 20→39 (+19) · 현금 불변식 유지 · 유한",
+  );
+  const threeDays = advanceTicks(s0, 3 * 5760);
+  check(threeDays.clock.day === 4 && threeDays.research.rp >= 20 + 19 * 3 - 6 && threeDays.research.rp > 39 && cashInvariant(threeDays), "3일 운영: RP 지속 누적(3회 자정) · 현금 불변식 유지");
+
+  // 12-5. 시작 조건 — 선행 · RP · 자금 · 중복 · 진행 중 거부
+  check(getTechStartBlock(s0, "auto-feeder") === null && startResearch(s0, "nope").ok === false && startResearch(s0, "nope").reason!.includes("알 수 없는 기술"), "시작 가능 판정: auto-feeder 가능 · 알 수 없는 기술 거부");
+  const blockPrereq = getTechStartBlock(s0, "predictive-maint");
+  check(blockPrereq !== null && blockPrereq.includes("선행 기술 필요") && blockPrereq.includes("자동 공급 장치"), "선행 기술 미완료: predictive-maint 거부 사유에 '선행 기술 필요: 자동 공급 장치'");
+  const resPrereq = startResearch(s0, "predictive-maint");
+  check(!resPrereq.ok && resPrereq.state === s0 && resPrereq.reason!.includes("선행 기술"), "선행 기술 없이 시작 거부 · 상태 불변");
+  const lowRp = clone(s0);
+  lowRp.research.rp = 19;
+  const resRp = startResearch(lowRp, "auto-feeder");
+  check(!resRp.ok && resRp.state === lowRp && resRp.reason!.includes("연구 포인트 부족") && resRp.reason!.includes("19 RP"), "RP 부족(19 < 20) 거부 · 사유에 필요/보유 RP · 상태 불변");
+  const lowCash = clone(s0);
+  lowCash.company.cash = 799_999;
+  const resCash = startResearch(lowCash, "auto-feeder");
+  check(!resCash.ok && resCash.state === lowCash && resCash.reason!.includes("자금 부족") && resCash.reason!.includes("₩800,000"), "자금 부족(₩799,999 < ₩800,000) 거부 · 상태 불변");
+  const already = withTechs(s0, ["auto-feeder"]);
+  const resAlready = startResearch(already, "auto-feeder");
+  check(!resAlready.ok && resAlready.reason!.includes("이미 완료한 기술"), "이미 완료한 기술 재시작 거부");
+
+  const stA = applyResearchOp(s0, { type: "start", techId: "auto-feeder" });
+  const a = stA.state;
+  check(
+    stA.ok && a.research.activeResearch !== null && a.research.activeResearch!.techId === "auto-feeder" && a.research.activeResearch!.remainingHours === 6 && a.research.activeResearch!.totalHours === 6 &&
+      a.research.rp === 0 && a.company.cash === 50_000_000 - 800_000 && a.company.expenseBreakdown.research === 800_000 && a.company.totalExpenses === 800_000 && cashInvariant(a) && isStateFinite(a),
+    "연구 시작: 자동 공급 장치 — 연구비 ₩800,000·RP 20 차감 · activeResearch(6h/6h) · 현금 불변식 유지",
+  );
+  check(
+    a.eventLog[0].message.includes("연구 시작") && a.eventLog[0].message.includes("자동 공급 장치") && a.eventLog[0].amount === -800_000 && a.research.unlockedTechs.length === 0,
+    "연구 시작 이벤트 로그(연구비 부호 포함) · 아직 완료 기술 없음",
+  );
+  const resBusy = startResearch(a, "alloy-opt");
+  check(!resBusy.ok && resBusy.state === a && resBusy.reason!.includes("다른 연구가 진행 중") && resBusy.reason!.includes("자동 공급 장치"), "다른 연구 진행 중 새 연구 거부 · 상태 불변");
+  const fin10 = getFinanceSummary(a);
+  check(
+    fin10.rows.find((r) => r.key === "research")!.amount === 800_000 && fin10.rows.reduce((n, r) => n + r.amount, 0) === a.company.totalExpenses && fin10.cashBalanced,
+    "재무 요약: 연구개발비 행 ₩800,000 · 비용 합계 일치 · 현금 불변식 일치",
+  );
+
+  // 12-6. 진행 → 완료 (게임 시간) — 6시간 = 1440틱
+  const p1 = advanceTicks(a, 240);
+  check(
+    p1.research.activeResearch !== null && approx(p1.research.activeResearch!.remainingHours, 5, 1e-6) && approx(getResearchProgress(p1.research.activeResearch!), 1 / 6, 1e-6) && p1.research.unlockedTechs.length === 0,
+    "1시간(240틱) 경과: 남은 시간 6→5h · 진행도 16.7% · 아직 미완료",
+  );
+  const pNotYet = advanceTicks(a, 6 * 240 - 5);
+  check(pNotYet.research.activeResearch !== null && pNotYet.research.unlockedTechs.length === 0, "완료 5틱 전: 아직 연구 진행 중 · 미해금");
+  const pDone = advanceTicks(a, 6 * 240 + 2);
+  check(
+    pDone.research.activeResearch === null && pDone.research.unlockedTechs.join(",") === "auto-feeder" && pDone.research.rp === 0 && cashInvariant(pDone) && isStateFinite(pDone),
+    "6게임시간(1440틱) 경과: 연구 완료 — unlockedTechs ['auto-feeder'] · activeResearch null · RP 추가 차감 없음 · 현금 불변식",
+  );
+  check(
+    pDone.eventLog.some((e) => e.message.includes("연구 완료") && e.message.includes("자동 공급 장치") && e.message.includes("누적 완료 1/9")),
+    "연구 완료 이벤트 로그 (기술명 · 누적 1/9)",
+  );
+  check(getResearchModifiers(pDone).speedMult === 1.12 && getTechStartBlock(pDone, "predictive-maint")!.includes("연구 포인트 부족"), "완료 즉시 효과 활성(속도 ×1.12) · 다음 티어는 RP 부족으로 대기");
+
+  // 12-7. 취소 — 연구비 50% 환급 · RP 미환급 · 현금 불변식
+  const stAlloy = startResearch(s0, "alloy-opt").state;
+  const cancelled = cancelResearch(stAlloy);
+  check(
+    cancelled.ok && cancelled.state.research.activeResearch === null && cancelled.state.research.unlockedTechs.length === 0 && cancelled.state.research.rp === 0 &&
+      cancelled.state.company.cash === 50_000_000 - 900_000 + 450_000 && cancelled.state.company.expenseBreakdown.research === 450_000 && cancelled.state.company.totalExpenses === 450_000 &&
+      cashInvariant(cancelled.state) && cancelled.refund === 450_000,
+    "연구 취소: 합금 가공 최적화 — 연구비 50% ₩450,000 환급 · 연구개발비/총비용 차감 · RP 20 미환급 · 현금 불변식 유지",
+  );
+  check(
+    cancelled.state.eventLog[0].message.includes("연구 취소") && cancelled.state.eventLog[0].message.includes("₩450,000") && cancelled.state.eventLog[0].amount === 450_000,
+    "연구 취소 이벤트 로그 (환급액)",
+  );
+  const cancelNone = cancelResearch(s0);
+  check(!cancelNone.ok && cancelNone.state === s0 && cancelNone.reason!.includes("진행 중인 연구가 없습니다"), "진행 중 연구 없을 때 취소 거부");
+  const cancelPartial = cancelResearch(advanceTicks(stAlloy, 100));
+  check(cancelPartial.ok && cancelPartial.refund === 450_000 && cashInvariant(cancelPartial.state) && cancelPartial.state.research.unlockedTechs.length === 0, "진행 중(100틱) 취소도 동일 50% 환급 · 미해금 · 현금 불변식");
+
+  // 12-8. 실제 효과 ① 자동화 — 생산 속도 (+12% / +20%)
+  const runBase = advanceTicks(s0, 2400);
+  const runAuto = advanceTicks(withTechs(s0, ["auto-feeder"]), 2400);
+  const runSmart = advanceTicks(withTechs(s0, ["auto-feeder", "predictive-maint", "smart-factory"]), 2400);
+  const asmBase = runBase.machines[1].unitsDone;
+  const asmAuto = runAuto.machines[1].unitsDone;
+  const asmSmart = runSmart.machines[1].unitsDone;
+  check(
+    asmBase === 200 && asmAuto > asmBase && Math.abs(asmAuto / asmBase - 1.12) < 0.08 && asmSmart > asmAuto + 10 && Math.abs(asmSmart / asmBase - 1.32) < 0.1,
+    `생산 속도 반영(2400틱 조립기): 기본 ${asmBase}개 → 자동 공급 ${asmAuto}개(×1.12) → 스마트 팩토리 ${asmSmart}개(×1.32)`,
+  );
+
+  // 12-9. 실제 효과 ② 예지 보전 — 마모 −25%
+  const wearA = advanceTicks(s0, 300);
+  const wearB = advanceTicks(withTechs(s0, ["auto-feeder", "predictive-maint"]), 300);
+  check(
+    wearA.machines[0].runtimeTicks === 300 && wearB.machines[0].runtimeTicks === 300 && approx(wearA.machines[0].durability, 100 - 0.0025 * 300, 1e-6) &&
+      approx(wearB.machines[0].durability, 100 - 0.0025 * 300 * 0.75, 1e-6),
+    `마모 −25% 반영(300틱): 기본 내구도 ${wearA.machines[0].durability.toFixed(4)} → 예지 보전 ${wearB.machines[0].durability.toFixed(4)}`,
+  );
+
+  // 12-10. 실제 효과 ③ 스마트 팩토리 — 고장 확률 −35% (엔진 틱 판정에 실제 반영)
+  {
+    const targetAsm = { ...s0.machines[1], durability: 0, broken: false, level: 1 as const };
+    const pBase = getFailureChance(targetAsm);
+    const pSmart = pBase * getResearchModifiers(withTechs(s0, ["auto-feeder", "predictive-maint", "smart-factory"])).failureMult;
+    let found: { mi: number; tick: number } | null = null;
+    for (let mi = 0; mi < 16 && !found; mi++) {
+      let firstBase = -1;
+      let firstSmart = -1;
+      for (let t = 1; t <= 4000; t++) {
+        const h = hash01(t, mi, 1);
+        if (firstBase < 0 && h < pBase) firstBase = t;
+        if (firstSmart < 0 && h < pSmart) firstSmart = t;
+        if (firstBase >= 0 && firstSmart > firstBase) break;
+      }
+      if (firstBase > 0 && firstSmart > firstBase) found = { mi, tick: firstBase };
+      else if (firstBase > 0 && firstSmart === firstBase) continue;
+      else if (firstBase > 0 && firstSmart < 0) found = { mi, tick: firstBase };
+    }
+    check(found !== null && approx(pBase, 0.006, 1e-12) && approx(pSmart, 0.006 * 0.65, 1e-12), `고장 확률: 내구도 0% 절단기 Lv1 ${pBase} → 스마트 팩토리 ×0.65 = ${pSmart}`);
+    if (found) {
+      const mk = (unlocked: string[]): FactoryEmpireState => {
+        const s = clone(s0);
+        s.research.unlockedTechs = [...unlocked];
+        s.machines = [];
+        for (let i = 0; i < found!.mi; i++) {
+          const dummy = { ...targetAsm, id: `m-dummy-${i}`, facilityId: `built-dummy-${i}`, enabled: false, durability: 100 };
+          s.machines.push(dummy);
+        }
+        s.machines.push({ ...targetAsm });
+        s.inventory.autoOrder = false;
+        s.inventory.cutParts = 5000;
+        s.inventory.finishedGoods = 0;
+        return s;
+      };
+      const fA = advanceTicks(mk([]), found.tick);
+      const fB = advanceTicks(mk(["auto-feeder", "predictive-maint", "smart-factory"]), found.tick);
+      check(
+        fA.machines[found.mi].broken === true && fB.machines[found.mi].broken === false && fA.machines[found.mi].durability === 0 && fB.machines[found.mi].durability === 0,
+        `엔진 고장 판정: 같은 틱(${found.tick})·같은 난수에서 기본은 고장 · 스마트 팩토리는 미고장 (확률 −35% 실제 반영)`,
+      );
+    }
+  }
+
+  // 12-11. 실제 효과 ④ 비전 품질검사 — 불량률 −35%
+  {
+    const mkAsm = (unlocked: string[]): FactoryEmpireState => {
+      const s = clone(s0);
+      s.research.unlockedTechs = [...unlocked];
+      s.machines = [{ ...s0.machines[1], durability: 100, broken: false, progressTicks: 0 }];
+      s.inventory.cutParts = 5000;
+      s.inventory.finishedGoods = 0;
+      s.inventory.autoOrder = false;
+      s.employees = [];
+      return s;
+    };
+    const qA = advanceTicks(mkAsm([]), 4800);
+    const qB = advanceTicks(mkAsm(["alloy-opt", "vision-qc"]), 4800);
+    const dA = getAverageDesignDefectRate(mkAsm([]));
+    const dB = getAverageDesignDefectRate(mkAsm(["alloy-opt", "vision-qc"]));
+    check(
+      qA.production.inspected === 400 && qB.production.inspected === 400 && qB.production.defects < qA.production.defects && qB.production.unitsProduced > qA.production.unitsProduced,
+      `불량률 −35% 반영(400회 검사): 기본 불량 ${qA.production.defects}개 → 비전 품질검사 ${qB.production.defects}개 (양품 ${qA.production.unitsProduced}→${qB.production.unitsProduced})`,
+    );
+    check(approx(dA, 0.035, 1e-9) && approx(dB, 0.035 * 0.65, 1e-9), `설계 불량률 표시: 기본 ${(dA * 100).toFixed(2)}% → 비전 품질검사 ${(dB * 100).toFixed(2)}%`);
+    const opsA = getMachineOpsDetail(mkAsm([]), mkAsm([]).machines[0]);
+    const opsB = getMachineOpsDetail(mkAsm(["alloy-opt", "vision-qc"]), mkAsm(["alloy-opt", "vision-qc"]).machines[0]);
+    check(approx(opsB.defectRate, opsA.defectRate * 0.65, 1e-9), `기계 상세 불량률: ${(opsA.defectRate * 100).toFixed(2)}% → ${(opsB.defectRate * 100).toFixed(2)}%`);
+  }
+
+  // 12-12. 실제 효과 ⑤ 출하 단가 +6% / +12%
+  check(
+    getEffectiveUnitPrice(withTechs(s0, ["alloy-opt"]), "hb-100").unitPrice === 15_900 && getEffectiveUnitPrice(withTechs(s0, ["alloy-opt"]), "hb-100").researchPriceMult === 1.06 &&
+      getEffectiveUnitPrice(withTechs(s0, ["alloy-opt", "nano-coating"]), "hb-100").unitPrice === 17_700 && getEffectiveUnitPrice(withTechs(s0, ["alloy-opt", "nano-coating"]), "hb-100").researchPriceMult === 1.18 &&
+      getEffectiveUnitPrice(s0, "hb-100").unitPrice === 15_000,
+    "출하 단가: 기본 ₩15,000 → 합금 최적화 ₩15,900(+6%) → +나노 코팅 ₩17,700(+18%)",
+  );
+  const shipAlloy = advanceTicks(withTechs(s0, ["alloy-opt"]), 60);
+  check(
+    shipAlloy.production.batchesShipped === 1 && shipAlloy.company.totalRevenue === 79_500 && shipAlloy.eventLog[0].amount === 79_500 && shipAlloy.eventLog[0].message.includes("₩15,900"),
+    "엔진 출하 정산: 합금 최적화 — 5개 × ₩15,900 = ₩79,500 입금 (기본 ₩75,000 대비 +6%)",
+  );
+
+  // 12-13. 실제 효과 ⑥ 정밀 나노 코팅 — S등급 기준 완화 (S 2.0%→2.5%)
+  check(
+    evaluateQualityGrade(3, 100, 50) === "A" && evaluateQualityGrade(3, 100, 50, 0.25) === "S" && evaluateQualityGrade(7, 100, 50) === "B" && evaluateQualityGrade(7, 100, 50, 0.25) === "A" && evaluateQualityGrade(9, 100, 50, 0.25) === "B",
+    "품질 등급 완화: 불량 3%(숙련 50 보정 2.25%) → 기본 A · 나노 코팅 S / 7%(5.25%) → 기본 B · 나노 A / 9%(6.75%) → 나노도 B",
+  );
+  const recA = clone(s0);
+  recA.economy.qWindowInspected = 99;
+  recA.economy.qWindowDefects = 2;
+  const resA = recordInspection(recA, true);
+  const recN = withTechs(s0, ["alloy-opt", "vision-qc", "nano-coating"]);
+  recN.economy.qWindowInspected = 99;
+  recN.economy.qWindowDefects = 2;
+  const resN = recordInspection(recN, true);
+  check(
+    resA.grade === "A" && recA.economy.qualityGrade === "A" && resN.grade === "S" && recN.economy.qualityGrade === "S" && recN.eventLog[0].message.includes("품질 등급 A → S") && recN.eventLog[0].message.includes("기술 기준 완화 +25%"),
+    "recordInspection: 같은 불량 3/100에서 기본 A등급 · 나노 코팅 S등급 (로그에 기술 기준 완화 표시)",
+  );
+
+  // 12-14. 실제 효과 ⑦ 린 생산 관리 — 관리·전기료 −20%
+  const lean240 = advanceTicks(withTechs(s0, ["lean-ops"]), 240);
+  const base240 = advanceTicks(s0, 240);
+  check(
+    base240.company.expenseBreakdown.utilities === 4_000 && lean240.company.expenseBreakdown.utilities === 3_200 && lean240.company.expenseBreakdown.power === base240.company.expenseBreakdown.power,
+    "관리·전기료: 시간당 ₩4,000 → 린 생산 관리 ₩3,200 (−20%) · 전력비는 변동 없음(별도 기술)",
+  );
+
+  // 12-15. 실제 효과 ⑧ ERP 공정 동기화 — 계약 금액 +8% · 위약금 −25%
+  {
+    const offer = s0.contracts.offers[0];
+    const accBase = acceptOffer(s0, offer.id);
+    const erpState = withTechs(s0, ["lean-ops", "erp-sync"]);
+    const accErp = acceptOffer(erpState, offer.id);
+    check(
+      accBase.ok && accBase.state.contracts.active[0].amount === offer.baseAmount && getOfferAmount(s0, offer) === offer.baseAmount &&
+        accErp.ok && accErp.state.contracts.active[0].amount === Math.round(offer.baseAmount * 1.08) && accErp.state.contracts.active[0].amount === getOfferAmount(erpState, offer) &&
+        accErp.state.eventLog[0].message.includes("ERP 동기화 +8%"),
+      `계약 금액: 기본 ₩${offer.baseAmount.toLocaleString()} → ERP 동기화 ₩${Math.round(offer.baseAmount * 1.08).toLocaleString()} (+8%) · 제안 표시 금액도 동일`,
+    );
+    const longBase = clone(s0);
+    const lc = longBase.clients.find((c) => c.id === offer.clientId)!;
+    lc.trust = 85;
+    lc.isLongTerm = true;
+    check(
+      getOfferAmount(longBase, offer) === Math.round(offer.baseAmount * 1.08) &&
+        getOfferAmount(withTechs(longBase, ["lean-ops", "erp-sync"]), offer) === Math.round(Math.round(offer.baseAmount * 1.08) * 1.08),
+      "장기 거래처(+8%)와 ERP(+8%) 중첩: 제안 금액에 순차 반영",
+    );
+    const overdueBase = clone(s0);
+    overdueBase.contracts.active = [
+      { id: "contract-1", offerId: "offer-2", clientId: "next", productId: "hb-100", quantity: 8, requiredQuality: "B", amount: 122_000, penalty: 24_000, acceptedDay: 1, dueDay: 1 },
+    ];
+    overdueBase.contracts.contractSeq = 2;
+    overdueBase.clock.day = 2;
+    overdueBase.clock.tickOfDay = 0;
+    const oBase = clone(overdueBase);
+    tickContractsDay(oBase);
+    const oErp = withTechs(overdueBase, ["lean-ops", "erp-sync"]);
+    const cashBefore = oErp.company.cash;
+    tickContractsDay(oErp);
+    check(
+      oBase.company.expenseBreakdown.penalty === 24_000 && oBase.company.cash === overdueBase.company.cash - 24_000 && oErp.company.expenseBreakdown.penalty === 18_000 &&
+        oErp.company.cash === cashBefore - 18_000 && oErp.eventLog[0].message.includes("위약금 ₩18,000") && oErp.eventLog[0].message.includes("ERP −25%"),
+      "위약금: 기한 초과 ₩24,000 → ERP 동기화 ₩18,000 (−25%) · 실제 차감·로그 반영",
+    );
+    check(applyPenaltyReduction(24_000, 0.25) === 18_000 && applyPenaltyReduction(24_000, 0) === 24_000 && applyContractBonus(100_000, 0.08) === 108_000 && applyContractBonus(100_000, 0) === 100_000, "계약 보너스·위약금 감액 순수 함수");
+  }
+
+  // 12-16. 실제 효과 ⑨ 친환경 자가발전 — 유지보수/전력비 −35% · 신용도 자정 +0.2
+  {
+    const ecoState = withTechs(s0, ["lean-ops", "erp-sync", "eco-power"]);
+    const ecoDay = advanceTicks(ecoState, 3840);
+    const baseDay = advanceTicks(s0, 3840);
+    check(
+      baseDay.company.expenseBreakdown.maintenance === 54_000 && ecoDay.company.expenseBreakdown.maintenance === 35_100 && ecoDay.company.expenseBreakdown.utilities === baseDay.company.expenseBreakdown.utilities * 0.8,
+      `일일 유지보수비: ₩54,000 → 친환경 자가발전 ₩35,100 (−35%) · 관리·전기료 ₩${baseDay.company.expenseBreakdown.utilities.toLocaleString()} → ₩${ecoDay.company.expenseBreakdown.utilities.toLocaleString()} (−20%)`,
+    );
+    const eco240 = advanceTicks(ecoState, 240);
+    const kwh = eco240.production.powerKwh;
+    check(
+      approx(kwh, base240.production.powerKwh, 1e-9) && eco240.company.expenseBreakdown.power === Math.round(kwh * MACHINE_ECONOMY.electricityWonPerKwh * 0.65) &&
+        base240.company.expenseBreakdown.power === Math.round(kwh * MACHINE_ECONOMY.electricityWonPerKwh),
+      `전력비: 같은 소비 ${kwh.toFixed(2)} kWh에서 기본 ₩${base240.company.expenseBreakdown.power.toLocaleString()} → 친환경 자가발전 ₩${eco240.company.expenseBreakdown.power.toLocaleString()} (×0.65)`,
+    );
+    check(
+      getPowerCostPerHour(ecoState) === Math.round(getCurrentPowerKw(ecoState) * MACHINE_ECONOMY.electricityWonPerKwh * 0.65) &&
+        getPowerCostPerHour(s0) === Math.round(getCurrentPowerKw(s0) * MACHINE_ECONOMY.electricityWonPerKwh) && getDailyMaintenanceCost(ecoState) === 35_100 && getDailyMaintenanceCost(s0) === 54_000,
+      "지표 셀렉터(시간당 전력비·일 유지보수비)도 같은 감액 반영",
+    );
+    check(
+      baseDay.finance.creditScore === 70.1 && ecoDay.finance.creditScore === 70.3 && cashInvariant(ecoDay),
+      `기업 신용도 자정: 기본 70→${baseDay.finance.creditScore} (+0.1) → 친환경 자가발전 70→${ecoDay.finance.creditScore} (+0.3, +0.2 추가)`,
+    );
+  }
+
+  // 12-17. v0.9.0 세이브 마이그레이션 · 저장 라운드트립
+  const legacy10 = clone(s0) as Record<string, any>;
+  delete legacy10.research;
+  delete legacy10.company.expenseBreakdown.research;
+  const mig10 = validateStateObject(legacy10);
+  check(
+    mig10.research.rp === 20 && mig10.research.unlockedTechs.length === 0 && mig10.research.activeResearch === null && mig10.company.expenseBreakdown.research === 0 &&
+      mig10.company.cash === s0.company.cash && mig10.employees.length === s0.employees.length && mig10.contracts.offers.length === s0.contracts.offers.length,
+    "v0.9.0 세이브(research·expenseBreakdown.research 없음) → research {rp 20, [], null} · 연구개발비 0 보강 · 기존 상태 유지",
+  );
+  check(JSON.stringify(mig10) === JSON.stringify(s0), "v0.9.0 마이그레이션 결과 = Phase 10 초기 상태와 완전 동일(키 순서 포함)");
+  const mig10Run = advanceTicks(mig10, 3840);
+  check(isStateFinite(mig10Run) && mig10Run.research.rp === 39 && cashInvariant(mig10Run), "마이그레이션된 v0.9.0 세이브에서 진행 정상: 자정 RP 39 · 현금 불변식");
+  const store10 = new MemoryStorageAdapter();
+  const mgr10 = new SaveManager(store10, () => 1_800_000_000_060);
+  mgr10.saveToSlot(1, a);
+  const loaded10 = mgr10.loadFromSlot(1)!;
+  check(JSON.stringify(loaded10) === JSON.stringify(a) && loaded10.research.activeResearch!.techId === "auto-feeder" && loaded10.company.expenseBreakdown.research === 800_000, "진행 중 연구 포함 저장 → 불러오기 JSON 완전 동일");
+  const imported10 = mgr10.importJSON(JSON.stringify({ format: SAVE_FORMAT, version: 1, savedAt: 1, state: legacy10 }));
+  check(imported10.research.rp === 20 && imported10.company.expenseBreakdown.research === 0, "v0.9.0 JSON 파일 불러오기도 Phase 10 마이그레이션");
+  const activeValid = withTechs(s0, ["auto-feeder", "predictive-maint"]);
+  activeValid.research.activeResearch = { techId: "smart-factory", remainingHours: 8.5, totalHours: 16 };
+  const activeValidRound = validateStateObject(clone(activeValid));
+  check(
+    JSON.stringify(activeValidRound) === JSON.stringify(activeValid) && activeValidRound.research.activeResearch!.remainingHours === 8.5,
+    "선행 기술 완료 + 진행 중 연구(remaining 8.5h/16h) 상태 저장 검증 통과 · 키 순서 동일",
+  );
+  const storeActive = new MemoryStorageAdapter();
+  const mgrActive = new SaveManager(storeActive, () => 1_800_000_000_061);
+  mgrActive.saveAutosave(pDone);
+  check(JSON.stringify(mgrActive.loadAutosave()) === JSON.stringify(pDone) && mgrActive.importJSON(mgrActive.exportJSON(pDone)).research.unlockedTechs.join(",") === "auto-feeder", "완료 기술 포함 자동 저장 · JSON 내보내기/불러오기 왕복 동일");
+
+  // 12-18. 변조 거부 — Phase 10 필드
+  tamper10((o) => (o.research = "none"), "research 문자열");
+  tamper10((o) => (o.research = null), "research null");
+  tamper10((o) => (o.research = []), "research 배열");
+  tamper10((o) => (o.research.rp = -1), "rp 음수");
+  tamper10((o) => (o.research.rp = 20.5), "rp 소수");
+  tamper10((o) => (o.research.rp = "20"), "rp 문자열");
+  tamper10((o) => (o.research.rp = RESEARCH.maxRp + 1), "rp 상한 초과");
+  tamper10((o) => (o.research.unlockedTechs = "auto-feeder"), "unlockedTechs 형식");
+  tamper10((o) => (o.research.unlockedTechs = [123]), "unlockedTechs 항목 형식");
+  tamper10((o) => (o.research.unlockedTechs = ["plasma-cannon"]), "unlockedTechs 알 수 없는 기술");
+  tamper10((o) => (o.research.unlockedTechs = ["alloy-opt", "alloy-opt"]), "unlockedTechs 중복");
+  tamper10((o) => (o.research.unlockedTechs = ["predictive-maint"]), "unlockedTechs 선행 기술 누락");
+  tamper10((o) => (o.research.unlockedTechs = ["alloy-opt", "vision-qc", "nano-coating", "lean-ops", "erp-sync", "eco-power", "auto-feeder", "predictive-maint", "smart-factory", "auto-feeder"]), "unlockedTechs 10개 상한 초과");
+  tamper10((o) => (o.research.activeResearch = "auto-feeder"), "activeResearch 문자열");
+  tamper10((o) => (o.research.activeResearch = {}), "activeResearch 빈 객체");
+  tamper10((o) => (o.research.activeResearch = { techId: "plasma-cannon", remainingHours: 1, totalHours: 1 }), "activeResearch 알 수 없는 기술");
+  tamper10((o) => (o.research.activeResearch = { techId: "predictive-maint", remainingHours: 5, totalHours: 10 }), "activeResearch 선행 기술 미완료");
+  tamper10((o) => (o.research.activeResearch = { techId: "auto-feeder", remainingHours: 5, totalHours: 5 }), "activeResearch totalHours 불일치(5≠6)");
+  tamper10((o) => (o.research.activeResearch = { techId: "auto-feeder", remainingHours: 0, totalHours: 6 }), "activeResearch remainingHours 0");
+  tamper10((o) => (o.research.activeResearch = { techId: "auto-feeder", remainingHours: -1, totalHours: 6 }), "activeResearch remainingHours 음수");
+  tamper10((o) => (o.research.activeResearch = { techId: "auto-feeder", remainingHours: 7, totalHours: 6 }), "activeResearch remainingHours > totalHours");
+  tamper10((o) => (o.research.unlockedTechs = ["auto-feeder"]), "이미 완료된 기술이 activeResearch", a);
+  tamper10((o) => (o.company.expenseBreakdown.research = -1), "expenseBreakdown.research 음수");
+  tamper10((o) => (o.company.expenseBreakdown.research = "0"), "expenseBreakdown.research 문자열");
+
+  // 12-19. AI 보고·상태 요약 연동
+  {
+    const br0 = buildAiBriefing(s0);
+    const brA = buildAiBriefing(a);
+    const st0 = br0.stats.find((x) => x.label === "연구 · 기술")!;
+    const stA = brA.stats.find((x) => x.label === "연구 · 기술")!;
+    check(
+      !!st0 && st0.value === "20 RP · 완료 0/9" && (st0.sub ?? "").includes("연구개발비 ₩0") && !!stA && stA.value === "0 RP · 완료 0/9" && (stA.sub ?? "").includes("자동 공급 장치") && (stA.sub ?? "").includes("남은 6.0시간") && brA.stats.length === 7,
+      "AI 경영 보고: '연구 · 기술' 스탯 — 20 RP·완료 0/9 → 진행 중 자동 공급 장치·남은 6.0시간",
+    );
+    const sum0 = buildAiStateSummary(s0);
+    const sumA = buildAiStateSummary(a);
+    const sumDone = buildAiStateSummary(pDone);
+    check(
+      sum0.research.rp === 20 && sum0.research.unlockedCount === 0 && sum0.research.totalTechs === 9 && sum0.research.active === null && sum0.research.researchExpense === 0 &&
+        sumA.research.rp === 0 && sumA.research.researchExpense === 800_000 && sumA.research.active !== null && sumA.research.active!.techId === "auto-feeder" &&
+        sumA.research.active!.name === "자동 공급 장치" && sumA.research.active!.remainingHours === 6 && sumA.research.active!.totalHours === 6 &&
+        sumDone.research.unlockedTechs.join(",") === "auto-feeder" && sumDone.research.unlockedCount === 1 && sumDone.research.active === null,
+      "LLM 상태 요약: research(RP·연구개발비·완료 기술·진행 중 연구) 실제 값 1:1 반영",
+    );
+    check(JSON.stringify(sumA).length < 24_000 && JSON.stringify(buildAiStateSummary(clone(a))) === JSON.stringify(sumA), "상태 요약 결정적 · 24KB 이내");
+  }
+
+  // 12-20. 결정적 동작 (진행 중 연구 · 완료 기술 포함 480틱 완전 동일)
+  const det10A = advanceTicks(a, 480);
+  const det10B = advanceTicks(a, 480);
+  check(JSON.stringify(det10A) === JSON.stringify(det10B) && isStateFinite(det10A) && det10A.research.activeResearch !== null, "결정적 시뮬레이션: Phase 10 상태 포함 480틱 완전 동일");
+  const det10C = advanceTicks(withTechs(s0, ["auto-feeder", "predictive-maint", "alloy-opt", "lean-ops"]), 480);
+  check(JSON.stringify(det10C) === JSON.stringify(advanceTicks(withTechs(s0, ["auto-feeder", "predictive-maint", "alloy-opt", "lean-ops"]), 480)) && cashInvariant(det10C), "완료 기술 효과 포함 480틱 결정적 · 현금 불변식 유지");
 }
 
 /* ────────────────────────── 결과 ────────────────────────── */

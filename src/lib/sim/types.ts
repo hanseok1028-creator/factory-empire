@@ -102,6 +102,114 @@ export interface AiLogEntry {
   amount?: number;
 }
 
+/* ────────────────────────── Phase 10: 연구개발 · 기술 트리 ────────────────────────── */
+export type ResearchTrack = "자동화" | "소재·품질" | "공정·경영";
+
+/** Phase 10: 기술 1종의 수치 효과 (모두 가산 합산, 배율은 research.ts 가 계산) */
+export interface ResearchTechEffects {
+  /** 생산 속도 + (예: 0.12 = +12%) */
+  speedBonus?: number;
+  /** 기계 마모율 − (예: 0.25 = −25%) */
+  wearReduction?: number;
+  /** 고장 확률 − */
+  failureReduction?: number;
+  /** 출하 단가 + */
+  priceBonus?: number;
+  /** 불량률 − */
+  defectReduction?: number;
+  /** S/A 품질 등급 기준 완화 (+) */
+  qualityThresholdRelax?: number;
+  /** 관리·전기료 − */
+  overheadReduction?: number;
+  /** 계약 납품 금액 + */
+  contractBonus?: number;
+  /** 위약금 − */
+  penaltyReduction?: number;
+  /** 유지보수·전력비 − */
+  powerReduction?: number;
+  /** 자정 신용도 추가 상승 (+0.2) */
+  creditDailyBonus?: number;
+}
+
+/** Phase 10: 연구 기술 노드 1개 (결정적 카탈로그) */
+export interface ResearchTechDef {
+  id: string;
+  name: string;
+  track: ResearchTrack;
+  tier: 1 | 2 | 3;
+  /** 연구비 (원) — 시작 시 자금 차감 */
+  costCash: number;
+  /** 필요 연구 포인트 (RP) — 시작 시 차감 */
+  costRp: number;
+  /** 소요 게임 시간 (시간) */
+  durationHours: number;
+  /** 선행 기술 id 목록 (모두 완료되어야 시작 가능) */
+  requires: string[];
+  /** 효과 한 줄 요약 */
+  effectLabel: string;
+  effects: ResearchTechEffects;
+  description: string;
+}
+
+/** Phase 10: 진행 중인 연구 1건 (한 번에 1개만) */
+export interface ActiveResearch {
+  techId: string;
+  /** 남은 게임 시간 (시간) */
+  remainingHours: number;
+  /** 시작 시점의 총 소요 시간 (시간) */
+  totalHours: number;
+}
+
+/** Phase 10: 연구개발 상태 (RP · 완료 기술 · 진행 중 연구) */
+export interface ResearchState {
+  /** 연구 포인트 (자정 정산으로 적립) */
+  rp: number;
+  /** 완료한 기술 id (획득 순서) */
+  unlockedTechs: string[];
+  /** 진행 중인 연구 (없으면 null) */
+  activeResearch: ActiveResearch | null;
+}
+
+/** Phase 10: 연구 조작 (시작 · 취소) */
+export type ResearchOp = { type: "start"; techId: string } | { type: "cancel" };
+
+/** Phase 10: 완료 기술을 실제 계산에 반영하기 위한 수정자 묶음 (getResearchModifiers 산출) */
+export interface ResearchModifiers {
+  unlockedCount: number;
+  speedBonus: number;
+  /** 생산 속도 배율 (1 + speedBonus) */
+  speedMult: number;
+  wearReduction: number;
+  /** 마모 배율 (1 − wearReduction) */
+  wearMult: number;
+  failureReduction: number;
+  /** 고장 확률 배율 */
+  failureMult: number;
+  priceBonus: number;
+  /** 출하 단가 배율 */
+  priceMult: number;
+  defectReduction: number;
+  /** 불량률 배율 */
+  defectMult: number;
+  qualityThresholdRelax: number;
+  /** S/A 등급 기준 배율 (1 + relax) */
+  qualityThresholdMult: number;
+  overheadReduction: number;
+  /** 관리·전기료 배율 */
+  utilitiesMult: number;
+  contractBonus: number;
+  penaltyReduction: number;
+  /** 위약금 배율 */
+  penaltyMult: number;
+  powerReduction: number;
+  /** 유지보수비 배율 */
+  maintenanceMult: number;
+  /** 전력비 배율 */
+  powerCostMult: number;
+  /** 자정 신용도 추가 상승 */
+  creditDailyBonus: number;
+}
+
 /* ────────────────────────── Phase 8: 거래처 · 계약 · 납품 ────────────────────────── */
 export type ClientScale = "소" | "중" | "대";
 
@@ -363,6 +471,8 @@ export interface CompanyState {
     tax: number;
     /** Phase 8: 거래처 계약 기한 초과 위약금 */
     penalty: number;
+    /** Phase 10: 연구개발비 (기술 연구 시작 시 차감 · 취소 시 50% 환급 차감) */
+    research: number;
   };
 }
 
@@ -484,6 +594,8 @@ export interface FactoryEmpireState {
   aiLogs: AiLogEntry[];
   /** Phase 9: 보류(무시)한 제안 id 목록 (최신이 앞 · 최대 200건) */
   dismissedProposals: string[];
+  /** Phase 10: 연구개발 · 기술 트리 상태 */
+  research: ResearchState;
 }
 
 /** Phase 5: 기계 상세 조작 정보 (수리·업그레이드) */

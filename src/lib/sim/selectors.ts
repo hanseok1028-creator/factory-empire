@@ -35,6 +35,7 @@ import {
   getRepairCost,
   getUpgradeCost,
 } from "./machines";
+import { getResearchModifiers } from "./research";
 import type {
   FacilityDef,
   FacilityDetail,
@@ -97,7 +98,7 @@ export function getProfitMargin(s: Pick<FactoryEmpireState, "company">): number 
 
 /** 개당 수익성 — 상태를 주면 오늘 시세·수요·품질 배율을 반영한 활성 제품(또는 지정 제품) 기준 */
 export function getUnitMargin(
-  s?: Pick<FactoryEmpireState, "production" | "economy">,
+  s?: Pick<FactoryEmpireState, "production" | "economy" | "research">,
   productId?: ProductId,
 ): { revenue: number; cost: number; margin: number; rate: number } {
   if (s) {
@@ -186,6 +187,7 @@ export function getMachineOpsDetail(s: FactoryEmpireState, m: MachineState): Mac
   if (upgradeCost === null) upgradeReason = "최대 레벨 (Lv 3)";
   else if (s.company.cash < upgradeCost) upgradeReason = `자금 부족 (${formatWon(upgradeCost)})`;
   const wf = getMachineWorkforce(s, m.id);
+  const mods = getResearchModifiers(s);
   return {
     machineId: m.id,
     level: m.level,
@@ -194,7 +196,7 @@ export function getMachineOpsDetail(s: FactoryEmpireState, m: MachineState): Mac
     broken: m.broken,
     powerKw: getEffectivePowerKw(m),
     basePowerKw: m.powerKw,
-    defectRate: wf.count > 0 ? getEffectiveDefectRate(s, m) : getDefectRate(m),
+    defectRate: Math.min(MACHINE_ECONOMY.defectRateCap, (wf.count > 0 ? getEffectiveDefectRate(s, m) : getDefectRate(m)) * mods.defectMult),
     baseDefectRate: getBaseDefectRate(m.kind),
     workforce: {
       count: wf.count,
@@ -211,7 +213,7 @@ export function getMachineOpsDetail(s: FactoryEmpireState, m: MachineState): Mac
     upgradeReason,
     nextLevel,
     nextCycleTicks: nextLevel ? getCycleTicksForLevel(m.baseCycleTicks, nextLevel) : null,
-    maintenancePerDay: getMaintenancePerDay(m),
+    maintenancePerDay: Math.round(getMaintenancePerDay(m) * mods.maintenanceMult),
   };
 }
 
@@ -229,7 +231,8 @@ function buildMachineRuntimeRows(
 ): RuntimeItem[] {
   const isCut = getMachineStage(m.kind) === "cut";
   const wf = getMachineWorkforce(s, m.id);
-  const defectRate = wf.count > 0 ? getEffectiveDefectRate(s, m) : getDefectRate(m);
+  const mods = getResearchModifiers(s);
+  const defectRate = Math.min(MACHINE_ECONOMY.defectRateCap, (wf.count > 0 ? getEffectiveDefectRate(s, m) : getDefectRate(m)) * mods.defectMult);
   return [
     {
       label: "담당 작업자",
@@ -264,7 +267,7 @@ function buildMachineRuntimeRows(
       value: `${(defectRate * 100).toFixed(2)}% (기본 ${(getBaseDefectRate(m.kind) * 100).toFixed(2)}%)`,
       tone: defectRate > getBaseDefectRate(m.kind) * 1.2 ? "warn" : m.level > 1 ? "good" : undefined,
     },
-    { label: "일 유지보수비", value: `${formatWon(getMaintenancePerDay(m))} / 일` },
+    { label: "일 유지보수비", value: `${formatWon(Math.round(getMaintenancePerDay(m) * mods.maintenanceMult))} / 일` },
     { label: "현재 사이클", value: `${m.progressTicks} / ${m.cycleTicks} 틱 (${formatPercent(getMachineProgress(m))})` },
     { label: "사이클 타임", value: `${(m.cycleTicks / TICKS_PER_MINUTE).toFixed(2)}분 / 개` },
     { label: "누적 가공", value: `${formatNumber(m.unitsDone)}개` },
@@ -561,6 +564,7 @@ export function getFinanceSummary(s: FactoryEmpireState) {
     { key: "utilities", label: "관리·기본 전기료", amount: b.utilities },
     { key: "power", label: "설비 전력비 (실측 kWh)", amount: b.power ?? 0 },
     { key: "maintenance", label: "정비·유지보수비", amount: b.maintenance ?? 0 },
+    { key: "research", label: "연구개발비 (기술 연구)", amount: b.research ?? 0 },
     { key: "payroll", label: "인건비 (급여·채용·교육)", amount: b.payroll ?? 0 },
     { key: "rent", label: "임대료", amount: b.rent },
     { key: "interest", label: "대출 이자", amount: b.interest ?? 0 },
@@ -602,14 +606,15 @@ export function getObservedDefectRate(s: FactoryEmpireState): number {
   return s.production.inspected > 0 ? s.production.defects / s.production.inspected : 0;
 }
 
-/** 현재 설비(2공정 이상) 기준 평균 불량률 (0~1) */
+/** 현재 설비(2공정 이상) 기준 평균 불량률 (0~1) — Phase 10 비전 품질검사 반영 */
 export function getAverageDesignDefectRate(s: FactoryEmpireState): number {
   const asm = s.machines.filter((m) => getMachineStage(m.kind) === "assemble");
   if (asm.length === 0) return 0;
-  return (
+  const mods = getResearchModifiers(s);
+  const avg =
     asm.reduce((n, m) => n + (getMachineWorkforce(s, m.id).count > 0 ? getEffectiveDefectRate(s, m) : getDefectRate(m)), 0) /
-    asm.length
-  );
+    asm.length;
+  return Math.min(MACHINE_ECONOMY.defectRateCap, avg * mods.defectMult);
 }
 
 /** 현재 가동 중인 기계들의 전력 소비 합계 (kW) */
@@ -622,9 +627,10 @@ export function getTotalRatedPowerKw(s: FactoryEmpireState): number {
   return s.machines.reduce((n, m) => n + getEffectivePowerKw(m), 0);
 }
 
-/** 일일 유지보수비 합계 (원/일) */
+/** 일일 유지보수비 합계 (원/일) — Phase 10 친환경 자가발전 −35% 반영 */
 export function getDailyMaintenanceCost(s: FactoryEmpireState): number {
-  return s.machines.reduce((n, m) => n + getMaintenancePerDay(m), 0);
+  const total = s.machines.reduce((n, m) => n + getMaintenancePerDay(m), 0);
+  return Math.round(total * getResearchModifiers(s).maintenanceMult);
 }
 
 /** 고장 상태인 기계 목록 */
@@ -632,9 +638,9 @@ export function getBrokenMachines(s: FactoryEmpireState): MachineState[] {
   return s.machines.filter((m) => m.broken);
 }
 
-/** 시간당 예상 전력비 (현재 가동 기준, 원/h) */
+/** 시간당 예상 전력비 (현재 가동 기준, 원/h) — Phase 10 친환경 자가발전 −35% 반영 */
 export function getPowerCostPerHour(s: FactoryEmpireState): number {
-  return Math.round(getCurrentPowerKw(s) * MACHINE_ECONOMY.electricityWonPerKwh);
+  return Math.round(getCurrentPowerKw(s) * MACHINE_ECONOMY.electricityWonPerKwh * getResearchModifiers(s).powerCostMult);
 }
 
 /** 경과 시간(게임 분) */

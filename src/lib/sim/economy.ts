@@ -5,6 +5,7 @@
 import { PRODUCTS, type ProductDef } from "./constants";
 import { formatWon } from "./format";
 import { hash01 } from "./machines";
+import { getResearchModifiers } from "./research";
 import { appendLog, cloneState } from "./stateUtils";
 import type {
   EconomyState,
@@ -148,18 +149,22 @@ export interface EffectivePrice {
   grade: QualityGrade;
   /** 품질 등급 배율 (S 1.12 / A 1.0 / B 0.92) */
   gradeMult: number;
+  /** Phase 10: 완료 기술 단가 배율 (출하 단가 +%, 없으면 1) */
+  researchPriceMult: number;
   /** 실제 개당 출하 단가 (반올림) */
   unitPrice: number;
   batchSize: number;
   batchRevenue: number;
 }
 
-export function getEffectiveUnitPrice(s: Pick<FactoryEmpireState, "production" | "economy">, productId?: ProductId): EffectivePrice {
+export function getEffectiveUnitPrice(s: Pick<FactoryEmpireState, "production" | "economy" | "research">, productId?: ProductId): EffectivePrice {
   const p = productId ? getProduct(productId) ?? PRODUCTS[0] : getActiveProduct(s);
   const demandMult = s.economy.demandMultiplier;
   const grade = s.economy.qualityGrade;
   const gradeMult = QUALITY_GRADE_MULTIPLIER[grade];
-  const unitPrice = Math.round(p.unitPrice * demandMult * gradeMult);
+  // Phase 10: 합금 가공 최적화(+6%) · 정밀 나노 코팅(+12%) → 출하 단가 배율
+  const researchPriceMult = getResearchModifiers(s).priceMult;
+  const unitPrice = Math.round(p.unitPrice * demandMult * gradeMult * researchPriceMult);
   return {
     productId: p.id,
     code: p.code,
@@ -167,6 +172,7 @@ export function getEffectiveUnitPrice(s: Pick<FactoryEmpireState, "production" |
     demandMult,
     grade,
     gradeMult,
+    researchPriceMult,
     unitPrice,
     batchSize: p.batchSize,
     batchRevenue: unitPrice * p.batchSize,
@@ -195,9 +201,11 @@ export interface ProductMargin {
   rate: number;
   batchSize: number;
   batchRevenue: number;
+  /** Phase 10: 완료 기술 단가 배율 */
+  researchPriceMult: number;
 }
 
-export function getProductMargin(s: Pick<FactoryEmpireState, "production" | "economy">, productId?: ProductId): ProductMargin {
+export function getProductMargin(s: Pick<FactoryEmpireState, "production" | "economy" | "research">, productId?: ProductId): ProductMargin {
   const p = productId ? getProduct(productId) ?? PRODUCTS[0] : getActiveProduct(s);
   const eff = getEffectiveUnitPrice(s, p.id);
   const materialCost = p.rawPerUnit * s.economy.materialPrice;
@@ -219,6 +227,7 @@ export function getProductMargin(s: Pick<FactoryEmpireState, "production" | "eco
     rate: eff.unitPrice > 0 ? margin / eff.unitPrice : 0,
     batchSize: p.batchSize,
     batchRevenue: eff.batchRevenue,
+    researchPriceMult: eff.researchPriceMult,
   };
 }
 
@@ -345,13 +354,14 @@ export function getQualityDefectAdjustment(qualitySkill: number): number {
   return 1 - (clamp(qualitySkill, 0, 100) / 100) * QUALITY_SKILL_WEIGHT;
 }
 
-/** 최근 구간 불량률과 품질검사 숙련도로 품질 등급 판정 (순수 함수) */
-export function evaluateQualityGrade(windowDefects: number, windowInspected: number, qualitySkill: number): QualityGrade {
+/** 최근 구간 불량률과 품질검사 숙련도로 품질 등급 판정 (순수 함수) · Phase 10: thresholdRelax 만큼 S/A 기준 완화 */
+export function evaluateQualityGrade(windowDefects: number, windowInspected: number, qualitySkill: number, thresholdRelax = 0): QualityGrade {
   if (!(windowInspected > 0)) return QUALITY_INITIAL_GRADE;
   const rate = windowDefects / windowInspected;
   const adjusted = rate * getQualityDefectAdjustment(qualitySkill);
-  if (adjusted <= QUALITY_S_MAX) return "S";
-  if (adjusted <= QUALITY_A_MAX) return "A";
+  const relax = 1 + Math.max(0, thresholdRelax);
+  if (adjusted <= QUALITY_S_MAX * relax) return "S";
+  if (adjusted <= QUALITY_A_MAX * relax) return "A";
   return "B";
 }
 
@@ -368,7 +378,9 @@ export function recordInspection(
   const defects = e.qWindowDefects;
   const inspected = e.qWindowInspected;
   const prev = e.qualityGrade;
-  const next = evaluateQualityGrade(defects, inspected, skill);
+  // Phase 10: 정밀 나노 코팅 — S/A 등급 기준 완화
+  const relax = getResearchModifiers(s).qualityThresholdRelax;
+  const next = evaluateQualityGrade(defects, inspected, skill, relax);
   e.qualityGrade = next;
   e.qWindowInspected = 0;
   e.qWindowDefects = 0;
@@ -377,7 +389,7 @@ export function recordInspection(
     appendLog(
       s,
       "production",
-      `품질 등급 ${prev} → ${next} (최근 ${inspected}개 중 불량 ${defects}개 · 품질검사 숙련도 ${skill.toFixed(0)}) — 출하 단가 ${pct} 적용`,
+      `품질 등급 ${prev} → ${next} (최근 ${inspected}개 중 불량 ${defects}개 · 품질검사 숙련도 ${skill.toFixed(0)}${relax > 0 ? ` · 기술 기준 완화 +${Math.round(relax * 100)}%` : ""}) — 출하 단가 ${pct} 적용`,
     );
   }
   return { evaluated: true, grade: next, changed: next !== prev };
@@ -611,6 +623,11 @@ export function tickFinanceDay(s: FactoryEmpireState): void {
     f.creditScore = round1(clamp(f.creditScore - 1.5, FINANCE.creditMin, FINANCE.creditMax));
   } else if (f.creditScore < FINANCE.creditMax) {
     f.creditScore = round1(clamp(f.creditScore + FINANCE.creditDailyRecovery, FINANCE.creditMin, FINANCE.creditMax));
+  }
+  // Phase 10: 친환경 자가발전(eco-power) — 자정 신용도 +0.2 추가
+  const ecoCreditBonus = getResearchModifiers(s).creditDailyBonus;
+  if (ecoCreditBonus > 0) {
+    f.creditScore = round1(clamp(f.creditScore + ecoCreditBonus, FINANCE.creditMin, FINANCE.creditMax));
   }
   // 4) 파산 위험 경고 (기준 이하로 떨어질 때 1회 기록 · 회복 시 해제)
   const below = s.company.cash <= FINANCE.bankruptcyThreshold;

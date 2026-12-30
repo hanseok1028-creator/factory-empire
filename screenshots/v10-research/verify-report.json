@@ -1,0 +1,273 @@
+{
+  "base": "http://127.0.0.1:3100",
+  "startedAt": "2026-12-31 04:07:57",
+  "checks": [
+    {
+      "name": "[가로] 레이아웃 = landscape · v0.10.0 핸들",
+      "pass": true,
+      "detail": "layout=landscape"
+    },
+    {
+      "name": "[가로] v0.9.0 세이브 마이그레이션: research {rp 20, [], null} · 연구개발비 0 · 자금 ₩39,600,000 · 2일차 유지",
+      "pass": true,
+      "detail": "rp=20 cash=39600000 researchExp=0"
+    },
+    {
+      "name": "[가로] 연구 드로어 활성(잠금/예정 아님): 3트랙(자동화 · 소재·품질 · 공정·경영) · 9기술 카드 · Phase 10 문구",
+      "pass": true,
+      "detail": "tracks={'automation': 1, 'materials': 1, 'process': 1} cards=9"
+    },
+    {
+      "name": "[가로] 연구 요약: RP 20 · 완료 0/9 · 자정 적립 +21 RP(기본 10 + 숙련 +5 + 설비 3대 +6) · 연구개발비 ₩0",
+      "pass": true,
+      "detail": "rp=20 RP daily=+21 RP"
+    },
+    {
+      "name": "[가로] 1티어 3기술 연구 시작 버튼 활성 · 44px 이상 · 카드에 연구비/RP/게임 시간 표시",
+      "pass": true,
+      "detail": "startBtnH=[44, 44, 44]"
+    },
+    {
+      "name": "[가로] 2·3티어 선행 기술 잠금: predictive-maint 등 비활성 + '선행 기술 필요: 자동 공급 장치' 표시",
+      "pass": true,
+      "detail": "block=선행 기술 필요: 자동 공급 장치"
+    },
+    {
+      "name": "[가로] 3트랙 전체 기술명·효과 라벨 표시 (9기술)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 연구 시작: 합금 가공 최적화 — 자금 −₩900,000 · RP 20→0 · 연구개발비 ₩900,000 · activeResearch(6h/6h) · 현금 불변식",
+      "pass": true,
+      "detail": "cash=38700000 rp=0 exp=900000"
+    },
+    {
+      "name": "[가로] 시작 이벤트 로그: '연구 시작 — 합금 가공 최적화' · 연구비 −₩900,000",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 진행 중 UI: 진행 바 · 남은 6.0h · '취소 (50% 환급 ₩450,000)' 44px 버튼 · 완료 0/9 · RP 0 · 연구개발비 ₩900,000",
+      "pass": true,
+      "detail": "cancelH=44"
+    },
+    {
+      "name": "[가로] 다른 연구 동시 시작 불가: auto-feeder 버튼 비활성 + '다른 연구가 진행 중입니다 (합금 가공 최적화)'",
+      "pass": true,
+      "detail": "다른 연구가 진행 중입니다 (합금 가공 최적화) — 완료 또는 취소 후 시작하세요"
+    },
+    {
+      "name": "[가로] 10x 배속 설정",
+      "pass": true,
+      "detail": "speed=10"
+    },
+    {
+      "name": "[가로] 시간 배속 완료: unlockedTechs ['alloy-opt'] · activeResearch null · RP 추가 차감 없음(0) · 연구개발비 ₩900,000 · 현금 불변식",
+      "pass": true,
+      "detail": "unlocked=['alloy-opt'] day=2 tick=3379 cash=39431812"
+    },
+    {
+      "name": "[가로] 완료 이벤트 로그: '연구 완료 — 합금 가공 최적화' · 누적 완료 1/9",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 완료 UI: 합금 가공 최적화 '완료' 배지 · 연구 시작 버튼 사라짐 · 완료 1/9 · 다음 티어는 선행 충족·RP 부족 사유",
+      "pass": true,
+      "detail": "연구 포인트 부족 (필요 40 RP · 보유 0 RP)"
+    },
+    {
+      "name": "[가로] 효과 반영: 생산 패널 적용 출하 단가 ₩15,000 → 기술 ×1.06 적용 단가 · 단가 산식에 '기술 1.06' 표시",
+      "pass": true,
+      "detail": "before=₩15,000 after=₩15,900 expected=₩15,900 grade=A demand=1"
+    },
+    {
+      "name": "[가로] 기술 효과 단가 검증: 기술 없을 때 기대 단가 대비 정확히 ×1.06 (합금 가공 최적화 반영)",
+      "pass": true,
+      "detail": "base=15000 after=15900"
+    },
+    {
+      "name": "[가로] 저장(flushSave) 성공",
+      "pass": true,
+      "detail": "{'lastSavedAt': 1798657744413, 'lastError': None, 'failCount': 0}"
+    },
+    {
+      "name": "[가로] 새로고침 복원: 완료 기술 ['alloy-opt'] · 연구개발비 ₩900,000 · RP 0 · 2일차 · 배속 0 유지",
+      "pass": true,
+      "detail": "unlocked=['alloy-opt'] cash=39431812"
+    },
+    {
+      "name": "[가로] 새로고침 후 연구 패널: 완료 1/9 · alloy-opt 완료 배지 · 자정 적립 +21 RP",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] pageerror 0 · console.error 0",
+      "pass": true,
+      "detail": "console=0 page=0"
+    },
+    {
+      "name": "[진행] Phase 10 상태 로드(저장 검증 통과): alloy-opt 완료 · vision-qc 진행 중(9.5h/10h, 5%) · RP 45 · 연구개발비 ₩1,700,000",
+      "pass": true,
+      "detail": "research={'rp': 45, 'unlockedTechs': ['alloy-opt'], 'activeResearch': {'techId': 'vision-qc', 'remainingHours': 9.5, 'totalHours': 10}}"
+    },
+    {
+      "name": "[진행] 연구 패널: 완료 1/9 · alloy-opt 완료 배지 · vision-qc 진행 바(5% · 남은 9.5h) · 취소 44px 버튼",
+      "pass": true,
+      "detail": "5% · 남은 9.5h / 10h"
+    },
+    {
+      "name": "[진행] 연구 취소: 비전 품질검사 — activeResearch null · 연구비 50% ₩850,000 환급 · 연구개발비 ₩1,700,000→₩850,000 · RP 45 유지 · alloy-opt 완료 유지 · 현금 불변식",
+      "pass": true,
+      "detail": "cash=38750000 researchExp=850000 rp=45"
+    },
+    {
+      "name": "[진행] 취소 이벤트 로그: '연구 취소 — 비전 품질검사 · 연구비 50% 환급 ₩850,000 (RP 40 미환급)'",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[진행] 취소 후 UI: 진행 바·취소 버튼 사라짐 · vision-qc 연구 시작 버튼 복귀(비활성: 선행은 충족·RP 45≥40이지만 자금 충족 → 활성)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[진행] pageerror 0 · console.error 0",
+      "pass": true,
+      "detail": "console=0 page=0"
+    },
+    {
+      "name": "[복원] 완료 기술 ['alloy-opt'] · 연구개발비 ₩900,000 · RP 0 · 2일차 유지 · 현금 불변식",
+      "pass": true,
+      "detail": "unlocked=['alloy-opt'] cash=39431812"
+    },
+    {
+      "name": "[복원] 연구 패널: 완료 1/9 · alloy-opt 완료 배지 · vision-qc 선행 충족(연구 포인트 부족 사유만 표시)",
+      "pass": true,
+      "detail": "연구 포인트 부족 (필요 40 RP · 보유 0 RP)"
+    },
+    {
+      "name": "[복원] pageerror 0 · console.error 0",
+      "pass": true,
+      "detail": "console=0 page=0"
+    },
+    {
+      "name": "[변조] research.unlockedTechs 선행 기술 누락(predictive-maint ← auto-feeder 없음) → 세이브 거부 · 새 게임(1일차 · ₩50,000,000 · RP 20)",
+      "pass": true,
+      "detail": "day=1 cash=50000000 unlocked=[]"
+    },
+    {
+      "name": "[변조] 선행 기술 누락: pageerror 0 · console.error 0",
+      "pass": true,
+      "detail": "console=0 page=0"
+    },
+    {
+      "name": "[변조] research.rp 음수 → 세이브 거부 · 새 게임",
+      "pass": true,
+      "detail": "rp=20 cash=50000000"
+    },
+    {
+      "name": "[변조] RP 음수: pageerror 0 · console.error 0",
+      "pass": true,
+      "detail": "console=0 page=0"
+    },
+    {
+      "name": "[변조] 이미 완료된 기술이 activeResearch → 세이브 거부 · 새 게임",
+      "pass": true,
+      "detail": "active=None"
+    },
+    {
+      "name": "[변조] activeResearch 중복: pageerror 0 · console.error 0",
+      "pass": true,
+      "detail": "console=0 page=0"
+    },
+    {
+      "name": "[세로] 레이아웃 = portrait · 가로 오버플로 없음 · 메뉴 버튼 표시",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[세로] 연구 패널: 3트랙 · 9카드 · RP 20 · 완료 0/9 · 44px 연구 시작 버튼",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[세로] 연구 시작(린 생산 관리): activeResearch lean-ops · 자금 −₩700,000 · RP 0 · 취소 버튼 44px",
+      "pass": true,
+      "detail": "cash=38900000 active={'techId': 'lean-ops', 'remainingHours': 6, 'totalHours': 6}"
+    },
+    {
+      "name": "[세로] pageerror 0 · console.error 0",
+      "pass": true,
+      "detail": "console=0 page=0"
+    },
+    {
+      "name": "[PC] 레이아웃 = desktop · 좌측 레일 표시 · 가로 오버플로 없음 · 복원 상태(alloy-opt 완료 · 연구개발비 ₩900,000)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[PC] 하단 바: 'Phase 1~10 구현 · v0.10.0' 표시",
+      "pass": true,
+      "detail": "기업 관리 재무 거래처 AI 보고 3 물류 P11 통계 설정 Phase 1~10 구현 · v0.10.0"
+    },
+    {
+      "name": "[PC] 좌측 '연구' 패널: 3트랙 · 9카드 · 완료 1/9 · alloy-opt 완료 배지 · 'Phase 10 구현' 부제",
+      "pass": true,
+      "detail": "w=336"
+    },
+    {
+      "name": "[PC] 재무 요약: 비용 구성에 '연구개발비 (기술 연구)' 행 · 누적 ₩900,000 · RP/완료 기술 1/9 · 현금 불변식 일치",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[PC] 통계: 완료 기술 1/9 · RP 0 RP(자정 적립 +21) · 연구개발비 ₩900,000 · 기술 효과 ×1.00 · ×1.06",
+      "pass": true,
+      "detail": "done=1/9 mods=×1.00 · ×1.06"
+    },
+    {
+      "name": "[PC] 기업 관리: 로드맵 'Phase 1~10 구현 완료' · 연구개발 · 기술 트리 완료(예정 아님)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[PC] pageerror 0 · console.error 0",
+      "pass": true,
+      "detail": "console=0 page=0"
+    },
+    {
+      "name": "프로덕션 서버 종료 확인 (포트 3100 닫힘)",
+      "pass": true,
+      "detail": "port_open=False"
+    }
+  ],
+  "steps": [
+    "프로덕션 서버 시작 (next start -p 3100 · Phase 10 오프라인 모드)…",
+    "서버 준비 완료: http://127.0.0.1:3100",
+    "═══ [1] 모바일 가로 844×390 (1순위) — Phase 10 연구개발·기술 트리 검증 시작 ═══",
+    "스크린샷 저장: screenshots/v10-research/mobile-landscape-research-tree.png",
+    "═══ [1-b] 진행 중 연구 + 완료 배지 스크린샷 · 연구 취소 50% 환급 검증 ═══",
+    "스크린샷 저장: screenshots/v10-research/mobile-landscape-research-active.png",
+    "═══ [2] 새 브라우저 프로세스로 새로고침 복원 검증 ═══",
+    "═══ [3] 변조 세이브 거부 (research 선행 기술 누락 / RP 음수) ═══",
+    "═══ [4] 모바일 세로 390×844 회귀 검증 ═══",
+    "═══ [5] PC 1280×800 회귀 검증 ═══",
+    "스크린샷 저장: screenshots/v10-research/desktop-phase10.png"
+  ],
+  "console_errors": [],
+  "page_errors": [],
+  "screenshots": [
+    "screenshots/v10-research/mobile-landscape-research-tree.png",
+    "screenshots/v10-research/mobile-landscape-research-active.png",
+    "screenshots/v10-research/desktop-phase10.png"
+  ],
+  "metrics": {},
+  "ok": true,
+  "summary": {
+    "passed": 48,
+    "failed": 0,
+    "total": 48
+  }
+}

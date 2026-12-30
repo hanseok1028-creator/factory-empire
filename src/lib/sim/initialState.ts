@@ -11,6 +11,7 @@ import { formatWon } from "./format";
 import { createInitialEconomy, createInitialFinance, createInitialProductStock } from "./economy";
 import { createInitialClients, createInitialContracts } from "./clients";
 import { createInitialApplicants, createInitialEmployees, INITIAL_APPLICANT_SEQ } from "./employees";
+import { createInitialResearch } from "./research";
 import type { EventLogEntry, FactoryEmpireState, MachineKind, MachineState } from "./types";
 
 function createMachine(kind: "cutter" | "assembler"): MachineState {
@@ -80,6 +81,7 @@ export function createInitialState(): FactoryEmpireState {
         interest: 0,
         tax: 0,
         penalty: 0,
+        research: 0,
       },
     },
     clock: {
@@ -127,5 +129,6 @@ export function createInitialState(): FactoryEmpireState {
     contracts: createInitialContracts(),
     aiLogs: [],
     dismissedProposals: [],
+    research: createInitialResearch(),
   };
 }
