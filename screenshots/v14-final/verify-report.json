@@ -1,0 +1,328 @@
+{
+  "base": "http://127.0.0.1:3100",
+  "startedAt": "2026-12-31 06:01:04",
+  "checks": [
+    {
+      "name": "[가로] 레이아웃 = landscape · v1.0.0 핸들",
+      "pass": true,
+      "detail": "layout=landscape"
+    },
+    {
+      "name": "[가로] v0.13.0 세이브 마이그레이션: group 기본값 보강 — { tier: 1, plants: [], totalPlantRevenue: 0, endingAchieved: false } · 키 순서 · 현금/매출/지출 유지",
+      "pass": true,
+      "detail": "group={'tier': 1, 'plants': [], 'totalPlantRevenue': 0, 'endingAchieved': False} cash=159600000"
+    },
+    {
+      "name": "[가로] HUD 버전 칩 v1.0.0 표시",
+      "pass": true,
+      "detail": "v1.0.0"
+    },
+    {
+      "name": "[가로] 기업 관리 모달: 기업 등급 배지 '1단계 · 스타트업 공방' · 승급 바 5단계(1 current · 2~5 locked) · EV 조건 충족으로 진행률 100%",
+      "pass": true,
+      "detail": "badge='1단계 · 스타트업 공방' pct='다음 등급까지 100%'"
+    },
+    {
+      "name": "[가로] 다음 등급 '중소 정밀 제조사' 조건: EV 충족(data-met=true) · '조건 충족 — 다음 자정 자동 승급!' 배지",
+      "pass": true,
+      "detail": "✓ 기업가치 (EV) ₩187,254,000 / ₩80,000,000"
+    },
+    {
+      "name": "[가로] 로드맵 14/14 전 단계 완료: data-completed=14 · '14 / 14 완료 · v1.0.0' · 14단계 모두 done · 'Phase 1~14 전 단계 완료'",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 다중 공장 카드 3장(초기): 제1공장 본사 가동 중 · 제2공장 미설립(설립 버튼 활성 '제2공장 설립 · ₩35,000,000') · 제3공장 미설립 잠김(🔒 '제2공장 설립 후 해금')",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 공장 버튼 44px 이상 · 모달 가로 오버플로 없음",
+      "pass": true,
+      "detail": "h=44/44"
+    },
+    {
+      "name": "[가로] 제2공장 설립: ₩35,000,000 capital 차감 · group.plants[0] Lv1 가동(2일차 설립) · 설립 로그(−₩35,000,000)",
+      "pass": true,
+      "detail": "plants=[{'id': 'plant-2', 'name': '안산 자동화 제2공장', 'active': True, 'level': 1, 'establishedDay': 2}]"
+    },
+    {
+      "name": "[가로] 설립 즉시 자동 승급: 1→2단계 중소 정밀 제조사 · 보너스 ₩2,000,000(현금·매출) · 승급 로그 · EV = 설립 전 + ₩2,000,000 (설립비는 장부가로 자산 대체 → EV 보존) · 현금 불변식",
+      "pass": true,
+      "detail": "cash=126600000 ev 187254000→189254000 tier=2"
+    },
+    {
+      "name": "[가로] 설립 후 UI 갱신: 등급 배지 '2단계 · 중소 정밀 제조사' · step-1 done·step-2 current · 제2공장 카드 가동 중 Lv1 ₩2,400,000/일 장부가 ₩35,000,000 · 버튼(업그레이드 Lv2 ₩12,000,000 · 가동 일시정지) · 승급 토스트",
+      "pass": true,
+      "detail": "toast='제2공장 설립 완료 — 안산 자동화 제2공장 (₩35,000,000) · 🏆 기업 승급: 중소 정밀 제조사 '"
+    },
+    {
+      "name": "[가로] 제2공장 자동화 Lv1→2: ₩12,000,000 capital · Lv2 · 일일 순매출 ₩3,360,000(×1.4) · 장부가 ₩47,000,000 · 로그 · 현금 불변식",
+      "pass": true,
+      "detail": "toast='안산 자동화 제2공장 자동화 업그레이드 완료 — Lv2 · 일일 순매출 ₩3,360,000' cash=114600000"
+    },
+    {
+      "name": "[가로] 제3공장 해금: 버튼 활성('평택 스마트 제3공장 설립 · ₩80,000,000') · 잠금 안내 없음",
+      "pass": true,
+      "detail": "제3공장 설립 · ₩80,000,000"
+    },
+    {
+      "name": "[가로] 제3공장 설립: ₩80,000,000 capital · 평택 스마트 제3공장 Lv1 가동 · 두 공장 일일 수익 ₩9,360,000 (3.36M + 6.0M) · 2단계 유지(3단계 요건 미달) · 현금 불변식",
+      "pass": true,
+      "detail": "toast='제3공장 설립 완료 — 평택 스마트 제3공장 (₩80,000,000)' cash=34600000"
+    },
+    {
+      "name": "[가로] 제2공장 가동 일시정지: active false · 가동 지점 일일 수익 ₩6,000,000(제3공장만) · 상태 '일시중지' · 버튼 '가동 재개' · 자금 변동 없음 · 현금 불변식",
+      "pass": true,
+      "detail": "toast='안산 자동화 제2공장 가동 일시중지 — 자정 수익 0원 (재개 시 일일 ₩3,360,000'"
+    },
+    {
+      "name": "[가로] 제2공장 가동 재개: active true · 두 공장 일일 수익 ₩9,360,000 복귀 · 상태 '가동 중' · 버튼 '가동 일시정지'",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 자정 지점 수익 자동 반영: 제2공장 Lv2 ₩3,360,000 + 제3공장 Lv1 ₩6,000,000 = 누적 지점 수익 ₩9,360,000 · 공장별 group 로그",
+      "pass": true,
+      "detail": "day=3 totalPlantRevenue=9360000"
+    },
+    {
+      "name": "[가로] 일별 스냅샷(2일차 마감) 매출에 지점 수익 포함(≥ ₩9,360,000) · 현금 불변식 유지 · 2단계 유지",
+      "pass": true,
+      "detail": "snap={'day': 2, 'revenue': 131510000, 'expenses': 127758791, 'netProfit': 3751209, 'cash': 43351209, 'loanBalance': 0, 'enterpriseValue': 235565189}"
+    },
+    {
+      "name": "[가로] 즉시 저장(flushSave) 성공",
+      "pass": true,
+      "detail": "{'saved': True, 'status': {'lastSavedAt': 1798664502797, 'lastError': None, 'failCount': 0}}"
+    },
+    {
+      "name": "[가로] 새로고침 복원: 2단계 · 제2공장 Lv2 가동 · 제3공장 Lv1 가동 · 누적 지점 수익 ₩9,360,000 · 현금·3일차 유지 · 현금 불변식",
+      "pass": true,
+      "detail": "tier=2 plants=[{'id': 'plant-2', 'name': '안산 자동화 제2공장', 'active': True, 'level': 2, 'establishedDay': 2}, {'id': 'plant-3', 'name': '평택 스마트 제3공장', 'active': True, 'level': 1, 'establishedDay': 2}] cash=43340709"
+    },
+    {
+      "name": "[가로] 새로고침 후 기업 관리: 등급 배지 2단계 · 제2공장 Lv2·제3공장 Lv1 카드 · 로드맵 14/14 유지",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] pageerror 0 · console.error 0",
+      "pass": true,
+      "detail": "console=0 page=0"
+    },
+    {
+      "name": "[복원] Phase 14 상태 유지: 2단계 · 제2공장 Lv2·제3공장 Lv1 가동 · 누적 지점 수익 ₩9,360,000 · 현금 유지 · 현금 불변식",
+      "pass": true,
+      "detail": "cash=43340709 plants=[{'id': 'plant-2', 'name': '안산 자동화 제2공장', 'active': True, 'level': 2, 'establishedDay': 2}, {'id': 'plant-3', 'name': '평택 스마트 제3공장', 'active': True, 'level': 1, 'establishedDay': 2}]"
+    },
+    {
+      "name": "[복원] 기업 관리: 2단계 중소 정밀 제조사 · 보유 공장 3/3곳 · 일일 지점 수익 ₩9,360,000 · 공장 카드 Lv2/Lv1",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[복원] pageerror 0 · console.error 0",
+      "pass": true,
+      "detail": "console=0 page=0"
+    },
+    {
+      "name": "[변조] group.tier = 6 (범위 1~5 초과) → 세이브 거부 · 새 게임(1일차 · ₩50,000,000 · group 기본값)",
+      "pass": true,
+      "detail": "day=1 cash=50000000 group={'tier': 1, 'plants': [], 'totalPlantRevenue': 0, 'endingAchieved': False}"
+    },
+    {
+      "name": "[변조] T1: pageerror 0 · console.error 0",
+      "pass": true,
+      "detail": "console=0 page=0"
+    },
+    {
+      "name": "[변조] endingAchieved true 인데 tier 2 (불일치) → 세이브 거부 · 새 게임(1일차 · ₩50,000,000 · group 기본값)",
+      "pass": true,
+      "detail": "day=1 cash=50000000 group={'tier': 1, 'plants': [], 'totalPlantRevenue': 0, 'endingAchieved': False}"
+    },
+    {
+      "name": "[변조] T2: pageerror 0 · console.error 0",
+      "pass": true,
+      "detail": "console=0 page=0"
+    },
+    {
+      "name": "[변조] 제3공장 단독 설립 (제2공장 없음 — 선행 공장 오류) → 세이브 거부 · 새 게임(1일차 · ₩50,000,000 · group 기본값)",
+      "pass": true,
+      "detail": "day=1 cash=50000000 group={'tier': 1, 'plants': [], 'totalPlantRevenue': 0, 'endingAchieved': False}"
+    },
+    {
+      "name": "[변조] T3: pageerror 0 · console.error 0",
+      "pass": true,
+      "detail": "console=0 page=0"
+    },
+    {
+      "name": "[변조] 공장 이름 변조('안산 공장') → 세이브 거부 · 새 게임(1일차 · ₩50,000,000 · group 기본값)",
+      "pass": true,
+      "detail": "day=1 cash=50000000 group={'tier': 1, 'plants': [], 'totalPlantRevenue': 0, 'endingAchieved': False}"
+    },
+    {
+      "name": "[변조] T4: pageerror 0 · console.error 0",
+      "pass": true,
+      "detail": "console=0 page=0"
+    },
+    {
+      "name": "[변조] 공장 자동화 레벨 4 (1~3 초과) → 세이브 거부 · 새 게임(1일차 · ₩50,000,000 · group 기본값)",
+      "pass": true,
+      "detail": "day=1 cash=50000000 group={'tier': 1, 'plants': [], 'totalPlantRevenue': 0, 'endingAchieved': False}"
+    },
+    {
+      "name": "[변조] T5: pageerror 0 · console.error 0",
+      "pass": true,
+      "detail": "console=0 page=0"
+    },
+    {
+      "name": "[변조] tier 4 인데 제2공장 없음 → 세이브 거부 · 새 게임(1일차 · ₩50,000,000 · group 기본값)",
+      "pass": true,
+      "detail": "day=1 cash=50000000 group={'tier': 1, 'plants': [], 'totalPlantRevenue': 0, 'endingAchieved': False}"
+    },
+    {
+      "name": "[변조] T6: pageerror 0 · console.error 0",
+      "pass": true,
+      "detail": "console=0 page=0"
+    },
+    {
+      "name": "[대조군] 정상 group(2단계 · 제2공장 Lv2 · 누적 지점 수익 ₩2,400,000) → 그대로 불러오기(2일차 · 현금 ₩39,600,000 · group 유지)",
+      "pass": true,
+      "detail": "day=2 cash=39600000 group={'tier': 2, 'plants': [{'id': 'plant-2', 'name': '안산 자동화 제2공장', 'active': True, 'level': 2, 'establishedDay': 2}], 'totalPlantRevenue': 2400000, 'endingAchieved': False}"
+    },
+    {
+      "name": "[대조군] pageerror 0 · console.error 0",
+      "pass": true,
+      "detail": "console=0 page=0"
+    },
+    {
+      "name": "[세로] 레이아웃 = portrait · 가로 오버플로 없음 · group 유지(2단계 · 제2공장)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[세로] 기업 관리 모달: 등급 배지 2단계 · 승급 바 5단계 · 제2공장 카드(가동 중 Lv1) · 제3공장 설립 버튼 활성 · 모달 가로 오버플로 없음",
+      "pass": true,
+      "detail": "badge='2단계 · 중소 정밀 제조사' p3disabled=False hscroll=False"
+    },
+    {
+      "name": "[세로] 공장 업그레이드·가동 토글 버튼 44px 이상 · 두 버튼 모두 표시",
+      "pass": true,
+      "detail": "up=44 toggle=44"
+    },
+    {
+      "name": "[세로] 모달 닫기 버튼 표시 · 36px 이상",
+      "pass": true,
+      "detail": "h=36"
+    },
+    {
+      "name": "[세로] pageerror 0 · console.error 0",
+      "pass": true,
+      "detail": "console=0 page=0"
+    },
+    {
+      "name": "[PC] 레이아웃 = desktop · 좌측 레일 표시 · 가로 오버플로 없음 · 엔딩 상태 로드(5단계 · 두 공장 Lv3 · endingAchieved)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[PC] 엔딩 축하 배너(ending-banner) 표시: '글로벌 제조 제국 달성 — FACTORY EMPIRE 엔딩!' · 보유 공장 3곳 · 계속 플레이 가능 · 버튼 44px",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[PC] 하단 바: 'Phase 1~14 완성 · v1.0.0' 표시 · P14 예정 배지 없음",
+      "pass": true,
+      "detail": "기업 관리 재무 거래처 AI 보고 3 물류 통계 설정 Phase 1~14 완성 · v1.0.0"
+    },
+    {
+      "name": "[PC] 기업 관리(엔딩): 배지 '5단계 · 글로벌 제조 제국' · 엔딩 배지 · 엔딩 카드 · step 1~4 done·5 current · '최종 등급 달성' · tier-max 문구",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[PC] 엔딩 그룹 지표: 보유 공장 '3 / 3곳' · 가동 지점 일일 수익 ₩15,960,000 (제2공장 Lv3 ₩4,560,000 + 제3공장 Lv3 ₩11,400,000) · 누적 지점 수익 ₩12,000,000",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[PC] 모달을 닫으면 엔딩 배너가 다시 보임(모달 열려 있을 때는 배너를 숨겨 헤더 가림 방지) · 배너 닫기 후 사라짐",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[PC] 엔딩 배너 닫기 → 사라짐 · HUD 유지",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[PC] 대차대조표: 지점 공장 장부가 ₩227,000,000 (제2공장 ₩69,000,000 + 제3공장 ₩158,000,000) · 고정자산에 합산 · 현금 불변식 일치",
+      "pass": true,
+      "detail": "₩227,000,000"
+    },
+    {
+      "name": "[PC] 통계 stats-phase14: 기업 등급 '5단계 · 글로벌 제조 제국' · 보유 공장 '3곳 · 가동 지점 2곳' · 지점 일일 수익 '₩15,960,000/일' · '🏆 엔딩 달성'",
+      "pass": true,
+      "detail": "tier='5단계 · 글로벌 제조 제국' ending='🏆 엔딩 달성'"
+    },
+    {
+      "name": "[PC] AI 보고: '기업 그룹' 스탯 카드 — '5단계 · 글로벌 제조 제국' · '보유 공장 3곳 (가동 지점 2곳)' · '🏆 엔딩 달성' · 헤드라인에 기업 등급·보유 공장 수",
+      "pass": true,
+      "detail": "AI 보고 실제 상태 기반 결정적 업무 보고·제안 승인 · 직원 대화 (2탭) 업무 보고·제안 3 직원 대화 결정적 경영 보고 · LLM 0회 · 실제 상태 수치만 사용 2일차 23:45 2일차 23:45 · 자금 "
+    },
+    {
+      "name": "[PC] 설정 푸터: 'FACTORY EMPIRE v1.0.0 — Phase 1~14 전 단계 완성' · 다중 공장·기업 그룹·승급 문구",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[PC] 엔딩 배너 닫은 뒤에도 게임 계속 진행 가능(강제 종료 없음 · 모달·HUD 정상 · 5단계 유지)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[PC] pageerror 0 · console.error 0",
+      "pass": true,
+      "detail": "console=0 page=0"
+    },
+    {
+      "name": "프로덕션 서버 종료 확인 (포트 3100 닫힘)",
+      "pass": true,
+      "detail": "port_open=False"
+    }
+  ],
+  "steps": [
+    "프로덕션 서버 시작 (next start -p 3100 · Phase 14 오프라인 모드)…",
+    "서버 준비 완료: http://127.0.0.1:3100",
+    "═══ [1] 모바일 가로 844×390 (1순위) — Phase 14 다중 공장·기업 그룹·승급·v1.0.0 검증 시작 ═══",
+    "스크린샷 저장: screenshots/v14-final/mobile-landscape-group-empire.png",
+    "스크린샷 저장: screenshots/v14-final/mobile-landscape-group-plants.png",
+    "스크린샷 저장: screenshots/v14-final/mobile-landscape-final-hud.png",
+    "═══ [2] 새 브라우저 프로세스로 새로고침 복원 검증 ═══",
+    "═══ [3] 변조 세이브 거부 (group tier 6 / 엔딩 불일치 / 제3공장 단독 / 이름 변조 / 레벨 4 / 4단계 제2공장 없음) ═══",
+    "═══ [4] 모바일 세로 390×844 회귀 검증 (기업 관리 모달 · 승급 바 · 공장 카드) ═══",
+    "═══ [5] PC 1280×800 회귀 검증 (엔딩 달성 5단계 · 글로벌 제조 제국 · v1.0.0) ═══",
+    "스크린샷 저장: screenshots/v14-final/desktop-final-v1.png"
+  ],
+  "console_errors": [],
+  "page_errors": [],
+  "screenshots": [
+    "screenshots/v14-final/mobile-landscape-group-empire.png",
+    "screenshots/v14-final/mobile-landscape-group-plants.png",
+    "screenshots/v14-final/mobile-landscape-final-hud.png",
+    "screenshots/v14-final/desktop-final-v1.png"
+  ],
+  "metrics": {
+    "ev_before": 187254000,
+    "pre_midnight_cash": 34600000,
+    "reload_cash": 43340709
+  },
+  "ok": true,
+  "summary": {
+    "passed": 58,
+    "failed": 0,
+    "total": 58
+  }
+}

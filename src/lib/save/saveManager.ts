@@ -27,6 +27,8 @@ import type {
   FinanceState,
   GameSpeed,
   GraphicsPreset,
+  GroupState,
+  GroupTier,
   InvestmentProductId,
   LogisticsState,
   MachineState,
@@ -37,6 +39,9 @@ import type {
   MarketState,
   PlaceableKind,
   PlacedObject,
+  PlantId,
+  PlantLevel,
+  PlantState,
   ProductId,
   QualityGrade,
   SettingsState,
@@ -45,7 +50,7 @@ import type {
   TransportKind,
   WarehouseLevel,
 } from "../sim/types";
-import { ECONOMY, PRODUCTS, TICKS_PER_DAY } from "../sim/constants";
+import { ECONOMY, PLANT_BY_ID, PLANT_DEFS, PRODUCTS, TICKS_PER_DAY } from "../sim/constants";
 import {
   createInitialEconomy,
   createInitialFinance,
@@ -94,6 +99,7 @@ import {
   MARKET_EVENT_BY_ID,
   recalcMarketShares,
 } from "../sim/market";
+import { createInitialGroup } from "../sim/group";
 import type { StorageAdapter } from "./storage";
 
 export const SAVE_FORMAT = "factory-empire-save" as const;
@@ -1327,6 +1333,65 @@ export function validateStateObject(raw: unknown): FactoryEmpireState {
     };
   }
 
+  /* ── Phase 14: 기업 그룹(group) — 기업 등급 · 지점 공장 · 누적 지점 수익 · 엔딩 ──
+   * v0.13.0 세이브에는 없다 → { tier: 1, plants: [], totalPlantRevenue: 0, endingAchieved: false } 기본값 보강.
+   * 존재하면 항목별로 엄격히 검증(변조 거부)하고 고정 키 순서로 재구성한다. */
+  let group: GroupState;
+  if (raw.group === undefined) {
+    group = createInitialGroup();
+  } else {
+    if (!isObj(raw.group)) return fail("group 형식 오류");
+    const gp = raw.group;
+    if (!isFiniteNum(gp.tier) || !Number.isInteger(gp.tier) || gp.tier < 1 || gp.tier > 5) {
+      return fail("group.tier 오류 (1~5)");
+    }
+    if (!Array.isArray(gp.plants)) return fail("group.plants 형식 오류");
+    if (gp.plants.length > PLANT_DEFS.length) return fail(`group.plants 개수 상한 초과 (최대 ${PLANT_DEFS.length}곳)`);
+    const seenPlant = new Set<string>();
+    const plants: PlantState[] = gp.plants.map((p, i) => {
+      if (!isObj(p)) return fail(`group.plants[${i}] 오류`);
+      if (p.id !== "plant-2" && p.id !== "plant-3") return fail(`group.plants[${i}].id 오류 (plant-2 | plant-3)`);
+      const id = p.id as PlantId;
+      if (seenPlant.has(id)) return fail(`group.plants[${i}].id 중복`);
+      const def = PLANT_BY_ID[id];
+      if (p.name !== def.name) return fail(`group.plants[${i}].name 오류 (${def.name} 이어야 합니다)`);
+      if (typeof p.active !== "boolean") return fail(`group.plants[${i}].active 오류`);
+      if (!isFiniteNum(p.level) || !Number.isInteger(p.level) || p.level < 1 || p.level > 3) {
+        return fail(`group.plants[${i}].level 오류 (1~3)`);
+      }
+      if (!isFiniteNum(p.establishedDay) || !Number.isInteger(p.establishedDay) || p.establishedDay < 1 || p.establishedDay > clockDay) {
+        return fail(`group.plants[${i}].establishedDay 오류`);
+      }
+      seenPlant.add(id);
+      return {
+        id,
+        name: def.name,
+        active: p.active,
+        level: p.level as PlantLevel,
+        establishedDay: p.establishedDay,
+      } satisfies PlantState;
+    });
+    // 순서 고정: 제2공장 → 제3공장. 제3공장은 제2공장 설립 후에만 가능(선행 공장 오류 거부)
+    if (plants.length === 2 && plants[0].id !== "plant-2") return fail("group.plants 순서 오류 (제2공장 → 제3공장)");
+    if (seenPlant.has("plant-3") && !seenPlant.has("plant-2")) {
+      return fail("group.plants 선행 공장 오류 (제3공장은 제2공장 설립 후 해금)");
+    }
+    if (!isFiniteNum(gp.totalPlantRevenue) || !Number.isInteger(gp.totalPlantRevenue) || gp.totalPlantRevenue < 0 || gp.totalPlantRevenue > 1_000_000_000_000) {
+      return fail("group.totalPlantRevenue 오류");
+    }
+    if (typeof gp.endingAchieved !== "boolean") return fail("group.endingAchieved 오류");
+    const tier = gp.tier as GroupTier;
+    if (gp.endingAchieved !== (tier === 5)) return fail("group.endingAchieved 불일치 (엔딩 = 5단계 글로벌 제조 제국)");
+    if (tier >= 4 && !seenPlant.has("plant-2")) return fail("group.tier 불일치 (4단계 이상은 제2공장 설립 필요)");
+    if (tier >= 5 && !seenPlant.has("plant-3")) return fail("group.tier 불일치 (5단계는 제3공장 설립 필요)");
+    group = {
+      tier,
+      plants,
+      totalPlantRevenue: gp.totalPlantRevenue,
+      endingAchieved: gp.endingAchieved,
+    };
+  }
+
   const state: FactoryEmpireState = {
     schema: "factory-empire-state",
     version: 1,
@@ -1402,6 +1467,7 @@ export function validateStateObject(raw: unknown): FactoryEmpireState {
     logistics,
     accounting,
     market,
+    group,
   };
   // v0.12.0 세이브 마이그레이션 — 현재 일차 기준으로 경쟁사·한빛정밀 점유율을 결정적으로 재계산(합계 100.0)
   if (marketMigrated) {

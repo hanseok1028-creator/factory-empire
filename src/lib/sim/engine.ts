@@ -19,6 +19,7 @@ import { accrueResearchDay, getResearchModifiers, tickResearch } from "./researc
 import { dispatchTransport, processAutoOrder, tickLogistics, tickLogisticsDay } from "./logistics";
 import { getMarketCostMult, tickMarketDay } from "./market";
 import { getValuation, tickAccountingDay } from "./accounting";
+import { accruePlantRevenue, tickGroupDay } from "./group";
 import { appendLog, cloneState, pushLog } from "./stateUtils";
 import type { FactoryEmpireState, MachineState } from "./types";
 
@@ -71,6 +72,8 @@ function tickOnce(s: FactoryEmpireState): void {
     clock.day += 1;
     // Phase 7: 결정적 시장·경기 갱신 (원자재 시세 · 수요 배율 · 사이클)
     applyMarketDay(s, clock.day);
+    // Phase 14: 가동 중인 지점 공장 일일 순매출 적립 (현금 · totalRevenue · totalPlantRevenue — 현금 불변식 유지)
+    accruePlantRevenue(s);
     // Phase 10: 자정 연구 포인트(RP) 적립 — 기본 + 품질·생산 숙련 + 가동 설비 (현금·원장 불변)
     accrueResearchDay(s);
     const rent = ECONOMY.rentPerDay;
@@ -236,6 +239,8 @@ function tickOnce(s: FactoryEmpireState): void {
   // (자정 정산·당일 마지막 가공까지 끝난 뒤의 기말 현금·부채·기업가치를 기록한다)
   if (clock.tickOfDay === 0) {
     tickAccountingDay(s);
+    // Phase 14: 자정 기업 등급 자동 승급 체크 (최신 일별 스냅샷 반영된 EV · 완료 계약 · 완료 기술 · 공장 수)
+    tickGroupDay(s);
   }
 }
 
@@ -377,6 +382,10 @@ export function isStateFinite(s: FactoryEmpireState): boolean {
     s.market.nextEventSeq,
     s.market.lastEventDay,
     ...s.market.eventHistory.flatMap((e) => [e.startDay, e.endDay, ...(e.amount !== undefined ? [e.amount] : [])]),
+    // Phase 14: 기업 그룹 · 다중 공장
+    s.group.tier,
+    s.group.totalPlantRevenue,
+    ...s.group.plants.flatMap((p) => [p.level, p.establishedDay]),
   ];
   return nums.every((n) => Number.isFinite(n));
 }

@@ -11,6 +11,7 @@ import { applyResearchOp, TECH_BY_ID } from "@/lib/sim/research";
 import { applyLogisticsOp } from "@/lib/sim/logistics";
 import { applyAccountingOp } from "@/lib/sim/accounting";
 import { applyMarketOp, getActiveCrisisEvent } from "@/lib/sim/marketActions";
+import { applyGroupOp, getGroupTierName } from "@/lib/sim/group";
 import { demolishStructure, placeStructure, purchaseExpansion } from "@/lib/sim/construction";
 import { GAME_MINUTES_PER_REAL_SECOND, PLACEABLES } from "@/lib/sim/constants";
 import { applyStaffOp, getEmployeeDetail } from "@/lib/sim/employees";
@@ -27,6 +28,7 @@ import type {
   FactoryEmpireState,
   FinanceOp,
   GameSpeed,
+  GroupOp,
   LogisticsOp,
   MarketOp,
   PlaceableKind,
@@ -94,6 +96,8 @@ export default function GameShell() {
   const buildKindRef = useRef<PlaceableKind | null>(null);
   /** Phase 10: 직전에 확인한 완료 기술 수 — 증가 시 연구 완료 토스트 */
   const unlockedCountRef = useRef(0);
+  /** Phase 14: 직전에 확인한 기업 등급 — 상승 시 승급 축하 토스트 */
+  const tierRef = useRef(1);
 
   const [hydrated, setHydrated] = useState(false);
   const [snap, setSnap] = useState<FactoryEmpireState | null>(null);
@@ -114,6 +118,8 @@ export default function GameShell() {
   const [hintDismissed, setHintDismissed] = useState(false);
   const [buildMode, setBuildMode] = useState<{ kind: PlaceableKind; rot: number } | null>(null);
   const [ghost, setGhost] = useState<GhostInfo | null>(null);
+  /** Phase 14: 엔딩(글로벌 제조 제국) 축하 배너 닫기 */
+  const [endingDismissed, setEndingDismissed] = useState(false);
 
   const isMobile = layout !== "desktop";
 
@@ -159,6 +165,8 @@ export default function GameShell() {
       setBuildMode(null);
       setGhost(null);
       unlockedCountRef.current = st.research.unlockedTechs.length;
+      tierRef.current = st.group.tier;
+      setEndingDismissed(false);
       sceneRef.current?.onStateReplaced();
       try {
         setSlots(saveRef.current?.listSlots() ?? []);
@@ -181,6 +189,7 @@ export default function GameShell() {
       const initial = loaded ?? createInitialState();
       stateRef.current = initial;
       unlockedCountRef.current = initial.research.unlockedTechs.length;
+      tierRef.current = initial.group.tier;
       setSnap(initial);
       setSlots(mgr.listSlots());
     } catch {
@@ -260,6 +269,18 @@ export default function GameShell() {
             getSound().playSuccess();
           }
           unlockedCountRef.current = doneCount;
+          // Phase 14: 기업 등급 승급 감지 → 축하 토스트 + 효과음 (틱 엔진이 승급을 반영한 순간 1회)
+          if (cur.group.tier > tierRef.current) {
+            const name = getGroupTierName(cur.group.tier);
+            showToast(
+              cur.group.endingAchieved
+                ? `🏆 기업 승급 — ${name} · 글로벌 제조 제국 엔딩 달성!`
+                : `🏆 기업 승급 — ${cur.group.tier}단계 ${name}`,
+              "good",
+            );
+            getSound().playSuccess();
+          }
+          tierRef.current = cur.group.tier;
           setSnap(cur);
         }
       }
@@ -399,7 +420,7 @@ export default function GameShell() {
   useEffect(() => {
     const w = window as unknown as { __FACTORY_EMPIRE__?: Record<string, unknown> };
     w.__FACTORY_EMPIRE__ = {
-      version: "0.13.0",
+      version: "1.0.0",
       getState: () => stateRef.current,
       getScene: () => sceneRef.current?.getDebug() ?? null,
       getSound: () => soundRef.current?.getDebug() ?? null,
@@ -748,6 +769,25 @@ export default function GameShell() {
     [commit, getSound, showToast],
   );
 
+  /* ─────────────── Phase 14: 기업 그룹(공장 설립 · 자동화 업그레이드 · 가동 토글) 핸들러 ─────────────── */
+  const handleGroupOp = useCallback(
+    (op: GroupOp) => {
+      const cur = stateRef.current;
+      if (!cur) return;
+      const res = applyGroupOp(cur, op);
+      if (!res.ok) {
+        showToast(res.reason ?? "공장 조작에 실패했습니다", "warn");
+        getSound().playError();
+        return;
+      }
+      tierRef.current = res.state.group.tier;
+      commit(() => res.state);
+      showToast(res.message ?? "완료", res.promotion ? "good" : op.type === "toggle" ? "info" : "good");
+      getSound().playSuccess();
+    },
+    [commit, getSound, showToast],
+  );
+
   /* ─────────────── Phase 6: 직원(인사) 조작 핸들러 ─────────────── */
   const handleStaffOp = useCallback(
     (op: StaffOp) => {
@@ -992,6 +1032,8 @@ export default function GameShell() {
     setBuildMode(null);
     setGhost(null);
     unlockedCountRef.current = 0;
+    tierRef.current = 1;
+    setEndingDismissed(false);
     sceneRef.current?.onStateReplaced();
     try {
       saveRef.current?.clearAutosave();
@@ -1098,6 +1140,49 @@ export default function GameShell() {
       {snap && (
         <div className="pointer-events-none absolute inset-0 z-10">
           <TopBar state={snap} layout={layout} onSpeed={handleSpeed} />
+
+          {/* Phase 14: 엔딩(글로벌 제조 제국) 달성 축하 배너 — 닫아도 계속 플레이 가능 */}
+          {snap.group.endingAchieved && !endingDismissed && !activeModal && (
+            <div
+              data-testid="ending-banner"
+              className="glass pointer-events-auto absolute left-1/2 z-[55] flex max-w-[96vw] -translate-x-1/2 items-center gap-2 rounded-2xl border border-[var(--good)]/55 bg-[var(--good)]/[0.12] py-1 pl-3 pr-1 shadow-[0_0_24px_rgba(74,222,128,0.25)]"
+              style={
+                landscape
+                  ? { top: "calc(44px + env(safe-area-inset-top))" }
+                  : portrait
+                    ? { top: "calc(96px + env(safe-area-inset-top))" }
+                    : { top: "66px" }
+              }
+            >
+              <span className="text-[16px] leading-none">🏆</span>
+              <div className="min-w-0">
+                <div className="text-[11.5px] font-extrabold leading-tight text-[var(--good)]">글로벌 제조 제국 달성 — FACTORY EMPIRE 엔딩!</div>
+                <div className="text-[9.5px] leading-tight text-[var(--muted)]">보유 공장 {snap.group.plants.length + 1}곳 · 계속 플레이 가능</div>
+              </div>
+              <button
+                data-testid="ending-banner-open"
+                onClick={() => {
+                  setActiveMenu(null);
+                  setActiveModal("company");
+                  getSound().playClick();
+                }}
+                className="hud-btn h-11 min-h-[44px] shrink-0 rounded-xl border border-[var(--good)]/45 bg-[var(--good)]/15 px-2.5 text-[10.5px] font-bold text-[var(--good)]"
+              >
+                기업 관리
+              </button>
+              <button
+                data-testid="ending-banner-close"
+                onClick={() => {
+                  setEndingDismissed(true);
+                  getSound().playClick();
+                }}
+                aria-label="엔딩 배너 닫기"
+                className="hud-btn grid h-11 w-11 min-h-[44px] min-w-[44px] shrink-0 place-items-center rounded-xl text-[var(--muted)] hover:bg-white/8 hover:text-white"
+              >
+                ✕
+              </button>
+            </div>
+          )}
 
           {!buildMode && <CameraSwitcher mode={snap.settings.cameraMode} onChange={handleCameraChange} layout={layout} />}
 
@@ -1383,6 +1468,7 @@ export default function GameShell() {
               onFinanceOp={handleFinanceOp}
               onAccountingOp={handleAccountingOp}
               onMarketOp={handleMarketOp}
+              onGroupOp={handleGroupOp}
               contactsTab={contactsTab}
               onContactsTab={setContactsTab}
               onContractsOp={handleContractsOp}

@@ -1,8 +1,8 @@
 # FACTORY EMPIRE — 아키텍처 문서
 
-> 현실형 3D 제조 공장 경영 시뮬레이션. **Phase 1~11 구현 완료** (v0.11.0).
+> 현실형 3D 제조 공장 경영 시뮬레이션. **v1.0.0 — Phase 1~14 전 단계 완성 (최종 단계 14/14).**
 > **모바일 최우선(mobile-first) · 가로 화면(Landscape) 기본** — PC(1280×800)와 세로(390×844)는 반응형으로 함께 지원한다.
-> 이 문서는 1단계(기술 검토) 산출물에서 출발했으며, 4단계 이후 확장의 기준점 역할을 한다.
+> 이 문서는 1단계(기술 검토) 산출물에서 출발했으며, 14단계 최종 확장(v1.0.0)까지의 기준점 역할을 한다.
 
 ---
 
@@ -67,7 +67,7 @@ factory-empire/
 ├─ ARCHITECTURE.md / README.md
 ├─ next.config.ts · tsconfig.json · postcss.config.mjs · package.json
 ├─ scripts/
-│  ├─ sim-core-test.ts          # 시뮬레이션 코어 + Phase 4·5·6·7·8·9 단위 테스트 (npx tsx, 767개 단언)
+│  ├─ sim-core-test.ts          # 시뮬레이션 코어 + Phase 4~14 단위 테스트 (npx tsx, 1,290개 단언)
 │  ├─ verify_phase1_3.py        # (이전 단계) PC+모바일+사운드 브라우저 검증
 │  ├─ verify_phase4_mobile.py   # Phase 4 모바일 우선·터치 배치·부지 확장 Playwright 검증 (95개 단언)
 │  ├─ verify_phase5.py          # Phase 5 생산라인·품질·기계 업그레이드/고장/정비 검증 (91개 단언)
@@ -75,14 +75,17 @@ factory-empire/
 │  ├─ verify_phase7.py          # Phase 7 다품종·품질 등급·시세/경기·대출/신용도·법인세·파산 경고 검증 (80개 단언)
 │  ├─ verify_phase8.py          # Phase 8 거래처·수주·납품·신뢰도 검증 (74개 단언)
 │  ├─ verify_phase9.py          # Phase 9 AI 보고·제안 승인 실행·직원 대화 검증 (오프라인 55개 · --llm 선택 8개 단언)
-│  └─ fixtures/                 # v0.6.0·v0.7.0·v0.8.0 세이브 픽스처 + v0.9.0-ai-state.json(AI 제안 7건 시나리오)
+│  ├─ verify_phase10.py · verify_phase11.py · verify_phase12.py · verify_phase13.py
+│  ├─ verify_phase14.py         # ★ Phase 14 최종 검증 (기업 관리 모달 · 승급 바 · 제2·3공장 설립/업그레이드/토글 · 자정 지점 수익 · 엔딩 배너 · 마이그레이션·변조 거부 · 세로·PC 회귀)
+│  └─ fixtures/                 # v0.6.0~v0.13.0 세이브 픽스처 + v0.9.0-ai-state.json(AI 제안 7건 시나리오)
 ├─ screenshots/
 │  ├─ v1-3/ · v4-mobile/        # Phase 1~4 검증 스크린샷
 │  ├─ v5-production/            # Phase 5 스크린샷 + verify-report.json
 │  ├─ v6-employees/             # Phase 6 스크린샷 4종 + verify-report.json
 │  ├─ v7-economy/               # Phase 7 스크린샷 6종 + verify-report.json
 │  ├─ v8-clients/               # Phase 8 스크린샷 4종 + verify-report.json
-│  └─ v9-ai/                    # Phase 9 스크린샷(mobile-landscape-ai-proposals / -chat / -chat-live · desktop-phase9) + verify-report*.json
+│  ├─ v9-ai/ · v10-research/ · v11-logistics/ · v12-accounting/ · v13-market/   # 단계별 스크린샷 + verify-report.json
+│  └─ v14-final/               # ★ v1.0.0 최종 스크린샷 (mobile-landscape-group-empire · mobile-landscape-final-hud · desktop-final-v1) + verify-report.json
 └─ src/
    ├─ app/
    │  ├─ layout.tsx · page.tsx · globals.css
@@ -123,6 +126,12 @@ factory-empire/
       │  ├─ economy.ts         # (Phase 7) 제품 카탈로그·품질 등급·시장/경기 사이클·대출/신용도/이자·법인세·초기값 (순수 함수)
       │  ├─ clients.ts         # (Phase 8) 거래처 5곳·결정적 수주 제안·계약 수락/납품/취소·기한 초과 정산 (순수 함수)
       │  ├─ aiBriefing.ts      # (Phase 9) 결정적 AI 보고·제안 엔진(6종) · 승인 실행/보류 · LLM 상태 요약 (순수 함수, LLM 0회)
+      │  ├─ research.ts        # (Phase 10) 3트랙 9기술 카탈로그·RP 자정 적립·연구 진행/취소·효과 수정자 (순수 함수)
+      │  ├─ logistics.ts       # (Phase 11) 통합 창고 Lv1~4·안전재고 자동 발주·트럭 배차/운송비·급행·운송 이력 (순수 함수)
+      │  ├─ accounting.ts      # (Phase 12) 일별 재무 스냅샷·재무 비율·대차대조표/EV·투자 상품 3종 (순수 함수)
+      │  ├─ market.ts          # (Phase 13) 경쟁기업 3곳·점유율 100.0% 랭킹·돌발 이벤트 6종 (순수 함수 · EV는 호출자가 전달)
+      │  ├─ marketActions.ts   # (Phase 13) 위기 대응 조치(비축·긴급 절감·보류) 실행
+      │  ├─ group.ts          # (Phase 14) 기업 등급 5단계 자동 승급·제2·3공장 설립/자동화 Lv1~3/가동 토글·자정 지점 수익·엔딩 (순수 함수)
       │  ├─ stateUtils.ts      # 상태 깊은 복제(cloneState)·이벤트 로그(appendLog) — engine↔economy 순환 참조 방지
       │  ├─ selectors.ts        # 시계·재무·기계 상태·시설 상세(실시간+스펙, 설치물 포함)
       │  ├─ daylight.ts         # 게임 시각 → 낮/노을/밤 조명 파라미터
@@ -216,17 +225,15 @@ factory-empire/
 | 8 | 거래처 · 계약 · 수주 | ✅ 완료 | 거래처 5곳, 결정적 수주 제안 풀(3~5건), 최대 3건 진행 계약, 수동 납품(재고 유보), 신뢰도·장기 거래처 +8%, 기한 초과 위약금·신용도, 거래처 모달 3탭, 임박 경고 배지 (`clients.ts`) |
 | 9 | AI 경영 비서 | ✅ 완료 | 실제 상태 기반 결정적 업무 보고·제안 카드 6종(수리·발주·교육·급여 협상·납품·생산품 전환) 승인 실행·보류, 선택형 Gemini 직원 대화(미연결 시 503 정직 안내), AI 보고 모달 2탭 (`aiBriefing.ts`, `AiBriefingPanel.tsx`) |
 | 10 | 연구개발 · 기술 트리 | ✅ 완료 | 자동화·소재·품질·공정·경영 3트랙 9기술, 자정 RP 적립(기본+숙련+가동 설비), 연구비/게임 시간 진행, 완료 시 속도·마모·고장·불량률·단가·품질 기준·관리비·계약·위약금·전력비·신용도 실제 반영, 취소 50% 환급 (`research.ts`, `LeftMenu.tsx`) |
-| 11 | 물류 · 창고 · 운송 | ⏳ 예정 | 창고 확장, 배차·운송비, 안전재고 정책 |
-| 12 | 재무 · 회계 · 대출 · 투자 | ⏳ 예정 | 손익계산서·현금흐름표·대출 |
-| 13 | 시장 · 경쟁 · 이벤트 | ⏳ 예정 | 원자재 시세, 경쟁사, 돌발 이벤트 |
-| 14 | 다중 공장 · 기업 그룹 · 승급 | ⏳ 예정 | 2호 공장, 지주회사, 최종 목표 |
+| 11 | 물류 · 창고 · 운송 | ✅ 완료 | 통합 창고 Lv1~4(300→1,600개), 안전재고(20~200) 자동 발주, 5톤 트럭 1~4대 배차·운송비·급행 옵션(×1.45), 최근 12건 운송 이력, 물류 모달 2탭 (`logistics.ts`) |
+| 12 | 재무 · 회계 · 대출 · 투자 | ✅ 완료 | 일별 재무 스냅샷 30일, 재무 비율(순이익률·부채비율·ROE/ROA), 대차대조표·기업가치(EV), 기업 투자 상품 3종(MMF·채권형·산업 인덱스 펀드), SVG 일별 추이 그래프 (`accounting.ts`) |
+| 13 | 시장 · 경쟁 · 이벤트 | ✅ 완료 | 경쟁기업 3곳(대성정밀·서진테크·미래산업) 시장 점유율 랭킹(합계 100.0% · 자정 결정적 재계산), 돌발 이벤트 6종(긍정 3·위기 3 · 1~2일 지속), 위기 대응 조치(비축 할인 구매·긴급 절감·대응 보류), HUD 경고 칩, 시장·경기 탭 (`market.ts`, `marketActions.ts`) |
+| 14 | 다중 공장 · 기업 그룹 · 승급 | ✅ 완료 (v1.0.0) | 기업 등급 5단계 자동 승급(스타트업 공방 → 글로벌 제조 제국 엔딩 · 보너스), 제2공장 안산 자동화(₩3,500만)·제3공장 평택 스마트(₩8,000만 · 제2공장 후 해금) 설립, 자동화 Lv1~3 업그레이드, 가동/일시중지 토글, 자정 지점 수익 자동 반영, 지점 공장 장부가 고정자산 반영, 엔딩 배너 · 기업 관리 모달 고도화 · 14/14 로드맵 완료 (`group.ts`, `GROUP_TIERS`, `PLANT_DEFS`, `Modals.tsx`, `GameShell.tsx`) |
 
 ### 가짜 버튼 금지 원칙
-- 아직 구현되지 않은 기능(Phase 11~14)은 **눌러도 아무 일도 없는 버튼으로 만들지 않는다.**
+- 구현되지 않은 기능은 **눌러도 아무 일도 없는 버튼으로 만들지 않는다.** Phase 1~14 전 단계 완료(v1.0.0) 시점에 모든 메뉴·모달·버튼이 실제 데이터로 동작한다.
   - 좌측 `건설`(Phase 4)·`기계`(Phase 5)·`생산`(Phase 7)·`직원`(Phase 6)·`연구`(Phase 10)는 모두 실제로 동작하는 조작만 제공한다.
-  - 하단 `거래처`(Phase 8)·`AI 보고`(Phase 9)는 모두 동작하는 모달이다.
-  - `연구`는 3트랙 9기술의 연구 시작·진행·취소·완료가 모두 동작하는 패널이다(잠금 미리보기 아님).
-  - 하단 `물류` 모달은 현재의 실제 데이터와 `Phase 11 예정` 안내 배너.
+  - 하단 `기업 관리`(Phase 3·14)·`재무`(Phase 7·12·13)·`거래처`(Phase 8)·`AI 보고`(Phase 9)·`물류`(Phase 11)·`통계`·`설정`은 모두 동작하는 모달이다.
   - 설정 모달의 모든 항목(카메라 3종·FOV·감도·자동 저장·3슬롯 저장/불러오기/삭제·JSON 내보내기/불러오기·그래픽 프리셋 3종·소리·새 게임)은 실제 동작한다.
 - 새 게임 초기화·슬롯 삭제는 2단계 확인(한 번 더 누르기)으로 실수를 막는다.
 
@@ -576,3 +583,68 @@ SaveFile (format: "factory-empire-save", version: 1)
 - 브라우저 검증 `scripts/verify_phase11.py` (49개 단언): 모바일 가로 844×390 최우선(v0.10.0 마이그레이션 → P11 배지 없음 → 2탭 → 창고 확장·안전재고 → 트럭 구매·급행 전환 → 10x 배속 실제 운송 이력 → 저장·새로고침·새 브라우저 복원) + 변조 거부 3종 + 세로 390×844 + PC 1280×800(재무·통계·로드맵). pageerror·console.error 0, 포트 3100 종료 확인.
 - 픽스처: `scripts/fixtures/v0.10.0-state.json`(2일차 08:00 · 정상 가동 기계 3대 · 자금 ₩39,600,000 · research 포함 · logistics 필드 없음 — v0.10.0 세이브 마이그레이션용).
 - 스크린샷 `screenshots/v11-logistics/`: `mobile-landscape-logistics-warehouse.png` · `mobile-landscape-logistics-fleet.png` · `desktop-phase11.png`.
+
+---
+
+## Phase 12 — 재무 · 회계 · 투자 (`src/lib/sim/accounting.ts`)
+
+- **일별 재무 스냅샷 30일**(`accounting.dailySnapshots`): 자정 정산 직후 `{ day(마감 일차), revenue·expenses(일 증분), netProfit, cash, loanBalance, enterpriseValue }` 기록. `getLatestDailyProfit` = 최신 스냅샷 순이익.
+- **재무 비율**(`getFinancialRatios`): 순이익률 · 부채비율 · ROE · ROA (자본잠식이면 null).
+- **대차대조표 · 기업가치**(`getValuation`): 유동자산(현금 + 재고 시가 + 투자 상품) + 고정자산(설비 장부가 + 창고 + 트럭 + 부지 + **Phase 14 지점 공장**) = 자산 합계 − 부채(대출) = 순자산. `EV = 순자산 + 최근 일이익 × 10 + (평균 거래처 신뢰도 − 50) × ₩200,000`.
+- **투자 상품 3종**(`investDeposit` / `withdrawDeposit` / `applyAccountingOp`): 수시 입출금 MMF(연 3.2%) · 안정 채권형(연 5.4% · 7일 만기) · 산업 인덱스 펀드(경기 연동 일일 평가손익). 가입 단위 ₩1,000,000 / ₩5,000,000 · 최대 12건. 자정 이자·평가손익 누적, 만기 채권 자동 상환.
+- **현금 불변식**: `cash = INITIAL_CASH + totalRevenue − totalExpenses + totalBorrowed − totalRepaid − (totalInvested − totalWithdrawn)`.
+- UI: 재무 모달 4탭(요약 / 대출·신용 / 시장·경기 / 투자·자산) · 대차대조표 · SVG 일별 추이 그래프 · 통계 `stats-phase12` · AI 보고 연동.
+- 세이브: v0.11.0 → `accounting` 기본값 보강, 변조 거부.
+
+## Phase 13 — 시장 · 경쟁 · 돌발 이벤트 (`src/lib/sim/market.ts`, `marketActions.ts`)
+
+- **경쟁기업 3곳**: 대성정밀(가격 공세형) · 서진테크(고품질 프리미엄형) · 미래산업(기술 혁신형). 한빛정밀 점수 = 20 + √(EV/100만)×12 + 품질 등급 보너스(S +30/A 0/B −22) + 완료 계약×2.5 + 완료 기술×4, 경쟁사는 일차별 복리 성장. `distributeShares` 최대잉여법으로 0.1% 단위 배분 → **합계 정확히 100.0%** (`marketShareUnitsSum` = 1000).
+- **돌발 시장 이벤트 6종**: 긍정 — 특수 수주 붐(수요 ×1.18) · 정부 제조 보조금(₩1,500,000 즉시 입금 · totalRevenue 계상) · 원자재 수입 관세 인하(시세 ×0.85) / 위기 — 원자재 공급난(시세 ×1.20) · 전력 피크 요금(비용 ×1.25) · 경쟁사 덤핑 공세(수요 ×0.88 · 대성정밀 가격 −8). 3일차부터 결정적 시드로 발생·1~2일 지속·최소 2일 휴식·이력 10건.
+- **위기 대응 조치**(`respondMarketEvent` / `applyMarketOp`): 원자재 비축 할인 구매(100개 · 유효 시세 85%) · 긴급 절감 모드(₩150,000 · 전력·관리·유지비 ×0.80) · 대응 보류. 이벤트 배율은 실제 시세·수요·비용 계산에 반영.
+- UI: 재무 → 시장·경기 탭(랭킹 · 이벤트 배너 · 대응 버튼 44px · 이력) · HUD 경고 칩 `market-event-alert` · 통계 `stats-phase13` · AI 보고 경고/스탯.
+- 세이브: v0.12.0 → `market` 기본값 보강 + 현재 일차 기준 점유율 재계산, 변조 거부.
+
+## Phase 14 — 다중 공장 · 기업 그룹 · 승급 (`src/lib/sim/group.ts`, v1.0.0 최종)
+
+### 데이터 모델 (스키마 version 1 유지 · `state.group`)
+```
+group: {
+  tier: 1 | 2 | 3 | 4 | 5,
+  plants: { id: "plant-2" | "plant-3", name, active, level: 1|2|3, establishedDay }[],   // 설립된 지점 공장만 (제2공장 → 제3공장 순)
+  totalPlantRevenue: number,   // 누적 지점 공장 수익 (원 · totalRevenue 에도 계상)
+  endingAchieved: boolean      // tier === 5 와 항상 일치
+}
+```
+- `ValuationDetails.plantValue` 추가 — 대차대조표 고정자산 = 설비 + 창고 + 트럭 + 부지 + **지점 공장 장부가**(설립비 + 업그레이드 투자 누적).
+- `EventType` 에 `"group"` 추가 (설립·업그레이드·가동 토글·자정 지점 수익·승급·엔딩 로그).
+
+### 규칙 (`GROUP_TIERS` · `PLANT_DEFS` · `getGroupSummary` · `checkTierUpgrade` · `accruePlantRevenue` · `applyGroupOp`)
+| 등급 | 이름 | EV | 점유율 | 완료 계약 | 완료 기술 | 공장 | 승급 보너스 |
+|---|---|---|---|---|---|---|---|
+| 1 | 스타트업 공방 | — | — | — | — | 제1공장 | — |
+| 2 | 중소 정밀 제조사 | ≥ ₩80,000,000 | — | — | — | 1곳 | ₩2,000,000 |
+| 3 | 강소 제조 기업 | ≥ ₩150,000,000 | ≥ 28% | ≥ 2건 | ≥ 1개 | 1곳 | ₩5,000,000 |
+| 4 | 중견 산업 그룹 | ≥ ₩300,000,000 | — | ≥ 3건 | ≥ 2개 | 2곳(제2공장) | ₩12,000,000 |
+| 5 | 글로벌 제조 제국 (엔딩) | ≥ ₩600,000,000 | ≥ 38% | ≥ 5건 | ≥ 3개 | 3곳(제3공장) | ₩30,000,000 |
+
+| 공장 | 설립비 | Lv1 일일 순매출 | 업그레이드 (Lv1→2 / Lv2→3) | 레벨 배율 | 해금 |
+|---|---|---|---|---|---|
+| 제1공장 한빛정밀 제1공장 | — (현재 3D 공장 · 항상 가동) | 직접 생산·판매 | — | — | 기본 |
+| 제2공장 안산 자동화 제2공장 | ₩35,000,000 | ₩2,400,000 | ₩12,000,000 / ₩22,000,000 | ×1.0 / ×1.4 / ×1.9 | 기본 |
+| 제3공장 평택 스마트 제3공장 | ₩80,000,000 | ₩6,000,000 | ₩28,000,000 / ₩50,000,000 | ×1.0 / ×1.4 / ×1.9 | 제2공장 설립 후 |
+
+- **설립·업그레이드 재원**: `expenseBreakdown.capital` 차감 + 지점 공장 장부가(고정자산) 증가 → 순자산·EV 보존.
+- **자정 순서**: `applyMarketDay` → **`accruePlantRevenue`**(가동 지점 순매출을 현금·totalRevenue·totalPlantRevenue 에 입금 + 로그) → 임대료·유지비·급여·이자·세금·계약·시장 이벤트 → … → `tickAccountingDay`(일별 스냅샷) → **`tickGroupDay`**(최신 EV 기준 자동 승급 체크 · 보너스 지급 · EV 재계산으로 연속 승급 가능 · 5단계 도달 시 엔딩). 설립·업그레이드 조작 직후에도 즉시 승급 체크.
+- **엔딩**: `endingAchieved = true` · 엔딩 로그 · HUD 축하 배너(`ending-banner` · 닫기/기업 관리 버튼 44px) · 기업 관리 엔딩 카드. 강제 종료 없음 — 이후에도 계속 플레이.
+- **UI (모바일 가로 844×390 최우선 · 모든 버튼 44px)**: `기업 관리` 모달 — 기업 등급 배지(`group-tier-badge`) · 그룹 지표(`group-stats`) · 승급 진행 바 5단계(`group-tier-bar` · `tier-step-N`) · 다음 등급 조건 체크리스트(`tier-req-{key}` + 진행률 바) · 다중 공장 카드(`plant-card-plant-1..3` · `plant-establish|upgrade|toggle-plant-N` · `plant-status|level|daily-rev|book-plant-N`) · 14/14 로드맵(`roadmap-phase-N`). 버전 `1.0.0` (`package.json` · `window.__FACTORY_EMPIRE__.version` · 하단 바 `Phase 1~14 완성 · v1.0.0` · 설정 푸터).
+- **연동**: 대차대조표 `balance-plants` · 통계 `stats-phase14`(stats-group-tier|plants|daily|ending) · AI 보고 스탯 카드 `기업 그룹` + 헤드라인 + LLM 상태 요약 `group`.
+
+### 세이브 (스키마 v1 유지, v0.13.0 → v0.14.0(=v1.0.0) 마이그레이션)
+- v0.13.0 세이브에 `group` 이 없으면 `{ tier: 1, plants: [], totalPlantRevenue: 0, endingAchieved: false }` 기본값 보강 (다음 자정에 자동 승급 체크).
+- 존재하면 엄격 검증: `tier` 정수 1~5 · `plants` 배열 ≤ 2곳(각 `id` plant-2|plant-3 · 이름 일치 · `active` boolean · `level` 1~3 정수 · `establishedDay` 1..현재 일차 정수 · id 중복 불가 · 제2공장 → 제3공장 순서 · 제3공장은 제2공장 설립 후에만) · `totalPlantRevenue` 정수 0~1조 · `endingAchieved` boolean 및 `tier === 5` 와 일치 · `tier ≥ 4` → 제2공장 필수 · `tier === 5` → 제3공장 필수. 위반 시 변조 거부.
+
+### 검증 (v1.0.0)
+- `npm run test:sim` — **1,290개 단언 전부 통과** (기존 1,200 회귀 + Phase 14 90개: 카탈로그 상수·초기 상태·설립/업그레이드/토글·자정 지점 수익(가동/일시중지/2곳 합산)·승급 5단계 조건 게이트와 실행·연속 승급(1→5)·설립 즉시 승급·대차대조표 합산·v0.13.0 마이그레이션·저장/JSON 왕복·변조 거부 38종·AI 보고/LLM 요약·결정적 2일 시뮬레이션).
+- `python3 scripts/verify_phase14.py` — Playwright(SwiftShader WebGL) 실제 브라우저: 모바일 가로 844×390 최우선(마이그레이션 → 기업 관리 모달 14/14·승급 바·제2공장 설립 → Lv2 업그레이드 → 가동 토글 → 10x 배속 자정 지점 수익 반영·승급 토스트 → 저장·새로고침·새 브라우저 복원 → HUD 스크린샷) + 엔딩 상태(배너·엔딩 카드·통계·대차대조표) + 변조 세이브 거부 + 세로 390×844 회귀 + PC 1280×800 회귀. pageerror·console.error 0, 프로덕션 서버(포트 3100) 종료 확인.
+- 스크린샷 `screenshots/v14-final/`: `mobile-landscape-group-empire.png` · `mobile-landscape-final-hud.png` · `desktop-final-v1.png` (+ `verify-report.json`).
+- 픽스처 `scripts/fixtures/v0.13.0-state.json`(group 없음 — v0.13.0 세이브 마이그레이션용).

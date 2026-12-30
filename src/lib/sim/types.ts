@@ -395,6 +395,44 @@ export interface MarketState {
 /** Phase 13: 위기 대응 조작 */
 export type MarketOp = { type: "respond"; response: MarketEventResponse };
 
+/* ────────────────────────── Phase 14: 다중 공장 · 기업 그룹 · 승급 ────────────────────────── */
+/** 기업 등급 5단계: 1 스타트업 공방 → 5 글로벌 제조 제국(엔딩) */
+export type GroupTier = 1 | 2 | 3 | 4 | 5;
+/** 지점 공장 id — 제1공장(현재 3D 공장)은 항상 가동이며 group.plants 에는 지점 공장만 담는다 */
+export type PlantId = "plant-2" | "plant-3";
+/** 지점 공장 자동화 레벨 1~3 */
+export type PlantLevel = 1 | 2 | 3;
+
+/** Phase 14: 설립된 지점 공장 1곳 */
+export interface PlantState {
+  id: PlantId;
+  name: string;
+  /** 가동 여부 (일시중지 시 일일 수익 0 · 재개 가능) */
+  active: boolean;
+  /** 자동화 레벨 1~3 */
+  level: PlantLevel;
+  /** 설립 일차 */
+  establishedDay: number;
+}
+
+/** Phase 14: 기업 그룹 상태 (기업 등급 · 지점 공장 · 누적 지점 수익 · 엔딩) */
+export interface GroupState {
+  /** 기업 등급 1~5 */
+  tier: GroupTier;
+  /** 설립된 지점 공장 (제2공장 → 제3공장 순 · 미설립이면 없음) */
+  plants: PlantState[];
+  /** 누적 지점 공장 수익 (원 · totalRevenue 에도 계상) */
+  totalPlantRevenue: number;
+  /** 5단계 글로벌 제조 제국(엔딩) 달성 여부 — tier === 5 와 항상 일치 */
+  endingAchieved: boolean;
+}
+
+/** Phase 14: 기업 그룹 조작 (설립 · 업그레이드 · 가동 토글) */
+export type GroupOp =
+  | { type: "establish"; plantId: PlantId }
+  | { type: "upgrade"; plantId: PlantId }
+  | { type: "toggle"; plantId: PlantId };
+
 /* ────────────────────────── Phase 8: 거래처 · 계약 · 납품 ────────────────────────── */
 export type ClientScale = "소" | "중" | "대";
 
@@ -591,7 +629,8 @@ export type EventType =
   | "facility"
   | "production"
   | "contract"
-  | "market";
+  | "market"
+  | "group";
 
 export interface EventLogEntry {
   id: number;
@@ -790,6 +829,8 @@ export interface FactoryEmpireState {
   accounting: AccountingState;
   /** Phase 13: 시장 · 경쟁기업 · 돌발 이벤트 상태 */
   market: MarketState;
+  /** Phase 14: 기업 그룹 (기업 등급 · 다중 공장 · 엔딩) */
+  group: GroupState;
 }
 
 /** Phase 5: 기계 상세 조작 정보 (수리·업그레이드) */

@@ -1,4 +1,4 @@
-import type { FacilityDef, MachineKind, GameSpeed, CameraMode, ShadowQuality, GraphicsPreset, ExpansionSide, PlaceableKind, ProductId } from "./types";
+import type { FacilityDef, MachineKind, GameSpeed, CameraMode, ShadowQuality, GraphicsPreset, ExpansionSide, PlaceableKind, ProductId, GroupTier, PlantId, PlantLevel } from "./types";
 
 /* ────────────────────────── 시간 ────────────────────────── */
 export const TICKS_PER_MINUTE = 4; // 1틱 = 0.25 게임 분
@@ -342,8 +342,165 @@ export const ROADMAP: RoadmapPhase[] = [
   { phase: 11, title: "물류 · 창고 · 운송", summary: "통합 창고 용량·확장(Lv1~4), 안전재고 자동 발주, 5톤 트럭 배차·운송비·급행 옵션, 최근 12건 운송 이력", status: "done" },
   { phase: 12, title: "재무 · 회계 · 투자", summary: "일별 재무 스냅샷(최근 30일), 재무 비율(순이익률·부채비율·ROE/ROA), 대차대조표·기업가치(EV), 기업 투자 상품 3종(MMF·채권형·산업 인덱스 펀드)", status: "done" },
   { phase: 13, title: "시장 · 경쟁 · 이벤트", summary: "경쟁기업 3곳과 한빛정밀 시장 점유율 랭킹(합계 100%), 돌발 시장 이벤트 6종(긍정·위기), 위기 대응 조치(비축·긴급 절감·보류)", status: "done" },
-  { phase: 14, title: "다중 공장 · 기업 그룹 · 승급", summary: "2호 공장 설립, 지주회사, 최종 목표와 엔딩", status: "planned" },
+  { phase: 14, title: "다중 공장 · 기업 그룹 · 승급", summary: "기업 등급 5단계 자동 승급(스타트업 공방 → 글로벌 제조 제국 엔딩), 제2공장(안산)·제3공장(평택) 설립, 자동화 Lv1~3 업그레이드, 가동/일시중지, 자정 지점 수익 자동 반영", status: "done" },
 ];
+
+/* ────────────────────────── Phase 14: 다중 공장 · 기업 그룹 · 승급 ────────────────────────── */
+/** Phase 14: 지점 공장 정의 (제1공장 = 현재 3D 공장은 항상 가동 · 설립 대상 아님) */
+export interface PlantDef {
+  id: PlantId;
+  /** 공장 이름 (예: 안산 자동화 제2공장) */
+  name: string;
+  /** 짧은 이름 (예: 제2공장) */
+  shortName: string;
+  location: string;
+  description: string;
+  /** 설립비 (원 · expenseBreakdown.capital · 고정자산 합산) */
+  establishCost: number;
+  /** 자동화 Lv1 기준 일일 순매출 (원) */
+  baseDailyRevenue: number;
+  /** 자동화 업그레이드 비용 [Lv1→2, Lv2→3] */
+  upgradeCosts: [number, number];
+  /** 자동화 레벨별 일일 매출 배율 [Lv1, Lv2, Lv3] */
+  levelMult: [number, number, number];
+  /** 선행 공장 id (제3공장은 제2공장 설립 후 해금) */
+  requiresPlant: PlantId | null;
+}
+
+export const PLANT_DEFS: PlantDef[] = [
+  {
+    id: "plant-2",
+    name: "안산 자동화 제2공장",
+    shortName: "제2공장",
+    location: "경기도 안산시 반월국가산업단지",
+    description: "자동화 라인을 갖춘 제2공장. 별도 인력·원자재 없이 매일 자정 순매출이 기업 그룹 수익으로 입금됩니다.",
+    establishCost: 35_000_000,
+    baseDailyRevenue: 2_400_000,
+    upgradeCosts: [12_000_000, 22_000_000],
+    levelMult: [1, 1.4, 1.9],
+    requiresPlant: null,
+  },
+  {
+    id: "plant-3",
+    name: "평택 스마트 제3공장",
+    shortName: "제3공장",
+    location: "경기도 평택시 포승산업단지",
+    description: "스마트 팩토리 제3공장. 제2공장 설립 후 해금되며, 가동 시 매일 자정 더 큰 순매출이 입금됩니다.",
+    establishCost: 80_000_000,
+    baseDailyRevenue: 6_000_000,
+    upgradeCosts: [28_000_000, 50_000_000],
+    levelMult: [1, 1.4, 1.9],
+    requiresPlant: "plant-2",
+  },
+];
+
+export const PLANT_IDS: PlantId[] = ["plant-2", "plant-3"];
+
+export const PLANT_BY_ID: Record<PlantId, PlantDef> = PLANT_DEFS.reduce(
+  (acc, def) => {
+    acc[def.id] = def;
+    return acc;
+  },
+  {} as Record<PlantId, PlantDef>,
+);
+
+export const PLANT_LEVELS: PlantLevel[] = [1, 2, 3];
+
+/** Phase 14: 기업 등급 5단계 정의 — EV · 점유율 · 완료 계약 · 완료 기술 · 보유 공장 수 조건 */
+export interface GroupTierDef {
+  tier: GroupTier;
+  name: string;
+  /** 필요 기업가치 EV (원 · 0 = 조건 없음) */
+  evRequired: number;
+  /** 필요 시장 점유율 (%, 0 = 조건 없음) */
+  shareRequired: number;
+  /** 필요 완료 계약 수 (0 = 조건 없음) */
+  contractsRequired: number;
+  /** 필요 완료 기술 수 (0 = 조건 없음) */
+  techsRequired: number;
+  /** 필요 보유 공장 수 (제1공장 포함 1~3) */
+  plantsRequired: number;
+  /** 승급 축하 보너스 (원 · totalRevenue 영업외수익으로 계상) */
+  bonus: number;
+  description: string;
+}
+
+export const GROUP_TIERS: GroupTierDef[] = [
+  {
+    tier: 1,
+    name: "스타트업 공방",
+    evRequired: 0,
+    shareRequired: 0,
+    contractsRequired: 0,
+    techsRequired: 0,
+    plantsRequired: 1,
+    bonus: 0,
+    description: "작은 임대 공장 한 동에서 출발한 창업 기업.",
+  },
+  {
+    tier: 2,
+    name: "중소 정밀 제조사",
+    evRequired: 80_000_000,
+    shareRequired: 0,
+    contractsRequired: 0,
+    techsRequired: 0,
+    plantsRequired: 1,
+    bonus: 2_000_000,
+    description: "기업가치 ₩8,000만을 넘기면 중소 정밀 제조사로 승급합니다.",
+  },
+  {
+    tier: 3,
+    name: "강소 제조 기업",
+    evRequired: 150_000_000,
+    shareRequired: 28,
+    contractsRequired: 2,
+    techsRequired: 1,
+    plantsRequired: 1,
+    bonus: 5_000_000,
+    description: "기업가치 ₩1억 5,000만 · 시장 점유율 28% 이상 · 완료 계약 2건 · 완료 기술 1개.",
+  },
+  {
+    tier: 4,
+    name: "중견 산업 그룹",
+    evRequired: 300_000_000,
+    shareRequired: 0,
+    contractsRequired: 3,
+    techsRequired: 2,
+    plantsRequired: 2,
+    bonus: 12_000_000,
+    description: "기업가치 ₩3억 · 안산 자동화 제2공장 설립 · 완료 계약 3건 · 완료 기술 2개.",
+  },
+  {
+    tier: 5,
+    name: "글로벌 제조 제국",
+    evRequired: 600_000_000,
+    shareRequired: 38,
+    contractsRequired: 5,
+    techsRequired: 3,
+    plantsRequired: 3,
+    bonus: 30_000_000,
+    description: "기업가치 ₩6억 · 평택 스마트 제3공장 설립 · 시장 점유율 38% 이상 · 완료 계약 5건 · 완료 기술 3개 — 최종 엔딩!",
+  },
+];
+
+export const GROUP_TIER_BY_LEVEL: Record<GroupTier, GroupTierDef> = GROUP_TIERS.reduce(
+  (acc, def) => {
+    acc[def.tier] = def;
+    return acc;
+  },
+  {} as Record<GroupTier, GroupTierDef>,
+);
+
+export const GROUP_ENGINE = {
+  /** 최대 기업 등급 */
+  maxTier: 5 as GroupTier,
+  /** 엔딩 등급 (글로벌 제조 제국) */
+  endingTier: 5 as GroupTier,
+  /** 전체 보유 가능 공장 수 (제1공장 포함) */
+  maxPlants: 3,
+  /** 승급 조건 판정 시 점유율 등 소수 비교 여유 */
+  shareEpsilon: 1e-9,
+} as const;
 
 /* ────────────────────────── 3D 공장 배치 (월드 좌표, 미터) ────────────────────────── */
 export const FACTORY_LAYOUT = {

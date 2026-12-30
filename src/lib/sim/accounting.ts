@@ -15,7 +15,7 @@
  *  - 현금 불변식: cash = INITIAL_CASH + 매출 − 비용 + 대출실행 − 원금상환 − (totalInvested − totalWithdrawn).
  *  - 모든 계산은 결정적이며 React/Three 비의존. 상태 변경은 cloneState(draft) 안에서만 한다.
  */
-import { EXPANSIONS, INITIAL_CASH, PLACEABLES } from "./constants";
+import { EXPANSIONS, INITIAL_CASH, PLACEABLES, PLANT_BY_ID } from "./constants";
 import { formatSignedWon, formatWon } from "./format";
 import { getActiveProduct, getCycleAtDay, getEffectiveUnitPrice, PRODUCT_BY_ID } from "./economy";
 import { hash01 } from "./machines";
@@ -215,7 +215,9 @@ export interface ValuationDetails {
   truckValue: number;
   /** 부지 가치 = 기본 부지 + 동·북 확장 투자금 */
   landValue: number;
-  /** 고정자산 = 설비 + 창고 + 트럭 + 부지 */
+  /** Phase 14: 지점 공장 장부가 = 설립비 + 업그레이드 투자 누적 (제2·3공장) */
+  plantValue: number;
+  /** 고정자산 = 설비 + 창고 + 트럭 + 부지 + 지점 공장 */
   fixedAssets: number;
   /** 자산 합계 = 유동자산 + 고정자산 */
   totalAssets: number;
@@ -286,7 +288,16 @@ export function getValuation(s: FactoryEmpireState, dailyProfitOverride?: number
   const truckValue = s.logistics.truckCount * LOGISTICS.truck.price;
   const landValue =
     ACCOUNTING.baseLotValue + (s.expansion.east ? EXPANSIONS.east.cost : 0) + (s.expansion.north ? EXPANSIONS.north.cost : 0);
-  const fixedAssets = machineValue + warehouseValue + truckValue + landValue;
+  // Phase 14: 지점 공장 장부가 (설립비 + 업그레이드 투자 누적) — 설립비·업그레이드비는 capital 로 계상되어
+  // 현금 감소만큼 자산이 늘어나므로 순자산·EV가 그대로 보존된다.
+  let plantValue = 0;
+  for (const p of s.group.plants) {
+    const def = PLANT_BY_ID[p.id];
+    if (!def) continue;
+    plantValue += def.establishCost;
+    for (let lv = 1; lv < p.level; lv++) plantValue += def.upgradeCosts[lv - 1];
+  }
+  const fixedAssets = machineValue + warehouseValue + truckValue + landValue + plantValue;
   const totalAssets = currentAssets + fixedAssets;
   const liabilities = s.finance.loanBalance;
   const equity = totalAssets - liabilities;
@@ -306,6 +317,7 @@ export function getValuation(s: FactoryEmpireState, dailyProfitOverride?: number
     warehouseValue,
     truckValue,
     landValue,
+    plantValue,
     fixedAssets,
     totalAssets,
     liabilities,

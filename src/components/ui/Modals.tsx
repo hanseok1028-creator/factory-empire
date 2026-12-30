@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { COMPANY_INITIAL, ECONOMY, getGraphicsProfile, GRAPHICS_PRESETS, PRODUCTS, ROADMAP, TICKS_PER_DAY, TICKS_PER_HOUR, TICKS_PER_MINUTE } from "@/lib/sim/constants";
+import { COMPANY_INITIAL, ECONOMY, getGraphicsProfile, GRAPHICS_PRESETS, GROUP_TIERS, PRODUCTS, ROADMAP, TICKS_PER_DAY, TICKS_PER_HOUR, TICKS_PER_MINUTE } from "@/lib/sim/constants";
 import {
   FINANCE,
   getActiveProduct,
@@ -55,7 +55,8 @@ import {
 } from "@/lib/sim/accounting";
 import { MARKET_ENGINE, MARKET_RESPONSES, PLAYER_MARKET_NAME } from "@/lib/sim/market";
 import { getMarketEventView } from "@/lib/sim/marketActions";
-import type { AccountingOp, CameraMode, ContractsOp, DailySnapshot, FactoryEmpireState, FinanceOp, GraphicsPreset, LogisticsOp, MarketOp, SettingsState, Tone } from "@/lib/sim/types";
+import { getGroupSummary } from "@/lib/sim/group";
+import type { AccountingOp, CameraMode, ContractsOp, DailySnapshot, FactoryEmpireState, FinanceOp, GraphicsPreset, GroupOp, LogisticsOp, MarketOp, SettingsState, Tone } from "@/lib/sim/types";
 import type { SlotMeta } from "@/lib/save/saveManager";
 import { Icon, type IconName } from "./Icons";
 import { ToneChip } from "./LeftMenu";
@@ -93,6 +94,8 @@ interface ModalHostProps {
   onAccountingOp?: (op: AccountingOp) => void;
   /** Phase 13: 돌발 이벤트 위기 대응 조치 */
   onMarketOp?: (op: MarketOp) => void;
+  /** Phase 14: 기업 그룹 (지점 공장 설립 · 업그레이드 · 가동 토글) */
+  onGroupOp?: (op: GroupOp) => void;
   /** Phase 8: 거래처 모달 탭 상태 · 계약 수락/납품/취소 조작 */
   contactsTab?: ContactsTab;
   onContactsTab?: (tab: ContactsTab) => void;
@@ -109,7 +112,7 @@ interface ModalHostProps {
 }
 
 const MODAL_META: Record<ModalId, { title: string; subtitle: string; icon: IconName }> = {
-  company: { title: "기업 관리", subtitle: "한빛정밀 · 기업 현황과 14단계 로드맵 (Phase 1~13 완료)", icon: "company" },
+  company: { title: "기업 관리", subtitle: "한빛정밀 · 기업 등급 승급·다중 공장·14단계 로드맵 (Phase 1~14 전 단계 완료 · v1.0.0)", icon: "company" },
   finance: { title: "재무", subtitle: "손익·현금흐름 · 대출·신용 · 시장·경기(경쟁·돌발 이벤트) · 투자·자산 (4탭)", icon: "finance" },
   contacts: { title: "거래처", subtitle: "거래처 5곳 · 수주 제안 · 진행 계약 · 납품 (3탭)", icon: "contacts" },
   ai: { title: "AI 보고", subtitle: "실제 상태 기반 결정적 업무 보고·제안 승인 · 직원 대화 (2탭)", icon: "ai" },
@@ -270,7 +273,7 @@ export default function ModalHost(props: ModalHostProps) {
   const meta = MODAL_META[modal];
   return (
     <Modal meta={meta} onClose={onClose} isMobile={isMobile}>
-      {modal === "company" && <CompanyContent state={state} />}
+      {modal === "company" && <CompanyContent state={state} onGroupOp={props.onGroupOp} />}
       {modal === "finance" && (
         <FinanceContent
           state={state}
@@ -313,11 +316,12 @@ export default function ModalHost(props: ModalHostProps) {
 }
 
 /* ────────────────────────── 기업 관리 ────────────────────────── */
-function CompanyContent({ state }: { state: FactoryEmpireState }) {
+function CompanyContent({ state, onGroupOp }: { state: FactoryEmpireState; onGroupOp?: (op: GroupOp) => void }) {
   const clock = getClockView(state);
   const profit = getNetProfit(state);
+  const g = getGroupSummary(state);
   return (
-    <div className="space-y-3">
+    <div className="space-y-3" data-testid="company-content">
       <div className="flex flex-col gap-3 rounded-xl border border-white/10 bg-gradient-to-br from-[#1a2a3f] to-[#101a26] p-4 md:flex-row md:items-center">
         <div className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl bg-[var(--amber)] text-xl font-black text-[#14181d] shadow-[0_0_22px_rgba(245,185,59,0.3)]">
           HB
@@ -325,12 +329,24 @@ function CompanyContent({ state }: { state: FactoryEmpireState }) {
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="text-[18px] font-extrabold">한빛정밀</h3>
-            <span className="rounded-md border border-[var(--cyan)]/40 bg-[var(--cyan)]/10 px-1.5 py-0.5 text-[10px] font-bold text-[var(--cyan)]">
-              Tier 1 · 소규모 임대 공장
+            <span
+              data-testid="group-tier-badge"
+              className="rounded-md border border-[var(--amber)]/45 bg-[var(--amber)]/12 px-1.5 py-0.5 text-[10px] font-bold text-[var(--amber-strong)]"
+            >
+              {g.tier}단계 · {g.tierName}
             </span>
-            <span className="rounded-md border border-[var(--good)]/40 bg-[var(--good)]/10 px-1.5 py-0.5 text-[10px] font-bold text-[var(--good)]">
-              정상 가동
-            </span>
+            {g.endingAchieved ? (
+              <span
+                data-testid="group-ending-badge"
+                className="rounded-md border border-[var(--good)]/50 bg-[var(--good)]/12 px-1.5 py-0.5 text-[10px] font-bold text-[var(--good)]"
+              >
+                🏆 엔딩 달성 · 글로벌 제조 제국
+              </span>
+            ) : (
+              <span className="rounded-md border border-[var(--good)]/40 bg-[var(--good)]/10 px-1.5 py-0.5 text-[10px] font-bold text-[var(--good)]">
+                정상 가동 · 보유 공장 {g.plantCount}곳
+              </span>
+            )}
           </div>
           <div className="mt-1 text-[11.5px] text-[var(--muted)]">{COMPANY_INITIAL.address}</div>
           <div className="mt-0.5 text-[11px] text-[var(--dim)]">
@@ -339,6 +355,22 @@ function CompanyContent({ state }: { state: FactoryEmpireState }) {
         </div>
       </div>
 
+      {g.endingAchieved && (
+        <div
+          data-testid="group-ending-card"
+          className="flex items-start gap-2.5 rounded-xl border border-[var(--good)]/40 bg-[var(--good)]/[0.08] px-3.5 py-3"
+        >
+          <span className="text-[18px] leading-none">🏆</span>
+          <div className="min-w-0">
+            <div className="text-[13px] font-extrabold text-[var(--good)]">글로벌 제조 제국 달성 — FACTORY EMPIRE 엔딩!</div>
+            <div className="mt-0.5 text-[11px] leading-relaxed text-[var(--muted)]">
+              기업가치 {formatWon(g.enterpriseValue)} · 보유 공장 {g.plantCount}곳(가동 지점 {g.activeBranchCount}곳) · 시장 점유율 {g.marketShare.toFixed(1)}% ·
+              제2·3공장을 모두 세우고 최종 등급에 도달했습니다. 축하합니다! 엔딩 이후에도 계속 플레이할 수 있습니다.
+            </div>
+          </div>
+        </div>
+      )}
+
       <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
         <Stat label="보유 자금" value={formatWon(state.company.cash)} tone="amber" />
         <Stat label="누적 매출" value={formatWon(state.company.totalRevenue)} tone="cyan" />
@@ -346,9 +378,283 @@ function CompanyContent({ state }: { state: FactoryEmpireState }) {
         <Stat label="순이익" value={`${profit >= 0 ? "+" : "-"}${formatWon(Math.abs(profit))}`} tone={profit >= 0 ? "good" : "bad"} />
       </div>
 
+      {/* Phase 14: 기업 그룹 핵심 지표 */}
+      <div className="grid grid-cols-2 gap-2 md:grid-cols-4" data-testid="group-stats">
+        <Stat
+          label="기업가치 (EV)"
+          value={formatWon(g.enterpriseValue)}
+          tone="amber"
+          sub={`등급 판정 기준 · 완료 계약 ${g.completedContracts}건 · 완료 기술 ${g.techCount}개`}
+          testId="group-stat-ev"
+        />
+        <Stat
+          label="시장 점유율"
+          value={`${g.marketShare.toFixed(1)}%`}
+          tone="cyan"
+          sub="경쟁사 3곳과 합계 100.0% · 자정 재계산"
+          testId="group-stat-share"
+        />
+        <Stat
+          label="보유 공장"
+          value={`${g.plantCount} / ${g.maxPlants}곳`}
+          sub={`가동 지점 ${g.activeBranchCount}곳 · 지점 일일 수익 ${formatWon(g.dailyPlantRevenue)}`}
+          testId="group-stat-plants"
+        />
+        <Stat
+          label="누적 지점 수익"
+          value={formatWon(g.totalPlantRevenue)}
+          tone="good"
+          sub={`공장 투자 누적(capital) ${formatWon(g.capital)}`}
+          testId="group-plant-total-revenue"
+        />
+      </div>
+
+      {/* Phase 14: 기업 등급 승급 진행 바 (5단계) */}
+      <Card
+        title="기업 등급 승급 진행 — 5단계 (스타트업 공방 → 글로벌 제조 제국)"
+        right={
+          <span className="font-num text-[10px] text-[var(--dim)]" data-testid="tier-progress-pct">
+            {g.nextTierDef ? `다음 등급까지 ${g.progressPct}%` : "최종 등급 달성"}
+          </span>
+        }
+      >
+        <div data-testid="group-tier-bar" data-tier={g.tier} data-step-pct={g.tierStepPct} className="relative">
+          <div className="absolute left-[10%] right-[10%] top-[13px] h-[3px] rounded-full bg-white/10" />
+          <div
+            className="absolute left-[10%] top-[13px] h-[3px] rounded-full bg-gradient-to-r from-[var(--good)] to-[var(--amber)]"
+            style={{ width: `${(g.tierStepPct / 100) * 80}%` }}
+          />
+          <div className="relative grid grid-cols-5 gap-1">
+            {GROUP_TIERS.map((t) => {
+              const done = t.tier < g.tier;
+              const current = t.tier === g.tier;
+              const stateAttr = current ? "current" : done ? "done" : "locked";
+              return (
+                <div
+                  key={t.tier}
+                  data-testid={`tier-step-${t.tier}`}
+                  data-state={stateAttr}
+                  className="flex flex-col items-center text-center"
+                >
+                  <span
+                    className={`grid h-7 w-7 place-items-center rounded-full border text-[11px] font-extrabold ${
+                      current
+                        ? "border-[var(--amber)] bg-[var(--amber)] text-[#14181d] shadow-[0_0_12px_rgba(245,185,59,0.45)]"
+                        : done
+                          ? "border-[var(--good)]/60 bg-[var(--good)]/20 text-[var(--good)]"
+                          : "border-white/15 bg-black/30 text-[var(--dim)]"
+                    }`}
+                  >
+                    {done ? <Icon name="check" size={13} /> : t.tier}
+                  </span>
+                  <span
+                    className={`mt-1 text-[9.5px] font-bold leading-tight ${
+                      current ? "text-[var(--amber-strong)]" : done ? "text-[var(--text)]" : "text-[var(--dim)]"
+                    }`}
+                  >
+                    {t.name}
+                  </span>
+                  {t.tier === 5 && <span className="text-[8.5px] font-bold text-[var(--good)]">엔딩</span>}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {g.nextTierDef ? (
+          <div className="mt-3 rounded-lg border border-white/8 bg-black/20 p-2.5" data-testid="tier-next">
+            <div className="flex flex-wrap items-center justify-between gap-1.5">
+              <div className="text-[11.5px] font-bold text-[var(--text)]">
+                다음 등급: <span data-testid="tier-next-name" className="text-[var(--amber-strong)]">{g.nextTierName}</span>
+              </div>
+              <span
+                data-testid="tier-next-ready"
+                className={`rounded-md border px-1.5 py-0.5 text-[9.5px] font-bold ${
+                  g.nextTierReady
+                    ? "border-[var(--good)]/50 bg-[var(--good)]/12 text-[var(--good)]"
+                    : "border-white/10 bg-white/5 text-[var(--dim)]"
+                }`}
+              >
+                {g.nextTierReady ? "조건 충족 — 다음 자정 자동 승급!" : `조건 충족 ${g.progressPct}%`}
+              </span>
+            </div>
+            <div className="mt-1 text-[10px] leading-relaxed text-[var(--dim)]">{g.nextTierDef.description}</div>
+            <div className="mt-2 grid grid-cols-1 gap-x-4 gap-y-1.5 md:grid-cols-2">
+              {g.requirements.map((r) => (
+                <div key={r.key} data-testid={`tier-req-${r.key}`} data-met={r.met ? "true" : "false"}>
+                  <div className="flex items-center justify-between gap-2 text-[11px]">
+                    <span className="font-semibold text-[var(--muted)]">
+                      {r.met ? "✓ " : ""}
+                      {r.label}
+                    </span>
+                    <span className={`font-num font-bold ${r.met ? "text-[var(--good)]" : "text-[var(--text)]"}`}>
+                      {r.currentLabel} / {r.requiredLabel}
+                    </span>
+                  </div>
+                  <Bar pct={r.ratio * 100} tone={r.met ? "good" : "amber"} />
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : (
+          <div data-testid="tier-max" className="mt-3 rounded-lg border border-[var(--good)]/35 bg-[var(--good)]/[0.07] p-2.5 text-[11.5px] font-bold text-[var(--good)]">
+            🏆 최종 등급 <span className="text-[var(--text)]">글로벌 제조 제국</span> 달성 — 엔딩을 봤습니다. 이후에도 자유롭게 경영을 이어갈 수 있습니다.
+          </div>
+        )}
+      </Card>
+
+      {/* Phase 14: 다중 공장 (제1·2·3공장) */}
+      <Card
+        title="다중 공장 (기업 그룹) — 제1·2·3공장"
+        right={
+          <span className="text-[10px] text-[var(--dim)]">
+            가동 지점 일일 수익 <b data-testid="group-daily-plant-revenue" className="font-num text-[var(--good)]">{formatWon(g.dailyPlantRevenue)}</b>
+          </span>
+        }
+      >
+        <div className="grid grid-cols-1 gap-2 md:grid-cols-3" data-testid="group-plants">
+          {g.plants.map((p) => {
+            const statusLabel = p.isHome ? "가동 중 · 본사 3D 공장" : p.established ? (p.active ? "가동 중" : "일시중지") : "미설립";
+            const statusTone = p.isHome || (p.established && p.active) ? "good" : p.established ? "warn" : "neutral";
+            return (
+              <div
+                key={p.key}
+                data-testid={`plant-card-${p.key}`}
+                data-established={p.established ? "true" : "false"}
+                data-active={p.active && p.established ? "true" : "false"}
+                data-level={p.isHome ? 1 : p.level}
+                className={`flex flex-col rounded-xl border p-2.5 ${
+                  p.established ? "border-white/10 bg-white/[0.03]" : "border-white/8 bg-black/20"
+                }`}
+              >
+                <div className="flex items-start justify-between gap-1.5">
+                  <div className="min-w-0">
+                    <div className="text-[12.5px] font-extrabold leading-tight text-[var(--text)]">{p.name}</div>
+                    <div className="mt-0.5 text-[9.5px] text-[var(--dim)]">{p.location}</div>
+                  </div>
+                  <span
+                    data-testid={`plant-status-${p.key}`}
+                    className={`shrink-0 rounded-md border px-1.5 py-0.5 text-[9px] font-bold ${
+                      statusTone === "good"
+                        ? "border-[var(--good)]/45 bg-[var(--good)]/12 text-[var(--good)]"
+                        : statusTone === "warn"
+                          ? "border-[var(--amber)]/45 bg-[var(--amber)]/12 text-[var(--amber)]"
+                          : "border-white/10 bg-white/5 text-[var(--dim)]"
+                    }`}
+                  >
+                    {statusLabel}
+                  </span>
+                </div>
+
+                <div className="mt-1.5 flex-1 text-[10px] leading-relaxed text-[var(--dim)]">{p.description}</div>
+
+                <div className="mt-1.5 rounded-lg bg-white/[0.04] px-2 py-1.5 text-[10.5px]">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[var(--dim)]">자동화</span>
+                    <span data-testid={`plant-level-${p.key}`} className="font-num font-bold text-[var(--text)]">
+                      {p.isHome ? "본사" : `Lv${p.level}`}
+                    </span>
+                  </div>
+                  <div className="mt-0.5 flex items-center justify-between">
+                    <span className="text-[var(--dim)]">일일 순매출</span>
+                    <span data-testid={`plant-daily-rev-${p.key}`} className="font-num font-bold text-[var(--amber-strong)]">
+                      {p.isHome
+                        ? "직접 생산·판매"
+                        : p.established
+                          ? `${formatWon(p.dailyRevenue)}/일`
+                          : `${formatWon(p.potentialDailyRevenue)}/일 예정`}
+                    </span>
+                  </div>
+                  {!p.isHome && (
+                    <div className="mt-0.5 flex items-center justify-between">
+                      <span className="text-[var(--dim)]">장부가 (고정자산)</span>
+                      <span data-testid={`plant-book-${p.key}`} className="font-num font-semibold text-[var(--text)]">
+                        {formatWon(p.bookValue)}
+                      </span>
+                    </div>
+                  )}
+                  {!p.isHome && p.established && p.establishedDay !== null && (
+                    <div className="mt-0.5 flex items-center justify-between">
+                      <span className="text-[var(--dim)]">설립일</span>
+                      <span className="font-num font-semibold text-[var(--text)]">{p.establishedDay}일차</span>
+                    </div>
+                  )}
+                </div>
+
+                {p.isHome ? (
+                  <div className="mt-2 rounded-lg border border-white/8 bg-black/20 px-2 py-2 text-center text-[10px] font-semibold text-[var(--muted)]">
+                    현재 3D 공장 · 항상 가동 · 업그레이드는 좌측 설비 메뉴에서
+                  </div>
+                ) : !p.established ? (
+                  <>
+                    <button
+                      data-testid={`plant-establish-${p.key}`}
+                      disabled={!p.canEstablish || !onGroupOp}
+                      onClick={() => p.id && onGroupOp?.({ type: "establish", plantId: p.id })}
+                      className={`hud-btn mt-2 h-11 min-h-[44px] w-full rounded-lg text-[11.5px] font-bold ${
+                        p.canEstablish && onGroupOp
+                          ? "bg-[var(--amber)] text-[#14181d] hover:bg-[var(--amber-strong)]"
+                          : "border border-white/8 bg-white/5 text-[var(--dim)] opacity-60"
+                      }`}
+                    >
+                      {p.locked ? `🔒 ${p.shortName} — ${p.lockedReason ?? "선행 공장 필요"}` : `${p.shortName} 설립 · ${formatWon(p.establishCost)}`}
+                    </button>
+                    {p.establishReason && (
+                      <div data-testid={`plant-reason-${p.key}`} className="mt-1 text-[9.5px] text-[var(--amber)]">
+                        {p.establishReason}
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <div className="mt-2 grid grid-cols-2 gap-1.5">
+                      <button
+                        data-testid={`plant-upgrade-${p.key}`}
+                        disabled={p.upgradeDisabled || !onGroupOp}
+                        onClick={() => p.id && onGroupOp?.({ type: "upgrade", plantId: p.id })}
+                        className={`hud-btn h-11 min-h-[44px] rounded-lg px-1 text-[10.5px] font-bold leading-tight ${
+                          !p.upgradeDisabled && onGroupOp
+                            ? "bg-[var(--amber)] text-[#14181d] hover:bg-[var(--amber-strong)]"
+                            : "border border-white/8 bg-white/5 text-[var(--dim)] opacity-60"
+                        }`}
+                      >
+                        {p.nextUpgradeCost !== null && p.nextLevel !== null
+                          ? `자동화 Lv${p.nextLevel} · ${formatWon(p.nextUpgradeCost)}`
+                          : "최고 레벨 Lv3"}
+                      </button>
+                      <button
+                        data-testid={`plant-toggle-${p.key}`}
+                        disabled={p.toggleDisabled || !onGroupOp}
+                        onClick={() => p.id && onGroupOp?.({ type: "toggle", plantId: p.id })}
+                        className={`hud-btn h-11 min-h-[44px] rounded-lg px-1 text-[10.5px] font-bold leading-tight ${
+                          p.active
+                            ? "border border-[var(--amber)]/45 bg-[var(--amber)]/10 text-[var(--amber)]"
+                            : "border border-[var(--good)]/45 bg-[var(--good)]/12 text-[var(--good)]"
+                        }`}
+                      >
+                        {p.active ? "가동 일시정지" : "가동 재개"}
+                      </button>
+                    </div>
+                    {p.upgradeDisabled && p.upgradeReason && p.nextUpgradeCost !== null && (
+                      <div data-testid={`plant-reason-${p.key}`} className="mt-1 text-[9.5px] text-[var(--amber)]">
+                        {p.upgradeReason}
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            );
+          })}
+        </div>
+        <div className="mt-2 text-[10px] leading-relaxed text-[var(--dim)]">
+          지점 공장은 매일 자정 가동 중일 때 일일 순매출이 기업 수익(매출)으로 자동 입금됩니다 · 설립비·업그레이드비는 고정자산(지점 공장 장부가)으로 대차대조표·EV에 반영됩니다 ·
+          제3공장은 제2공장 설립 후 해금됩니다.
+        </div>
+      </Card>
+
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
         <Card title="공장 제원">
-          <KV k="공장명" v="한빛정밀 제1공장" />
+          <KV k="공장명" v="한빛정밀 제1공장 (본사)" />
           <KV
             k="임대 면적"
             v={((): string => {
@@ -360,22 +666,33 @@ function CompanyContent({ state }: { state: FactoryEmpireState }) {
           <KV k="직원" v={`${getStaffSummary(state).count}명 (일 급여 ${formatWon(getDailyPayrollTotal(state))}/일) · 3D 작업자 ${getStaffSummary(state).count}명`} />
           <KV k="구역" v="입고 존 · 생산 라인 · 출하 존 · 사무실 · 휴게실" />
           <KV k="야드" v={`주차장 4면 · 상하차 도크 · 5톤 트럭 ${state.logistics.truckCount}대`} />
+          <KV k="지점 공장" v={`${g.plantCount - 1}곳 설립 (${g.plants.filter((p) => !p.isHome && p.established).map((p) => p.shortName).join(" · ") || "없음"})`} testId="company-branch-plants" />
         </Card>
         <Card title="운영 요약">
           <KV k="생산 제품" v={`${getActiveProduct(state).code} ${getActiveProduct(state).shortName} (전체 ${PRODUCTS.length}종 중 활성)`} />
           <KV k="누적 생산 / 출하" v={`${formatNumber(state.production.unitsProduced)}개 / ${formatNumber(state.production.unitsShipped)}개`} />
           <KV k="원자재 자동 발주" v={`${state.production.deliveriesReceived}회 (100개 단위) · ${state.inventory.autoOrder ? "켜짐" : "꺼짐(수동)"}`} />
           <KV k="셔터 출입문" v={state.facilities.shutterOpen ? "열림" : "닫힘"} tone={state.facilities.shutterOpen ? "good" : "neutral"} />
+          <KV k="기업 등급" v={`${g.tier}단계 · ${g.tierName}`} tone="info" testId="company-tier-kv" />
         </Card>
       </div>
 
-      <Card title="개발 로드맵 — 14단계 (Phase 1~13 구현 완료)">
+      <Card
+        title="개발 로드맵 — 14단계 (Phase 1~14 전 단계 완료 · 14/14)"
+        right={
+          <span data-testid="roadmap-progress" data-completed={ROADMAP.filter((p) => p.status === "done").length} className="rounded-md border border-[var(--good)]/40 bg-[var(--good)]/10 px-1.5 py-0.5 text-[10px] font-bold text-[var(--good)]">
+            14 / 14 완료 · v1.0.0
+          </span>
+        }
+      >
         <div className="grid grid-cols-1 gap-1.5 md:grid-cols-2">
           {ROADMAP.map((p) => {
             const done = p.status === "done";
             return (
               <div
                 key={p.phase}
+                data-testid={`roadmap-phase-${p.phase}`}
+                data-status={done ? "done" : "planned"}
                 className={`flex items-start gap-2 rounded-lg border px-2.5 py-2 ${
                   done ? "border-[var(--good)]/25 bg-[var(--good)]/[0.06]" : "border-white/6 bg-white/[0.02]"
                 }`}
@@ -390,7 +707,7 @@ function CompanyContent({ state }: { state: FactoryEmpireState }) {
                 <div className="min-w-0">
                   <div className={`text-[11.5px] font-bold ${done ? "text-[var(--text)]" : "text-[var(--muted)]"}`}>
                     {p.title}
-                    {!done && <span className="ml-1.5 text-[9.5px] font-semibold text-[var(--dim)]">예정</span>}
+                    {done && <span className="ml-1.5 text-[9px] font-semibold text-[var(--good)]">완료</span>}
                   </div>
                   <div className="text-[10px] leading-snug text-[var(--dim)]">{p.summary}</div>
                 </div>
@@ -837,6 +1154,7 @@ function FinanceInvestTab({ state, onAccountingOp }: { state: FactoryEmpireState
             <KV k="창고 (확장 투자 누적)" v={formatWon(v.warehouseValue)} testId="balance-warehouse" />
             <KV k="트럭 (5톤 × 대수)" v={formatWon(v.truckValue)} testId="balance-trucks" />
             <KV k="부지 (기본 + 동·북 확장)" v={formatWon(v.landValue)} testId="balance-land" />
+            <KV k="지점 공장 (제2·3공장 장부가)" v={formatWon(v.plantValue)} testId="balance-plants" />
             <KV k="고정자산 합계" v={formatWon(v.fixedAssets)} tone="info" testId="balance-fixed-assets" />
           </div>
         </div>
@@ -2187,6 +2505,7 @@ function LogisticsFleetTab({
 /* ────────────────────────── 통계 ────────────────────────── */
 function StatsContent({ state }: { state: FactoryEmpireState }) {
   const acct = getAccountingSummary(state);
+  const groupSum = getGroupSummary(state);
   const mkt = getMarketSummary(state);
   const evView = getMarketEventView(state);
   const marketLeader = mkt.ranking[0];
@@ -2207,6 +2526,7 @@ function StatsContent({ state }: { state: FactoryEmpireState }) {
     production: "bg-[var(--good)]",
     contract: "bg-[var(--amber-strong)]",
     market: "bg-[var(--bad)]",
+    group: "bg-[var(--good)]",
   };
   const log = state.eventLog.slice(0, 18);
   return (
@@ -2422,6 +2742,36 @@ function StatsContent({ state }: { state: FactoryEmpireState }) {
           sub={`이력 ${mkt.eventHistory.length}건 / 최대 ${MARKET_ENGINE.maxHistory}건 · 이벤트 기간 1~2일`}
           tone={mkt.totalSubsidy > 0 ? "good" : "plain"}
           testId="stats-market-subsidy"
+        />
+      </div>
+      <div className="grid grid-cols-2 gap-2 md:grid-cols-4" data-testid="stats-phase14">
+        <Stat
+          label="기업 등급"
+          value={`${groupSum.tier}단계 · ${groupSum.tierName}`}
+          sub={groupSum.endingAchieved ? "🏆 글로벌 제조 제국 — 엔딩 달성" : groupSum.nextTierName ? `다음 등급 ${groupSum.nextTierName} (${groupSum.progressPct}%)` : "최종 등급"}
+          tone={groupSum.endingAchieved ? "good" : "amber"}
+          testId="stats-group-tier"
+        />
+        <Stat
+          label="보유 공장 (기업 그룹)"
+          value={`${groupSum.plantCount}곳 · 가동 지점 ${groupSum.activeBranchCount}곳`}
+          sub={`제1공장(본사) + 지점 ${groupSum.plantCount - 1}곳 · 최대 ${groupSum.maxPlants}곳 · 공장 투자 ${formatWon(groupSum.capital)}`}
+          tone="cyan"
+          testId="stats-group-plants"
+        />
+        <Stat
+          label="지점 공장 일일 수익"
+          value={`${formatWon(groupSum.dailyPlantRevenue)}/일`}
+          sub={`누적 지점 수익 ${formatWon(groupSum.totalPlantRevenue)} · 매일 자정 자동 입금`}
+          tone={groupSum.dailyPlantRevenue > 0 ? "good" : "plain"}
+          testId="stats-group-daily"
+        />
+        <Stat
+          label="엔딩 · 승급 진행"
+          value={groupSum.endingAchieved ? "🏆 엔딩 달성" : `${groupSum.progressPct}%`}
+          sub={`EV ${formatWon(groupSum.enterpriseValue)} · 점유율 ${groupSum.marketShare.toFixed(1)}% · 완료 계약 ${groupSum.completedContracts}건 · 기술 ${groupSum.techCount}개`}
+          tone={groupSum.endingAchieved ? "good" : "plain"}
+          testId="stats-group-ending"
         />
       </div>
       <Card title="설비별 실적">
@@ -2740,7 +3090,7 @@ function SettingsContent({
       {/* 게임 정보 */}
       <section className="flex flex-col gap-2 rounded-xl border border-white/8 bg-white/[0.025] p-3.5 md:flex-row md:items-center">
         <div className="flex-1 text-[10.5px] leading-relaxed text-[var(--dim)]">
-          FACTORY EMPIRE v0.13.0 — Phase 1~13 구현 (모바일 우선 가로 UI · 터치 건설·배치 · 부지 확장 · 설비 내구도·고장·정비·업그레이드 · 생산라인·품질·수동 발주 · 직원 채용·교육·승진·배치·급여·해고 · 3D 작업자 NPC · 다품종 3종·품질 등급(S/A/B)·원자재 시세·경기 사이클·은행 대출·신용도·법인세·현금흐름표·파산 위험 경고 · 거래처 5곳·수주 계약·납품·신뢰도·장기 거래처·위약금 · AI 경영 비서(실제 상태 기반 결정적 보고·제안 승인 실행·선택형 Gemini 직원 대화) · 연구개발·기술 트리(3트랙 9기술 · RP 자정 적립 · 연구비/게임 시간 · 실제 효과 반영) · 물류·창고·운송(통합 창고 Lv1~4 · 안전재고 · 트럭 배차 · 급행 운송) · 재무·회계·투자(일별 재무 스냅샷 30일 · 재무 비율 · 대차대조표·기업가치 · 투자 상품 3종 MMF/채권형/산업 인덱스 펀드) · 시장·경쟁·돌발 이벤트(경쟁기업 3곳 시장 점유율 랭킹 · 돌발 이벤트 6종 · 위기 대응 조치)).<br />
+          FACTORY EMPIRE v1.0.0 — Phase 1~14 전 단계 완성 (모바일 우선 가로 UI · 터치 건설·배치 · 부지 확장 · 설비 내구도·고장·정비·업그레이드 · 생산라인·품질·수동 발주 · 직원 채용·교육·승진·배치·급여·해고 · 3D 작업자 NPC · 다품종 3종·품질 등급(S/A/B)·원자재 시세·경기 사이클·은행 대출·신용도·법인세·현금흐름표·파산 위험 경고 · 거래처 5곳·수주 계약·납품·신뢰도·장기 거래처·위약금 · AI 경영 비서(실제 상태 기반 결정적 보고·제안 승인 실행·선택형 Gemini 직원 대화) · 연구개발·기술 트리(3트랙 9기술 · RP 자정 적립 · 연구비/게임 시간 · 실제 효과 반영) · 물류·창고·운송(통합 창고 Lv1~4 · 안전재고 · 트럭 배차 · 급행 운송) · 재무·회계·투자(일별 재무 스냅샷 30일 · 재무 비율 · 대차대조표·기업가치 · 투자 상품 3종 MMF/채권형/산업 인덱스 펀드) · 시장·경쟁·돌발 이벤트(경쟁기업 3곳 시장 점유율 랭킹 · 돌발 이벤트 6종 · 위기 대응 조치) · 다중 공장·기업 그룹·승급(기업 등급 5단계 자동 승급 · 안산 자동화 제2공장·평택 스마트 제3공장 설립 · 자동화 Lv1~3 · 가동/일시중지 · 자정 지점 수익 반영 · 글로벌 제조 제국 엔딩)).<br />
           저장 스키마 v1 · 저장 데이터는 브라우저 localStorage에만 보관되며 외부로 전송되지 않습니다.
         </div>
         <button

@@ -35,6 +35,7 @@ import { LOGISTICS, getInTransitCount, getLogisticsSummary, getWarehouseUsage } 
 import { getAccountingSummary } from "./accounting";
 import { getEffectiveDemandMultiplier, getEffectiveMaterialPrice, getMarketRanking, getPlayerMarketRank, MARKET_EVENT_BY_ID, PLAYER_MARKET_NAME } from "./market";
 import { getActiveCrisisEvent } from "./marketActions";
+import { getGroupSummary } from "./group";
 import { TECH_BY_ID, TECH_COUNT } from "./research";
 import { appendLog, cloneState } from "./stateUtils";
 import type {
@@ -609,6 +610,8 @@ export function buildAiBriefing(s: FactoryEmpireState): AiBriefing {
     });
   }
 
+  // Phase 14: 기업 그룹 (기업 등급 · 다중 공장 · 엔딩)
+  const grp = getGroupSummary(s, acct.valuation.enterpriseValue);
   const staff: AiStaffReport[] = s.employees.map((e) => buildStaffReport(s, e, proposals));
   if (staff.length === 0) {
     staff.push({
@@ -680,9 +683,16 @@ export function buildAiBriefing(s: FactoryEmpireState): AiBriefing {
       sub: `순자산 ${formatWon(acct.valuation.equity)} · 부채비율 ${acct.ratios.debtRatioPct === null ? "—" : `${acct.ratios.debtRatioPct.toFixed(1)}%`} · 일별 이익 ${acct.valuation.latestDailyProfit >= 0 ? "+" : "-"}${formatWon(Math.abs(acct.valuation.latestDailyProfit))} · 운용 상품 ${acct.deposits.length}건`,
       tone: acct.valuation.equity > 0 ? "cyan" : "bad",
     },
+    {
+      label: "기업 그룹",
+      value: `${grp.tier}단계 · ${grp.tierName}`,
+      sub: `보유 공장 ${grp.plantCount}곳 (가동 지점 ${grp.activeBranchCount}곳) · 일일 지점 수익 ${formatWon(grp.dailyPlantRevenue)} · 누적 지점 수익 ${formatWon(grp.totalPlantRevenue)}` +
+        (grp.endingAchieved ? " · 🏆 엔딩 달성" : grp.nextTierName ? ` · 다음 등급 ${grp.nextTierName} (${grp.progressPct}%)` : ""),
+      tone: grp.endingAchieved ? "good" : grp.nextTierReady ? "amber" : "plain",
+    },
   ];
 
-  const headline = `${s.clock.day}일차 ${timeLabel} · 자금 ${formatWon(s.company.cash)} · ${cycle.label} · 원자재 시세 ${formatWon(effectiveMaterial)}/개 · 품질 ${s.economy.qualityGrade} · 활성 생산 ${prod.code} ${prod.shortName} · 시장 점유율 ${playerShare.toFixed(1)}% (${playerRank}위) · 대기 제안 ${proposals.length}건`;
+  const headline = `${s.clock.day}일차 ${timeLabel} · 자금 ${formatWon(s.company.cash)} · ${cycle.label} · 원자재 시세 ${formatWon(effectiveMaterial)}/개 · 품질 ${s.economy.qualityGrade} · 활성 생산 ${prod.code} ${prod.shortName} · 시장 점유율 ${playerShare.toFixed(1)}% (${playerRank}위) · 기업 등급 ${grp.tierName}(보유 공장 ${grp.plantCount}곳) · 대기 제안 ${proposals.length}건`;
 
   return { day: s.clock.day, timeLabel, headline, alerts, proposals, staff, stats };
 }
@@ -861,6 +871,19 @@ export interface AiStateSummary {
     totalSubsidy: number;
     eventHistoryCount: number;
   };
+  /** Phase 14: 기업 그룹 (기업 등급 · 다중 공장 · 엔딩) */
+  group: {
+    tier: number;
+    tierName: string;
+    plantCount: number;
+    activeBranchCount: number;
+    plants: { id: string; name: string; active: boolean; level: number; establishedDay: number; dailyRevenue: number }[];
+    dailyPlantRevenue: number;
+    totalPlantRevenue: number;
+    endingAchieved: boolean;
+    nextTierName: string | null;
+    progressPct: number;
+  };
   pendingProposals: { id: string; kind: AiProposalKind; title: string; evidence: string }[];
 }
 
@@ -871,6 +894,7 @@ export function buildAiStateSummary(s: FactoryEmpireState): AiStateSummary {
   const unit = getEffectiveUnitPrice(s, prod.id);
   const usage = getWarehouseUsage(s);
   const acct = getAccountingSummary(s);
+  const grpSum = getGroupSummary(s, acct.valuation.enterpriseValue);
   return {
     day: s.clock.day,
     timeLabel: aiTimeLabel(s),
@@ -1057,6 +1081,25 @@ export function buildAiStateSummary(s: FactoryEmpireState): AiStateSummary {
         : null,
       totalSubsidy: s.market.totalSubsidy,
       eventHistoryCount: s.market.eventHistory.length,
+    },
+    group: {
+      tier: grpSum.tier,
+      tierName: grpSum.tierName,
+      plantCount: grpSum.plantCount,
+      activeBranchCount: grpSum.activeBranchCount,
+      plants: s.group.plants.map((p) => ({
+        id: p.id,
+        name: p.name,
+        active: p.active,
+        level: p.level,
+        establishedDay: p.establishedDay,
+        dailyRevenue: p.active ? (grpSum.plants.find((v) => v.id === p.id)?.dailyRevenue ?? 0) : 0,
+      })),
+      dailyPlantRevenue: grpSum.dailyPlantRevenue,
+      totalPlantRevenue: grpSum.totalPlantRevenue,
+      endingAchieved: grpSum.endingAchieved,
+      nextTierName: grpSum.nextTierName,
+      progressPct: grpSum.progressPct,
     },
     pendingProposals: generateProposals(s).map((p) => ({ id: p.id, kind: p.kind, title: p.title, evidence: p.evidence })),
   };

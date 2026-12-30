@@ -200,7 +200,7 @@ export default function BottomBar({
       </div>
       <div className="absolute right-4 hidden items-center gap-2 text-[11px] text-[var(--dim)] xl:flex">
         <span className="h-2 w-2 animate-blink rounded-full bg-[var(--good)]" />
-        <span>Phase 1~13 구현 · v0.13.0</span>
+        <span>Phase 1~14 완성 · v1.0.0</span>
       </div>
     </nav>
   );

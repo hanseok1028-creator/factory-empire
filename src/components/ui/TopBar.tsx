@@ -89,6 +89,13 @@ export default function TopBar({ state, layout, onSpeed }: TopBarProps) {
           <div className="grid h-[22px] w-[22px] shrink-0 place-items-center rounded-md bg-[var(--amber)] text-[9px] font-black text-[#14181d]">
             FE
           </div>
+          <span
+            data-testid="hud-version"
+            className="hidden shrink-0 rounded border border-white/10 bg-white/5 px-1 py-0.5 text-[8.5px] font-bold leading-none text-[var(--dim)] min-[720px]:inline"
+            title={`FACTORY EMPIRE v1.0.0 · Phase 1~14 완성 · 기업 등급 ${state.group.tier}단계`}
+          >
+            v1.0.0
+          </span>
           <div className="flex min-w-0 items-baseline gap-1 leading-none">
             <span data-testid="game-date" className="whitespace-nowrap text-[9.5px] font-semibold text-[var(--muted)]">
               {dateShort}

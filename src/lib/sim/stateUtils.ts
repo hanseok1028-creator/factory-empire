@@ -57,6 +57,11 @@ export function cloneState(s: FactoryEmpireState): FactoryEmpireState {
       activeEvent: s.market.activeEvent ? { ...s.market.activeEvent } : null,
       eventHistory: s.market.eventHistory.map((e) => ({ ...e })),
     },
+    // Phase 14: 기업 그룹 · 다중 공장 — 지점 공장은 항목까지 깊은 복제
+    group: {
+      ...s.group,
+      plants: s.group.plants.map((p) => ({ ...p })),
+    },
   };
 }
 

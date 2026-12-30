@@ -15,6 +15,7 @@ import { createInitialResearch } from "./research";
 import { createInitialLogistics } from "./logistics";
 import { createInitialAccounting, getValuation } from "./accounting";
 import { createInitialMarket, recalcMarketShares } from "./market";
+import { createInitialGroup } from "./group";
 import type { EventLogEntry, FactoryEmpireState, MachineKind, MachineState } from "./types";
 
 function createMachine(kind: "cutter" | "assembler"): MachineState {
@@ -137,6 +138,7 @@ export function createInitialState(): FactoryEmpireState {
     logistics: createInitialLogistics(),
     accounting: createInitialAccounting(),
     market: createInitialMarket(),
+    group: createInitialGroup(),
   };
   // Phase 13: 1일차 기준 시장 점유율 초기 계산 (기업가치·품질등급·완료 계약·기술 수 vs 경쟁사 성장률 · 합계 100.0)
   recalcMarketShares(state, getValuation(state).enterpriseValue, false);

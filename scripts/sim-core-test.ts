@@ -294,6 +294,45 @@ import {
   respondMarketEvent,
   applyMarketOp,
   getActiveCrisisEvent,
+  // Phase 14
+  GROUP_TIERS,
+  GROUP_TIER_BY_LEVEL,
+  GROUP_ENGINE,
+  PLANT_DEFS,
+  PLANT_BY_ID,
+  PLANT_IDS,
+  PLANT_LEVELS,
+  createInitialGroup,
+  getGroupTierDef,
+  getGroupTierName,
+  isPlantId,
+  isPlantLevel,
+  getPlantLevelMult,
+  getPlantDailyRevenue,
+  getPlantUpgradeCost,
+  getPlantBookValue,
+  getPlantStateBookValue,
+  getPlantsEstablishedCount,
+  getActivePlantDailyRevenue,
+  findPlant,
+  getCompletedContractsTotal,
+  getCompletedTechCount,
+  evaluateTierRequirements,
+  isTierEligible,
+  checkTierUpgrade,
+  accruePlantRevenue,
+  tickGroupDay,
+  establishPlant,
+  upgradePlant,
+  togglePlant,
+  applyGroupOp,
+  getGroupSummary,
+  type GroupOp,
+  type GroupTier,
+  type PlantId,
+  type PlantLevel,
+  type PlantState,
+  type GroupState,
   BOTTOM_MENUS,
   type FactoryEmpireState,
   type PlaceableKind,
@@ -400,7 +439,7 @@ section("1. 초기 기업 데이터 일관성");
   check(md.action?.id === "toggle-machine" && md.statusLabel === "가동 중", "절단기 상세: 상태 '가동 중' + 가동 토글 액션");
   const sh = getFacilityDetail(s, "door-shutter")!;
   check(sh.action?.id === "toggle-shutter" && sh.statusLabel === "닫힘", "셔터 상세: 상태 '닫힘' + 열기 액션");
-  check(ROADMAP.length === 14 && ROADMAP.filter((p) => p.status === "done").length === 13 && ROADMAP[7].phase === 8 && ROADMAP[7].title.includes("거래처") && ROADMAP[7].status === "done" && ROADMAP[8].phase === 9 && ROADMAP[8].title.includes("AI") && ROADMAP[8].status === "done" && ROADMAP[9].phase === 10 && ROADMAP[9].title.includes("연구") && ROADMAP[9].status === "done" && ROADMAP[10].phase === 11 && ROADMAP[10].title.includes("물류") && ROADMAP[10].status === "done" && ROADMAP[11].phase === 12 && ROADMAP[11].title.includes("재무") && ROADMAP[11].status === "done" && ROADMAP[12].phase === 13 && ROADMAP[12].title.includes("시장") && ROADMAP[12].status === "done" && ROADMAP[13].status === "planned", "14단계 로드맵 · 1~13단계 완료 표기 (Phase 13 시장·경쟁·돌발 이벤트 완료)");
+  check(ROADMAP.length === 14 && ROADMAP.filter((p) => p.status === "done").length === 14 && ROADMAP[7].phase === 8 && ROADMAP[7].title.includes("거래처") && ROADMAP[7].status === "done" && ROADMAP[8].phase === 9 && ROADMAP[8].title.includes("AI") && ROADMAP[8].status === "done" && ROADMAP[9].phase === 10 && ROADMAP[9].title.includes("연구") && ROADMAP[9].status === "done" && ROADMAP[10].phase === 11 && ROADMAP[10].title.includes("물류") && ROADMAP[10].status === "done" && ROADMAP[11].phase === 12 && ROADMAP[11].title.includes("재무") && ROADMAP[11].status === "done" && ROADMAP[12].phase === 13 && ROADMAP[12].title.includes("시장") && ROADMAP[12].status === "done" && ROADMAP[13].status === "done" && ROADMAP[13].title.includes("다중 공장"), "14단계 로드맵 · 1~14단계 전 단계 완료 표기 (Phase 14 다중 공장·기업 그룹·승급 완료)");
   check(CAMERA_MODES.length === 3, "카메라 모드 3종 정의");
   const mapStartId = s.machines[0].facilityId;
   check(FACILITIES.some((f) => f.id === mapStartId), "기계 ↔ 시설 카탈로그 연결");
@@ -3246,7 +3285,7 @@ section("8. Phase 6 — 직원 채용·교육·승진·배치·기계 효과·�
     const st0 = br0.stats.find((x) => x.label === "연구 · 기술")!;
     const stA = brA.stats.find((x) => x.label === "연구 · 기술")!;
     check(
-      !!st0 && st0.value === "20 RP · 완료 0/9" && (st0.sub ?? "").includes("연구개발비 ₩0") && !!stA && stA.value === "0 RP · 완료 0/9" && (stA.sub ?? "").includes("자동 공급 장치") && (stA.sub ?? "").includes("남은 6.0시간") && brA.stats.length === 9,
+      !!st0 && st0.value === "20 RP · 완료 0/9" && (st0.sub ?? "").includes("연구개발비 ₩0") && !!stA && stA.value === "0 RP · 완료 0/9" && (stA.sub ?? "").includes("자동 공급 장치") && (stA.sub ?? "").includes("남은 6.0시간") && brA.stats.length === 10,
       "AI 경영 보고: '연구 · 기술' 스탯 — 20 RP·완료 0/9 → 진행 중 자동 공급 장치·남은 6.0시간",
     );
     const sum0 = buildAiStateSummary(s0);
@@ -3575,7 +3614,7 @@ section("8. Phase 6 — 직원 채용·교육·승진·배치·기계 효과·�
   check(
     sumRun.logistics.logisticsExpense === run90.company.expenseBreakdown.logistics && sumRun.logistics.inTransit === getInTransitCount(run90) &&
       sumRun.logistics.recentShipments.length === Math.min(5, run90.logistics.shipmentLogs.length) && sumRun.logistics.recentShipments[0].kind === "batch_shipment" &&
-      JSON.stringify(buildAiStateSummary(clone(run90))) === JSON.stringify(sumRun) && JSON.stringify(sumRun).length < 24_000 && brRun.stats.length === 9,
+      JSON.stringify(buildAiStateSummary(clone(run90))) === JSON.stringify(sumRun) && JSON.stringify(sumRun).length < 24_000 && brRun.stats.length === 10,
     "LLM 상태 요약: 최근 운송 5건 · 운송 중 건수 · 물류·운송비 실제 값 1:1 반영 · 결정적 · 24KB 이내",
   );
 
@@ -3764,14 +3803,18 @@ section("8. Phase 6 — 직원 채용·교육·승진·배치·기계 효과·�
   const d1 = advanceTicks(s0, FIRST_DAY_TICKS);
   const snap1 = d1.accounting.dailySnapshots[0];
   const valD1 = getValuation(d1);
+  // Phase 14: 자정 스냅샷 직후 기업 등급 자동 승급이 일어나면 승급 보너스(영업외수익)가 현금·매출·EV를 늘린다
+  // (1일차 마감 EV ₩81,235,395 ≥ ₩8,000만 → 2단계 중소 정밀 제조사 승급 · 보너스 ₩2,000,000)
+  const promoBonus1 = d1.group.tier >= 2 ? 2_000_000 : 0;
   check(
     d1.clock.day === 2 && d1.accounting.dailySnapshots.length === 1 && snap1.day === 1 &&
-      snap1.revenue === d1.company.totalRevenue && snap1.expenses === d1.company.totalExpenses &&
-      snap1.netProfit === snap1.revenue - snap1.expenses && snap1.cash === d1.company.cash &&
-      snap1.loanBalance === d1.finance.loanBalance && snap1.enterpriseValue === valD1.enterpriseValue &&
-      d1.accounting.lastCloseRevenue === d1.company.totalRevenue && d1.accounting.lastCloseExpenses === d1.company.totalExpenses,
-    "자정(1일차 마감) 스냅샷 1건: day 1 · 일 증분 매출/비용 · netProfit = 매출−비용 · 기말 현금/대출/기업가치 기록",
-    `snap=${JSON.stringify(snap1)}`,
+      snap1.revenue === d1.company.totalRevenue - promoBonus1 && snap1.expenses === d1.company.totalExpenses &&
+      snap1.netProfit === snap1.revenue - snap1.expenses && snap1.cash === d1.company.cash - promoBonus1 &&
+      snap1.loanBalance === d1.finance.loanBalance && snap1.enterpriseValue === valD1.enterpriseValue - promoBonus1 &&
+      d1.accounting.lastCloseRevenue === d1.company.totalRevenue - promoBonus1 && d1.accounting.lastCloseExpenses === d1.company.totalExpenses &&
+      d1.group.tier === 2 && d1.group.endingAchieved === false && d1.eventLog.some((e) => e.type === "group" && e.message.includes("기업 승급 — 중소 정밀 제조사")),
+    "자정(1일차 마감) 스냅샷 1건: day 1 · 일 증분 매출/비용 · netProfit = 매출−비용 · 기말 현금/대출/기업가치 기록 · 직후 2단계 승급(보너스 ₩2,000,000)",
+    `snap=${JSON.stringify(snap1)} tier=${d1.group.tier}`,
   );
   check(
     snap1.expenses > 0 && d1.eventLog.some((e) => e.message.includes("임대료 일할 부과 (1일차 마감)")) && cashInvariant12(d1),
@@ -4049,7 +4092,7 @@ section("8. Phase 6 — 직원 채용·교육·승진·배치·기계 효과·�
   const finStat = br12.stats.find((x) => x.label === "재무 · 기업가치")!;
   const sumAI12 = buildAiStateSummary(invD2);
   check(
-    !!finStat && br12.stats.length === 9 && finStat.value === `기업가치 ${formatWon(acctSum.valuation.enterpriseValue)}` &&
+    !!finStat && br12.stats.length === 10 && finStat.value === `기업가치 ${formatWon(acctSum.valuation.enterpriseValue)}` &&
       (finStat.sub ?? "").includes(`순자산 ${formatWon(acctSum.valuation.equity)}`) &&
       sumAI12.accounting.equity === acctSum.valuation.equity && sumAI12.accounting.enterpriseValue === acctSum.valuation.enterpriseValue &&
       sumAI12.accounting.totalAssets === acctSum.valuation.totalAssets && sumAI12.accounting.totalLiabilities === 0 &&
@@ -4807,9 +4850,9 @@ section("8. Phase 6 — 직원 채용·교육·승진·배치·기계 효과·�
   const br13 = buildAiBriefing(d3);
   const stat13 = br13.stats.find((x) => x.label === "경기 · 원자재 시세")!;
   check(
-    br13.stats.length === 9 && br13.alerts.some((a) => a.tone === "bad" && a.text.includes("돌발 이벤트 — 원자재 공급난") && a.text.includes("원자재 시세 ×1.20") && a.text.includes("3일차까지") && a.text.includes("위기 대응 필요")) &&
+    br13.stats.length === 10 && br13.alerts.some((a) => a.tone === "bad" && a.text.includes("돌발 이벤트 — 원자재 공급난") && a.text.includes("원자재 시세 ×1.20") && a.text.includes("3일차까지") && a.text.includes("위기 대응 필요")) &&
       br13.alerts.some((a) => a.text.includes("3일차까지")),
-    "AI 보고: 위기 이벤트 경고(bad) '돌발 이벤트 — 원자재 공급난: 원자재 시세 ×1.20 (3일차까지 · 위기 대응 필요)' · 스탯 카드 9개 유지",
+    "AI 보고: 위기 이벤트 경고(bad) '돌발 이벤트 — 원자재 공급난: 원자재 시세 ×1.20 (3일차까지 · 위기 대응 필요)' · 스탯 카드 10개 유지 (Phase 14 기업 그룹 카드 포함)",
   );
   check(
     !!stat13 && stat13.value === `안정 · ${formatWon(5440)}/개` && stat13.value.includes("₩5,440/개") &&
@@ -4855,6 +4898,554 @@ section("8. Phase 6 — 직원 채용·교육·승진·배치·기계 효과·�
     detRespA.ok && detRespB.ok && JSON.stringify(detRespA.state) === JSON.stringify(detRespB.state) && cashInvariant13(detRespA.state) &&
       JSON.stringify(validateStateObject(clone13(detRespA.state))) === JSON.stringify(detRespA.state),
     "결정적 대응: 긴급 절감 모드 실행 결과 완전 동일 · 현금 불변식 · 저장 검증 통과",
+  );
+}
+
+/* ────────────────────────── 16. Phase 14 — 다중 공장 · 기업 그룹 · 승급 (기업 등급 5단계 · 제2·3공장 · 자정 지점 수익 · 엔딩 · v0.13.0 마이그레이션) ────────────────────────── */
+{
+  const s0 = createInitialState();
+  const clone14 = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
+  /** Phase 14 현금 불변식 — 지점 수익·승급 보너스는 totalRevenue 에 계상되므로 Phase 12 식 그대로 성립 */
+  const cashInvariant14 = (s: FactoryEmpireState) =>
+    s.company.cash ===
+    INITIAL_CASH +
+      s.company.totalRevenue -
+      s.company.totalExpenses +
+      s.finance.totalBorrowed -
+      s.finance.totalRepaid -
+      (s.accounting.totalInvested - s.accounting.totalWithdrawn);
+  /** 자정 1회를 일으키는 헬퍼 (23:59:45로 당긴 뒤 1틱) */
+  const midnight14 = (st: FactoryEmpireState): FactoryEmpireState => {
+    const c = clone14(st);
+    c.clock.tickOfDay = TICKS_PER_DAY - 1;
+    return advanceTicks(c, 1);
+  };
+  /** 완료 계약 n건 분배 */
+  const withContracts = (st: FactoryEmpireState, n: number): FactoryEmpireState => {
+    const c = clone14(st);
+    for (const cl of c.clients) cl.completedContracts = 0;
+    let left = n;
+    for (const cl of c.clients) {
+      const add = Math.min(left, n);
+      cl.completedContracts = add;
+      left -= add;
+      if (left <= 0) break;
+    }
+    return c;
+  };
+  /** 완료 기술 (선행 기술 사슬 순서대로) */
+  const withTechs = (st: FactoryEmpireState, ids: string[]): FactoryEmpireState => {
+    const c = clone14(st);
+    c.research.unlockedTechs = [...ids];
+    c.research.activeResearch = null;
+    return c;
+  };
+  /** 시장 점유율을 고정값으로 (경쟁사 합계 = 100.0 − playerShare · 0.1 단위) */
+  const withShare = (st: FactoryEmpireState, playerShare: number, comp: [number, number, number]): FactoryEmpireState => {
+    const c = clone14(st);
+    c.market.playerShare = playerShare;
+    c.market.competitors.forEach((x, i) => {
+      x.share = comp[i];
+      x.growthDelta = 0;
+    });
+    return c;
+  };
+  /** 현금·매출을 같은 금액만큼 늘려 현금 불변식을 유지한 '부유한' 상태 (실제 EV 상승) */
+  const richTo = (st: FactoryEmpireState, delta: number): FactoryEmpireState => {
+    const c = clone14(st);
+    c.company.cash += delta;
+    c.company.totalRevenue += delta;
+    return c;
+  };
+  const plant = (id: PlantId, level: PlantLevel, active = true, establishedDay = 1): PlantState => ({
+    id,
+    name: PLANT_BY_ID[id].name,
+    active,
+    level,
+    establishedDay,
+  });
+  const shareUnits14 = (s: FactoryEmpireState) =>
+    Math.round(s.market.playerShare * 10) + s.market.competitors.reduce((n, c) => n + Math.round(c.share * 10), 0);
+  section("16. Phase 14 — 다중 공장 · 기업 그룹 · 승급: 기업 등급 5단계 · 제2·3공장 · 자정 지점 수익 · 엔딩 · v0.13.0 마이그레이션");
+
+  // 16-1. 규칙 상수 · 카탈로그
+  check(
+    GROUP_TIERS.length === 5 && GROUP_TIERS.map((t) => t.tier).join(",") === "1,2,3,4,5" &&
+      GROUP_TIERS.map((t) => t.name).join(",") === "스타트업 공방,중소 정밀 제조사,강소 제조 기업,중견 산업 그룹,글로벌 제조 제국" &&
+      GROUP_TIERS[0].evRequired === 0 && GROUP_TIERS[1].evRequired === 80_000_000 && GROUP_TIERS[2].evRequired === 150_000_000 && GROUP_TIERS[2].shareRequired === 28 &&
+      GROUP_TIERS[3].evRequired === 300_000_000 && GROUP_TIERS[3].plantsRequired === 2 && GROUP_TIERS[4].evRequired === 600_000_000 && GROUP_TIERS[4].plantsRequired === 3 &&
+      GROUP_TIERS[4].shareRequired === 38 && GROUP_TIERS.map((t) => t.bonus).join(",") === "0,2000000,5000000,12000000,30000000" &&
+      GROUP_ENGINE.maxTier === 5 && GROUP_ENGINE.endingTier === 5 && GROUP_ENGINE.maxPlants === 3 && getGroupTierName(5) === "글로벌 제조 제국",
+    "기업 등급 5단계 카탈로그: 스타트업 공방 → 중소 정밀 제조사(EV 8,000만) → 강소 제조 기업(EV 1억 5,000만·점유율 28%) → 중견 산업 그룹(EV 3억·제2공장) → 글로벌 제조 제국(EV 6억·제3공장·점유율 38%·엔딩) · 보너스 0/200/500/1,200/3,000만",
+  );
+  check(
+    PLANT_DEFS.length === 2 && PLANT_IDS.join(",") === "plant-2,plant-3" && PLANT_LEVELS.join(",") === "1,2,3" &&
+      PLANT_DEFS[0].id === "plant-2" && PLANT_DEFS[0].name === "안산 자동화 제2공장" && PLANT_DEFS[0].establishCost === 35_000_000 && PLANT_DEFS[0].baseDailyRevenue === 2_400_000 &&
+      PLANT_DEFS[0].upgradeCosts.join(",") === "12000000,22000000" && PLANT_DEFS[0].requiresPlant === null &&
+      PLANT_DEFS[1].id === "plant-3" && PLANT_DEFS[1].name === "평택 스마트 제3공장" && PLANT_DEFS[1].establishCost === 80_000_000 && PLANT_DEFS[1].baseDailyRevenue === 6_000_000 &&
+      PLANT_DEFS[1].upgradeCosts.join(",") === "28000000,50000000" && PLANT_DEFS[1].requiresPlant === "plant-2",
+    "지점 공장 카탈로그: 제2공장 안산 자동화(설립 ₩35,000,000 · 일 ₩2,400,000 · 업그레이드 ₩1,200만/₩2,200만) · 제3공장 평택 스마트(설립 ₩80,000,000 · 일 ₩6,000,000 · 업그레이드 ₩2,800만/₩5,000만 · 제2공장 후 해금)",
+  );
+  check(
+    getPlantLevelMult(PLANT_DEFS[0], 1) === 1 && getPlantLevelMult(PLANT_DEFS[0], 2) === 1.4 && getPlantLevelMult(PLANT_DEFS[0], 3) === 1.9 &&
+      getPlantDailyRevenue(PLANT_DEFS[0], 1) === 2_400_000 && getPlantDailyRevenue(PLANT_DEFS[0], 2) === 3_360_000 && getPlantDailyRevenue(PLANT_DEFS[0], 3) === 4_560_000 &&
+      getPlantDailyRevenue(PLANT_DEFS[1], 1) === 6_000_000 && getPlantDailyRevenue(PLANT_DEFS[1], 2) === 8_400_000 && getPlantDailyRevenue(PLANT_DEFS[1], 3) === 11_400_000,
+    "지점 공장 일일 순매출: 제2공장 Lv1 ₩2,400,000 → Lv2 ₩3,360,000 (×1.4) → Lv3 ₩4,560,000 (×1.9) · 제3공장 ₩6,000,000 → ₩8,400,000 → ₩11,400,000",
+  );
+  check(
+    getPlantUpgradeCost(PLANT_DEFS[0], 1) === 12_000_000 && getPlantUpgradeCost(PLANT_DEFS[0], 2) === 22_000_000 && getPlantUpgradeCost(PLANT_DEFS[0], 3) === null &&
+      getPlantUpgradeCost(PLANT_DEFS[1], 1) === 28_000_000 && getPlantUpgradeCost(PLANT_DEFS[1], 2) === 50_000_000 && getPlantUpgradeCost(PLANT_DEFS[1], 3) === null &&
+      getPlantBookValue(PLANT_DEFS[0], 1) === 35_000_000 && getPlantBookValue(PLANT_DEFS[0], 2) === 47_000_000 && getPlantBookValue(PLANT_DEFS[0], 3) === 69_000_000 &&
+      getPlantBookValue(PLANT_DEFS[1], 1) === 80_000_000 && getPlantBookValue(PLANT_DEFS[1], 2) === 108_000_000 && getPlantBookValue(PLANT_DEFS[1], 3) === 158_000_000 &&
+      getPlantStateBookValue(plant("plant-2", 2)) === 47_000_000 && getPlantStateBookValue(plant("plant-3", 3)) === 158_000_000,
+    "공장 업그레이드 비용(Lv3 = null) · 장부가: 제2공장 ₩35M→₩47M→₩69M · 제3공장 ₩80M→₩108M→₩158M",
+  );
+  check(
+    isPlantId("plant-2") && isPlantId("plant-3") && !isPlantId("plant-1") && !isPlantId("plant-4") && !isPlantId("2") &&
+      isPlantLevel(1) && isPlantLevel(2) && isPlantLevel(3) && !isPlantLevel(0) && !isPlantLevel(4) && !isPlantLevel(1.5),
+    "공장 id·레벨 타입 가드: plant-2 | plant-3 · Lv 1~3만 허용",
+  );
+
+  // 16-2. 초기 상태 · 요약
+  check(
+    JSON.stringify(s0.group) === JSON.stringify({ tier: 1, plants: [], totalPlantRevenue: 0, endingAchieved: false }) &&
+      JSON.stringify(Object.keys(s0.group)) === JSON.stringify(["tier", "plants", "totalPlantRevenue", "endingAchieved"]) &&
+      JSON.stringify(Object.keys(s0)) === JSON.stringify([
+        "schema", "version", "company", "clock", "machines", "inventory", "production", "facilities", "eventLog", "nextEventId", "settings",
+        "built", "expansion", "employees", "applicants", "applicantSeq", "economy", "finance", "productStock", "clients", "contracts", "aiLogs",
+        "dismissedProposals", "research", "logistics", "accounting", "market", "group",
+      ]) && createInitialGroup().tier === 1 && createInitialGroup().plants.length === 0,
+    "초기 기업 그룹 상태: { tier: 1, plants: [], totalPlantRevenue: 0, endingAchieved: false } · state 키 순서 group 이 market 뒤",
+  );
+  const gs0 = getGroupSummary(s0);
+  check(
+    gs0.tier === 1 && gs0.tierName === "스타트업 공방" && gs0.nextTier === 2 && gs0.nextTierName === "중소 정밀 제조사" &&
+      gs0.enterpriseValue === 73_857_000 && gs0.marketShare === 26.3 && gs0.completedContracts === 0 && gs0.techCount === 0 &&
+      gs0.plantCount === 1 && gs0.activeBranchCount === 0 && gs0.dailyPlantRevenue === 0 && gs0.totalPlantRevenue === 0 && gs0.endingAchieved === false &&
+      gs0.requirements.length === 1 && gs0.requirements[0].key === "ev" && gs0.requirements[0].required === 80_000_000 && gs0.requirements[0].met === false &&
+      gs0.progressPct === 92 && gs0.tierStepPct === 0 && gs0.nextTierReady === false && gs0.maxPlants === 3 && gs0.capital === 0,
+    "초기 그룹 요약: 1단계 스타트업 공방 · 다음 등급 중소 정밀 제조사(EV ₩73,857,000/₩80,000,000 → 92%) · 보유 공장 1곳(제1공장) · 지점 수익 0 · 엔딩 false",
+    `progress=${gs0.progressPct} ev=${gs0.enterpriseValue}`,
+  );
+  check(
+    gs0.plants.map((p) => p.key).join(",") === "plant-1,plant-2,plant-3" && gs0.plants[0].isHome && gs0.plants[0].name === "한빛정밀 제1공장" && gs0.plants[0].active &&
+      !gs0.plants[1].established && gs0.plants[1].canEstablish && gs0.plants[1].potentialDailyRevenue === 2_400_000 && !gs0.plants[1].locked &&
+      !gs0.plants[2].established && !gs0.plants[2].canEstablish && gs0.plants[2].locked && gs0.plants[2].lockedReason === "제2공장 설립 후 해금" &&
+      gs0.plants[2].potentialDailyRevenue === 6_000_000,
+    "공장 뷰(초기): 제1공장 본사 항상 가동 · 제2공장 설립 가능(₩3,500만) · 제3공장은 '제2공장 설립 후 해금'으로 잠김",
+  );
+  check(JSON.stringify(validateStateObject(clone14(s0))) === JSON.stringify(s0), "초기 Phase 14 상태 저장 검증 통과 (키 순서 포함)");
+
+  // 16-3. 제2공장 설립 — 자금 차감 · capital · 장부가 · EV 보존
+  const upBefore = applyGroupOp(s0, { type: "upgrade", plantId: "plant-2" });
+  const togBefore = applyGroupOp(s0, { type: "toggle", plantId: "plant-2" });
+  check(
+    !upBefore.ok && upBefore.reason!.includes("설립된 공장") && upBefore.state === s0 && !togBefore.ok && togBefore.state === s0,
+    "미설립 공장 업그레이드·가동 토글 거부: '설립된 공장을 찾을 수 없습니다' · 상태 불변",
+  );
+  const est3Early = establishPlant(s0, "plant-3");
+  check(!est3Early.ok && est3Early.reason!.includes("제2공장 설립 후 해금") && est3Early.state === s0, "제2공장 설립 전 제3공장 설립 거부: '제2공장 설립 후 해금됩니다'");
+  const poor14 = clone14(s0);
+  poor14.company.cash = 30_000_000;
+  const estPoor = establishPlant(poor14, "plant-2");
+  check(!estPoor.ok && estPoor.reason!.includes("자금이 부족합니다") && estPoor.reason!.includes("₩35,000,000") && estPoor.state === poor14, "자금 부족 시 제2공장 설립 거부 사유에 설립비·보유액 표시");
+  const est2 = establishPlant(s0, "plant-2");
+  const stP2 = est2.state;
+  const valBefore14 = getValuation(s0);
+  const valAfter14 = getValuation(stP2);
+  check(
+    est2.ok && est2.cost === 35_000_000 && est2.promotion === null &&
+      stP2.company.cash === 15_000_000 && stP2.company.expenseBreakdown.capital === 35_000_000 && stP2.company.totalExpenses === 35_000_000 &&
+      stP2.group.tier === 1 && stP2.group.plants.length === 1 && JSON.stringify(stP2.group.plants[0]) === JSON.stringify({ id: "plant-2", name: "안산 자동화 제2공장", active: true, level: 1, establishedDay: 1 }) &&
+      stP2.eventLog[0].type === "group" && stP2.eventLog[0].amount === -35_000_000 && stP2.eventLog[0].message.includes("지점 공장 설립 — 안산 자동화 제2공장") &&
+      stP2.eventLog[0].message.includes("설립비 ₩35,000,000") && stP2.eventLog[0].message.includes("일일 순매출 ₩2,400,000") &&
+      est2.message!.includes("제2공장 설립 완료 — 안산 자동화 제2공장") && cashInvariant14(stP2) && isStateFinite(stP2) &&
+      JSON.stringify(validateStateObject(clone14(stP2))) === JSON.stringify(stP2),
+    "제2공장 설립: ₩35,000,000 capital 차감(현금 ₩5,000만→₩1,500만) · group.plants[0] Lv1 가동 · group 로그(-₩35,000,000) · 현금 불변식 · 저장 검증",
+  );
+  check(
+    valAfter14.plantValue === 35_000_000 && valBefore14.plantValue === 0 && valAfter14.fixedAssets === valBefore14.fixedAssets + 35_000_000 &&
+      valAfter14.totalAssets === valBefore14.totalAssets && valAfter14.equity === valBefore14.equity && valAfter14.enterpriseValue === valBefore14.enterpriseValue &&
+      valAfter14.enterpriseValue === 73_857_000,
+    "대차대조표·EV 반영: 지점 공장 장부가 ₩35,000,000 → 고정자산만 +₩35,000,000 (자산 합계·순자산·EV ₩73,857,000 그대로 보존)",
+  );
+  const est2Dup = establishPlant(stP2, "plant-2");
+  check(!est2Dup.ok && est2Dup.reason!.includes("이미 설립"), "중복 설립 거부: '제2공장은(는) 이미 설립되었습니다'");
+  const gsP2 = getGroupSummary(stP2);
+  check(
+    gsP2.plantCount === 2 && gsP2.activeBranchCount === 1 && gsP2.dailyPlantRevenue === 2_400_000 && gsP2.plants[1].established && gsP2.plants[1].active &&
+      gsP2.plants[1].bookValue === 35_000_000 && gsP2.plants[1].establishedDay === 1 && gsP2.plants[1].nextUpgradeCost === 12_000_000 && gsP2.plants[1].upgradeDisabled === false &&
+      gsP2.plants[1].toggleDisabled === false && !gsP2.plants[2].locked && !gsP2.plants[2].canEstablish && gsP2.plants[2].establishReason!.includes("자금 부족"),
+    "설립 후 요약: 보유 공장 2곳 · 가동 지점 1곳 · 일일 ₩2,400,000 · 제2공장 Lv1(장부가 ₩35,000,000 · 다음 업그레이드 ₩1,200만) · 제3공장은 해금됐지만 자금 부족(현금 ₩1,500만 < ₩8,000만)",
+  );
+
+  // 16-4. 자동화 업그레이드 Lv1→2→3
+  const up1 = upgradePlant(stP2, "plant-2");
+  const stP2Lv2 = up1.state;
+  check(
+    up1.ok && up1.cost === 12_000_000 && up1.state.group.plants[0].level === 2 && stP2Lv2.company.cash === 3_000_000 &&
+      stP2Lv2.company.expenseBreakdown.capital === 47_000_000 && getValuation(stP2Lv2).plantValue === 47_000_000 && getValuation(stP2Lv2).equity === valBefore14.equity &&
+      getActivePlantDailyRevenue(stP2Lv2) === 3_360_000 && up1.message!.includes("자동화 업그레이드 완료 — Lv2") && up1.message!.includes("₩3,360,000") &&
+      stP2Lv2.eventLog[0].type === "group" && stP2Lv2.eventLog[0].amount === -12_000_000 && cashInvariant14(stP2Lv2) &&
+      JSON.stringify(validateStateObject(clone14(stP2Lv2))) === JSON.stringify(stP2Lv2),
+    "제2공장 Lv1→Lv2: ₩12,000,000 capital · 현금 ₩1,500만→₩300만 · 일일 순매출 ₩2,400,000→₩3,360,000 · 장부가 ₩47,000,000 · EV 보존 · 로그·저장 검증",
+  );
+  const up2Poor = upgradePlant(stP2Lv2, "plant-2");
+  check(!up2Poor.ok && up2Poor.reason!.includes("자금이 부족합니다") && up2Poor.reason!.includes("₩22,000,000"), "Lv2→Lv3 자금 부족(보유 ₩300만 < ₩2,200만) 거부");
+  const richP2Lv2 = clone14(stP2Lv2);
+  richP2Lv2.company.cash += 30_000_000;
+  richP2Lv2.company.totalRevenue += 30_000_000;
+  const up2 = upgradePlant(richP2Lv2, "plant-2");
+  const stP2Lv3 = up2.state;
+  const up3 = upgradePlant(stP2Lv3, "plant-2");
+  check(
+    up2.ok && up2.cost === 22_000_000 && stP2Lv3.group.plants[0].level === 3 && getActivePlantDailyRevenue(stP2Lv3) === 4_560_000 &&
+      getValuation(stP2Lv3).plantValue === 69_000_000 && stP2Lv3.company.expenseBreakdown.capital === 69_000_000 && cashInvariant14(stP2Lv3) &&
+      !up3.ok && up3.reason!.includes("최고 레벨(Lv 3)") && up3.state === stP2Lv3,
+    "제2공장 Lv2→Lv3: ₩22,000,000 capital · 일일 ₩4,560,000 · 장부가 ₩69,000,000 · Lv3 에서 추가 업그레이드 거부('이미 최고 레벨(Lv 3)입니다')",
+  );
+
+  // 16-5. 가동/일시중지 토글 · 자정 지점 수익
+  const togOff = togglePlant(stP2, "plant-2");
+  const stP2Off = togOff.state;
+  check(
+    togOff.ok && !stP2Off.group.plants[0].active && togOff.message!.includes("가동 일시중지") && getActivePlantDailyRevenue(stP2Off) === 0 &&
+      getGroupSummary(stP2Off).activeBranchCount === 0 && getGroupSummary(stP2Off).dailyPlantRevenue === 0 &&
+      stP2Off.eventLog[0].type === "group" && stP2Off.eventLog[0].amount === undefined && cashInvariant14(stP2Off) &&
+      JSON.stringify(validateStateObject(clone14(stP2Off))) === JSON.stringify(stP2Off),
+    "가동 일시중지 토글: active false · 가동 지점 0곳 · 일일 지점 수익 ₩0 · 자금 변동 없음 · 로그 · 저장 검증",
+  );
+  const midnightOff = midnight14(stP2Off);
+  check(
+    midnightOff.clock.day === 2 && midnightOff.group.totalPlantRevenue === 0 && !midnightOff.eventLog.some((e) => e.message.includes("지점 공장 일일 순매출")),
+    "일시중지 상태 자정: 지점 수익 ₩0 미적립 · '지점 공장 일일 순매출' 로그 없음",
+  );
+  const togOn = togglePlant(stP2Off, "plant-2");
+  const stP2On = togOn.state;
+  check(togOn.ok && stP2On.group.plants[0].active && togOn.message!.includes("가동 재개") && getActivePlantDailyRevenue(stP2On) === 2_400_000, "가동 재개 토글: active true · 일일 ₩2,400,000 복귀");
+  const midnightOn = midnight14(stP2);
+  const snapDay1 = midnightOn.accounting.dailySnapshots[0];
+  const plantLog14 = midnightOn.eventLog.find((e) => e.message.includes("지점 공장 일일 순매출"));
+  const promoAfterM = midnightOn.group.tier >= 2 ? 2_000_000 : 0;
+  check(
+    midnightOn.clock.day === 2 && midnightOn.group.totalPlantRevenue === 2_400_000 &&
+      !!plantLog14 && plantLog14.type === "group" && plantLog14.amount === 2_400_000 &&
+      plantLog14.message === "지점 공장 일일 순매출 — 안산 자동화 제2공장 Lv1 ₩2,400,000 입금 (1일차 마감)" &&
+      snapDay1.day === 1 && snapDay1.revenue >= 2_400_000 && snapDay1.cash === midnightOn.company.cash - promoAfterM &&
+      midnightOn.company.totalRevenue === snapDay1.revenue + promoAfterM && midnightOn.company.totalRevenue > stP2.company.totalRevenue &&
+      cashInvariant14(midnightOn) && isStateFinite(midnightOn) && JSON.stringify(validateStateObject(clone14(midnightOn))) === JSON.stringify(midnightOn),
+    "자정 지점 수익 반영: 제2공장 Lv1 ₩2,400,000 입금(현금·totalRevenue·totalPlantRevenue) · 일별 스냅샷 매출에 포함 · 현금 불변식 · 저장 검증",
+    `log=${plantLog14?.message} snapRevenue=${snapDay1.revenue}`,
+  );
+  // 가동 지점 2곳 (제2공장 Lv2 ₩3,360,000 + 제3공장 Lv1 ₩6,000,000) 합산
+  const twoPlantsState = clone14(stP2);
+  twoPlantsState.group.plants = [plant("plant-2", 2, true, 1), plant("plant-3", 1, true, 1)];
+  const midnightTwo = midnight14(twoPlantsState);
+  check(
+    midnightTwo.group.totalPlantRevenue === 9_360_000 && getActivePlantDailyRevenue(twoPlantsState) === 9_360_000 &&
+      midnightTwo.eventLog.some((e) => e.message === "지점 공장 일일 순매출 — 안산 자동화 제2공장 Lv2 ₩3,360,000 입금 (1일차 마감)") &&
+      midnightTwo.eventLog.some((e) => e.message === "지점 공장 일일 순매출 — 평택 스마트 제3공장 Lv1 ₩6,000,000 입금 (1일차 마감)") &&
+      cashInvariant14(midnightTwo) && getPlantsEstablishedCount(twoPlantsState) === 3,
+    "가동 지점 2곳 자정 합산: 제2공장 Lv2 ₩3,360,000 + 제3공장 Lv1 ₩6,000,000 = ₩9,360,000 · 각 공장별 로그 · 현금 불변식",
+  );
+  const accrueDirect = clone14(twoPlantsState);
+  const accrued = accruePlantRevenue(accrueDirect);
+  check(accrued === 9_360_000 && accrueDirect.group.totalPlantRevenue === 9_360_000 && accrueDirect.company.cash === twoPlantsState.company.cash + 9_360_000, "accruePlantRevenue 직접 호출: ₩9,360,000 적립 · 현금 +동일액");
+
+  // 16-6. 승급 5단계 — 조건별 게이트
+  const gh = (st: FactoryEmpireState, ev: number) => evaluateTierRequirements(st, getGroupTierDef(3), ev);
+  const t3Base = withShare(withTechs(withContracts(stP2, 2), ["auto-feeder"]), 28.0, [24.0, 24.0, 24.0]);
+  const reqs3 = evaluateTierRequirements(t3Base, getGroupTierDef(3), 150_000_000);
+  check(
+    reqs3.map((r) => r.key).join(",") === "ev,share,contracts,techs" && reqs3.every((r) => r.met) && reqs3.every((r) => r.ratio === 1) && isTierEligible(t3Base, getGroupTierDef(3), 150_000_000) &&
+      !isTierEligible(t3Base, getGroupTierDef(3), 149_999_999) && !isTierEligible(withShare(t3Base, 27.9, [24.05, 24.05, 24]), getGroupTierDef(3), 150_000_000) &&
+      !isTierEligible(withContracts(t3Base, 1), getGroupTierDef(3), 150_000_000) && !isTierEligible(withTechs(t3Base, []), getGroupTierDef(3), 150_000_000),
+    "3단계 강소 제조 기업 조건 게이트: EV ≥ ₩1억 5,000만 · 점유율 ≥ 28% · 완료 계약 ≥ 2건 · 완료 기술 ≥ 1개 — 하나라도 미달이면 불가",
+  );
+  const reqs4 = evaluateTierRequirements(stP2, getGroupTierDef(4), 300_000_000);
+  const reqs4NoPlant = evaluateTierRequirements(s0, getGroupTierDef(4), 300_000_000);
+  check(
+    reqs4.map((r) => r.key).join(",") === "ev,contracts,techs,plants" && reqs4.find((r) => r.key === "plants")!.label === "제2공장 설립" &&
+      reqs4.find((r) => r.key === "plants")!.met && !reqs4NoPlant.find((r) => r.key === "plants")!.met &&
+      !isTierEligible(withContracts(withTechs(s0, ["auto-feeder", "predictive-maint"]), 3), getGroupTierDef(4), 300_000_000) &&
+      isTierEligible(withContracts(withTechs(stP2, ["auto-feeder", "predictive-maint"]), 3), getGroupTierDef(4), 300_000_000),
+    "4단계 중견 산업 그룹 조건 게이트: EV ≥ ₩3억 · 완료 계약 ≥ 3건 · 완료 기술 ≥ 2개 · 제2공장 설립(plants 조건)",
+  );
+  const reqs5 = evaluateTierRequirements(twoPlantsState, getGroupTierDef(5), 600_000_000);
+  check(
+    reqs5.map((r) => r.key).join(",") === "ev,share,contracts,techs,plants" && reqs5.find((r) => r.key === "plants")!.label === "제3공장 설립" &&
+      reqs5.find((r) => r.key === "plants")!.currentLabel === "보유 공장 3곳" && !isTierEligible(twoPlantsState, getGroupTierDef(5), 600_000_000) &&
+      isTierEligible(withShare(withTechs(withContracts(twoPlantsState, 5), ["auto-feeder", "predictive-maint", "smart-factory"]), 38.0, [21.0, 20.5, 20.5]), getGroupTierDef(5), 600_000_000) &&
+      !isTierEligible(withShare(withTechs(withContracts(twoPlantsState, 5), ["auto-feeder", "predictive-maint", "smart-factory"]), 37.9, [21.0, 20.55, 20.55]), getGroupTierDef(5), 600_000_000),
+    "5단계 글로벌 제조 제국 조건 게이트: EV ≥ ₩6억 · 점유율 ≥ 38% · 완료 계약 ≥ 5건 · 완료 기술 ≥ 3개 · 제3공장 설립(보유 공장 3곳)",
+  );
+
+  // 16-7. 승급 실행 — 2단계 → 3단계 → 4단계 → 5단계(엔딩)
+  const toT2 = clone14(s0);
+  const promo2 = checkTierUpgrade(toT2, 80_000_000);
+  check(
+    promo2 !== null && promo2.from === 1 && promo2.to === 2 && promo2.bonus === 2_000_000 && promo2.tierName === "중소 정밀 제조사" && promo2.ending === false &&
+      promo2.steps.join(",") === "2" && toT2.group.tier === 2 && toT2.group.endingAchieved === false && toT2.company.cash === 52_000_000 && toT2.company.totalRevenue === 2_000_000 &&
+      toT2.eventLog[0].type === "group" && toT2.eventLog[0].amount === 2_000_000 && toT2.eventLog[0].message.includes("기업 승급 — 중소 정밀 제조사") &&
+      cashInvariant14(toT2) && JSON.stringify(validateStateObject(clone14(toT2))) === JSON.stringify(toT2) &&
+      checkTierUpgrade(clone14(toT2), 80_000_000) === null && checkTierUpgrade(clone14(s0), 79_999_999) === null,
+    "2단계 승급: EV ₩8,000만 → 중소 정밀 제조사 · 보너스 ₩2,000,000(현금·totalRevenue) · group 로그 · 현금 불변식 · 같은 조건 재승급 없음(경계값 ₩79,999,999 불가)",
+  );
+  const t2Base = withShare(withTechs(withContracts(toT2, 2), ["auto-feeder"]), 28.0, [24.0, 24.0, 24.0]);
+  const toT3 = clone14(t2Base);
+  const promo3 = checkTierUpgrade(toT3, 150_000_000);
+  check(
+    promo3 !== null && promo3.from === 2 && promo3.to === 3 && promo3.bonus === 5_000_000 && promo3.tierName === "강소 제조 기업" && toT3.group.tier === 3 &&
+      toT3.company.cash === 57_000_000 && toT3.eventLog[0].amount === 5_000_000 && toT3.eventLog[0].message.includes("강소 제조 기업") &&
+      cashInvariant14(toT3) && JSON.stringify(validateStateObject(clone14(toT3))) === JSON.stringify(toT3),
+    "3단계 승급: 강소 제조 기업 · 보너스 ₩5,000,000 · 로그·현금 불변식·저장 검증",
+  );
+  const t3Base4 = withShare(withTechs(withContracts(toT3, 3), ["auto-feeder", "predictive-maint"]), 28.0, [24.0, 24.0, 24.0]);
+  t3Base4.group.plants = [plant("plant-2", 1, true, 1)];
+  const toT4 = clone14(t3Base4);
+  const promo4 = checkTierUpgrade(toT4, 300_000_000);
+  const t3NoPlant = clone14(t3Base4);
+  t3NoPlant.group.plants = [];
+  check(
+    promo4 !== null && promo4.from === 3 && promo4.to === 4 && promo4.bonus === 12_000_000 && promo4.tierName === "중견 산업 그룹" && toT4.group.tier === 4 &&
+      toT4.eventLog[0].amount === 12_000_000 && cashInvariant14(toT4) && JSON.stringify(validateStateObject(clone14(toT4))) === JSON.stringify(toT4) &&
+      checkTierUpgrade(t3NoPlant, 300_000_000) === null && t3NoPlant.group.tier === 3,
+    "4단계 승급: 중견 산업 그룹(EV ₩3억 · 제2공장 설립) · 보너스 ₩12,000,000 · 제2공장 없으면 미승급",
+  );
+  const t4Both = clone14(toT4);
+  t4Both.group.plants = [plant("plant-2", 1, true, 1), plant("plant-3", 1, true, 1)];
+  const t4Ready5 = withShare(withTechs(withContracts(t4Both, 5), ["auto-feeder", "predictive-maint", "smart-factory"]), 38.0, [21.0, 20.5, 20.5]);
+  const toT5 = clone14(t4Ready5);
+  const promo5 = checkTierUpgrade(toT5, 600_000_000);
+  check(
+    promo5 !== null && promo5.from === 4 && promo5.to === 5 && promo5.bonus === 30_000_000 && promo5.tierName === "글로벌 제조 제국" && promo5.ending === true && promo5.steps.join(",") === "5" &&
+      toT5.group.tier === 5 && toT5.group.endingAchieved === true && toT5.eventLog[0].message.includes("글로벌 제조 제국 달성 — FACTORY EMPIRE 엔딩!") &&
+      toT5.eventLog[1].amount === 30_000_000 && toT5.eventLog[1].message.includes("글로벌 제조 제국") && cashInvariant14(toT5) && isStateFinite(toT5) &&
+      JSON.stringify(validateStateObject(clone14(toT5))) === JSON.stringify(toT5) && checkTierUpgrade(clone14(toT5), 900_000_000) === null,
+    "5단계 승급(엔딩): 글로벌 제조 제국 · 보너스 ₩30,000,000 · endingAchieved true · 엔딩 로그 · 5단계 이상 승급 없음 · 저장 검증",
+  );
+
+  // 16-8. 연속 승급 (1→5) — 실제 EV 가 충분한 부유 상태
+  const richAll = withShare(
+    withTechs(withContracts(richTo(s0, 600_000_000), 5), ["auto-feeder", "predictive-maint", "smart-factory"]),
+    38.0,
+    [21.0, 20.5, 20.5],
+  );
+  richAll.group.plants = [plant("plant-2", 1, true, 1), plant("plant-3", 1, true, 1)];
+  const richEv = getValuation(richAll).enterpriseValue;
+  check(richEv >= 600_000_000 && JSON.stringify(validateStateObject(clone14(richAll))) === JSON.stringify(richAll) && richAll.group.tier === 1, "부유 합성 상태(현금·매출 +₩6억 · 두 지점 공장 · 조건 충족) EV ≥ ₩6억 · 저장 검증 통과 · 아직 1단계", `ev=${richEv}`);
+  const cascade = clone14(richAll);
+  const promoAll = checkTierUpgrade(cascade);
+  check(
+    promoAll !== null && promoAll.from === 1 && promoAll.to === 5 && promoAll.steps.join(",") === "2,3,4,5" && promoAll.bonus === 49_000_000 && promoAll.ending === true &&
+      cascade.group.tier === 5 && cascade.group.endingAchieved === true && cascade.company.expenseBreakdown.capital === 0 &&
+      cascade.company.totalRevenue === 649_000_000 && cascade.company.cash === 699_000_000 && cashInvariant14(cascade) && isStateFinite(cascade) &&
+      JSON.stringify(validateStateObject(clone14(cascade))) === JSON.stringify(cascade) &&
+      cascade.eventLog.some((e) => e.message.includes("기업 승급 — 중소 정밀 제조사")) && cascade.eventLog.some((e) => e.message.includes("글로벌 제조 제국 달성")),
+    "연속 승급: 조건을 모두 갖춘 부유 상태에서 한 번의 체크로 1→2→3→4→5단계 · 합산 보너스 ₩49,000,000 · 엔딩 달성 · 현금 불변식 · 저장 검증",
+    JSON.stringify(promoAll && { to: promoAll.to, bonus: promoAll.bonus }),
+  );
+  const gsRich = getGroupSummary(cascade);
+  check(
+    gsRich.tier === 5 && gsRich.tierName === "글로벌 제조 제국" && gsRich.nextTier === null && gsRich.nextTierName === null && gsRich.requirements.length === 0 &&
+      gsRich.nextTierReady === false && gsRich.progressPct === 100 && gsRich.tierStepPct === 100 && gsRich.endingAchieved === true && gsRich.plantCount === 3 &&
+      gsRich.activeBranchCount === 2 && gsRich.dailyPlantRevenue === 8_400_000 && gsRich.plants.filter((p) => p.established && !p.isHome).length === 2 &&
+      gsRich.plants[1].level === 1 && gsRich.plants[2].level === 1 && gsRich.plants[1].dailyRevenue === 2_400_000 && gsRich.plants[2].dailyRevenue === 6_000_000,
+    "최종 등급 요약: 5단계 글로벌 제조 제국 · 다음 등급 없음 · 진행률 100% · 보유 공장 3곳(가동 지점 2곳) · 일일 지점 수익 ₩8,400,000 · 엔딩 true",
+  );
+
+  // 16-9. 설립 조작에서 즉시 승급 (EV ≥ 3억 · 3단계 상태에서 제2공장 설립 → 4단계)
+  const preT4 = withShare(withTechs(withContracts(richTo(s0, 320_000_000), 3), ["auto-feeder", "predictive-maint"]), 28.0, [24.0, 24.0, 24.0]);
+  preT4.group.tier = 3;
+  preT4.company.expenseBreakdown.capital = 0;
+  const estPromo = establishPlant(preT4, "plant-2");
+  const estPromoVal = getValuation(estPromo.state);
+  check(
+    estPromo.ok && estPromo.promotion !== null && estPromo.promotion!.from === 3 && estPromo.promotion!.to === 4 && estPromo.promotion!.bonus === 12_000_000 &&
+      estPromo.state.group.tier === 4 && estPromo.state.group.endingAchieved === false &&
+      estPromo.state.company.cash === preT4.company.cash - 35_000_000 + 12_000_000 && estPromo.state.company.expenseBreakdown.capital === 35_000_000 &&
+      estPromo.message!.includes("제2공장 설립 완료") && estPromo.message!.includes("기업 승급: 중견 산업 그룹") && estPromo.message!.includes("₩12,000,000") &&
+      estPromoVal.plantValue === 35_000_000 && cashInvariant14(estPromo.state) && JSON.stringify(validateStateObject(clone14(estPromo.state))) === JSON.stringify(estPromo.state),
+    "설립 즉시 승급: EV ≥ ₩3억·조건 충족 3단계 → 제2공장 설립(₩35,000,000 capital) → 4단계 중견 산업 그룹 승급 + 보너스 ₩12,000,000 · 메시지·현금 불변식·저장 검증",
+  );
+  const est3AfterT4 = establishPlant(estPromo.state, "plant-3");
+  check(
+    est3AfterT4.ok && est3AfterT4.promotion === null && est3AfterT4.state.group.tier === 4 && est3AfterT4.state.group.plants.length === 2 &&
+      est3AfterT4.state.company.expenseBreakdown.capital === 115_000_000 && getValuation(est3AfterT4.state).plantValue === 115_000_000 && cashInvariant14(est3AfterT4.state),
+    "이어서 제3공장 설립(₩80,000,000): EV ₩6억 미달이므로 4단계 유지(승급 없음) · 지점 공장 장부가 ₩115,000,000 · 현금 불변식",
+  );
+
+  // 16-10. 대차대조표 고정자산 합산 (지점 공장 장부가)
+  const bsSyn = clone14(s0);
+  bsSyn.group.plants = [plant("plant-2", 3, true, 1), plant("plant-3", 2, true, 1)];
+  const vBs = getValuation(bsSyn);
+  check(
+    vBs.plantValue === 177_000_000 && vBs.fixedAssets === 23_200_000 + 177_000_000 && vBs.totalAssets === 73_857_000 + 177_000_000 && vBs.equity === vBs.totalAssets &&
+      vBs.enterpriseValue === vBs.equity && vBs.landValue === 10_000_000 && vBs.truckValue === 3_500_000 && vBs.machineValue === 9_700_000,
+    "대차대조표 합산: 제2공장 Lv3 ₩69,000,000 + 제3공장 Lv2 ₩108,000,000 = 지점 공장 ₩177,000,000 → 고정자산 ₩200,200,000 · 자산·순자산·EV +₩177,000,000",
+  );
+
+  // 16-11. v0.13.0 세이브 마이그레이션 · 저장 왕복
+  const legacy14 = clone14(s0) as Record<string, any>;
+  delete legacy14.group;
+  const mig14 = validateStateObject(legacy14);
+  check(
+    JSON.stringify(mig14) === JSON.stringify(s0) && JSON.stringify(mig14.group) === JSON.stringify({ tier: 1, plants: [], totalPlantRevenue: 0, endingAchieved: false }),
+    "v0.13.0 마이그레이션: group 없음 → { tier: 1, plants: [], totalPlantRevenue: 0, endingAchieved: false } 보강 · Phase 14 초기 상태와 완전 동일 (키 순서 포함)",
+  );
+  const legacyRich = clone14(richAll) as Record<string, any>;
+  delete legacyRich.group;
+  const migRich = validateStateObject(legacyRich);
+  check(
+    migRich.group.tier === 1 && migRich.group.plants.length === 0 && migRich.group.totalPlantRevenue === 0 && migRich.group.endingAchieved === false &&
+      migRich.company.cash === richAll.company.cash && migRich.clients[0].completedContracts === 5 && migRich.research.unlockedTechs.length === 3 &&
+      migRich.market.playerShare === 38.0 && getValuation(migRich).plantValue === 0 && JSON.stringify(validateStateObject(clone14(migRich))) === JSON.stringify(migRich),
+    "v0.13.0 마이그레이션(진행된 저장): group 만 기본값으로 보강하고 나머지(현금·계약·기술·점유율)는 그대로 보존 · 지점 공장 자산 ₩0 · 재검증 통과",
+  );
+  const migRichMid = midnight14(migRich);
+  check(
+    migRichMid.clock.day === migRich.clock.day + 1 && migRichMid.group.tier === 3 && migRichMid.group.endingAchieved === false &&
+      migRichMid.company.totalRevenue > migRich.company.totalRevenue && cashInvariant14(migRichMid) &&
+      JSON.stringify(validateStateObject(clone14(migRichMid))) === JSON.stringify(migRichMid),
+    "마이그레이션 후 진행 정상: 다음 자정 EV·점유율·계약·기술 조건으로 자동 승급(공장 없음 → 3단계 강소 제조 기업까지) · 현금 불변식·저장 검증",
+    `tier=${migRichMid.group.tier}`,
+  );
+  const store14 = new MemoryStorageAdapter();
+  const mgr14 = new SaveManager(store14, () => 1772000000000);
+  mgr14.saveToSlot(1, stP2Lv2);
+  const loadedSlot14 = mgr14.loadFromSlot(1);
+  check(!!loadedSlot14 && JSON.stringify(loadedSlot14) === JSON.stringify(stP2Lv2), "저장 → 불러오기 왕복: 지점 공장(제2공장 Lv2)·등급·누적 지점 수익·키 순서 JSON 완전 동일");
+  const exported14 = mgr14.importJSON(mgr14.exportJSON(cascade));
+  check(JSON.stringify(exported14) === JSON.stringify(cascade), "JSON 내보내기 → 불러오기: 엔딩 달성(5단계 · 두 지점 공장) 상태 완전 동일");
+  const legacyStore14 = new MemoryStorageAdapter();
+  legacyStore14.setItem(AUTOSAVE_KEY, JSON.stringify({ format: SAVE_FORMAT, version: 1, savedAt: 1, state: legacy14 }));
+  const legacyMgr14 = new SaveManager(legacyStore14, () => 1);
+  const legacyLoaded14 = legacyMgr14.loadAutosave();
+  check(!!legacyLoaded14 && JSON.stringify(legacyLoaded14.group) === JSON.stringify(s0.group), "v0.13.0 자동 저장 불러오기(loadAutosave)도 Phase 14 마이그레이션");
+
+  // 16-12. 변조 거부 (group · tier · plants · totalPlantRevenue · endingAchieved)
+  const tamper14 = (mut: (o: Record<string, any>) => void, name: string, base?: FactoryEmpireState) => {
+    const obj = clone14(base ?? cascade) as Record<string, any>;
+    mut(obj);
+    let threw = false;
+    let msg = "";
+    try {
+      validateStateObject(obj);
+    } catch (e) {
+      threw = true;
+      msg = e instanceof Error ? e.message : String(e);
+    }
+    check(threw && msg.includes("저장 데이터가 올바르지 않습니다"), `Phase 14 변조 거부: ${name}`, threw ? msg.slice(0, 80) : "통과됨");
+  };
+  const vT2 = toT2;
+  const vT4 = toT4;
+  const vT5 = toT5;
+  check(
+    JSON.stringify(validateStateObject(clone14(vT2))) === JSON.stringify(vT2) && JSON.stringify(validateStateObject(clone14(vT4))) === JSON.stringify(vT4) &&
+      JSON.stringify(validateStateObject(clone14(vT5))) === JSON.stringify(vT5) && JSON.stringify(validateStateObject(clone14(stP2Off))) === JSON.stringify(stP2Off),
+    "유효한 Phase 14 상태(2단계 · 4단계 · 5단계 엔딩 · 일시중지 공장) 저장 검증 통과 (키 순서까지 동일)",
+  );
+  tamper14((o) => (o.group = "그룹"), "group 문자열");
+  tamper14((o) => (o.group = null), "group null");
+  tamper14((o) => (o.group = []), "group 배열");
+  tamper14((o) => delete o.group.tier, "group.tier 누락");
+  tamper14((o) => delete o.group.plants, "group.plants 누락");
+  tamper14((o) => delete o.group.totalPlantRevenue, "group.totalPlantRevenue 누락");
+  tamper14((o) => delete o.group.endingAchieved, "group.endingAchieved 누락");
+  tamper14((o) => (o.group.tier = 0), "tier 0");
+  tamper14((o) => (o.group.tier = 6), "tier 6");
+  tamper14((o) => (o.group.tier = 2.5), "tier 2.5 (정수 아님)");
+  tamper14((o) => (o.group.tier = "2"), "tier 문자열");
+  tamper14((o) => (o.group.plants = {}), "plants 객체");
+  tamper14((o) => (o.group.plants = "plant-2"), "plants 문자열");
+  tamper14((o) => o.group.plants.push({ ...o.group.plants[0], id: "plant-4" }), "plants 3개 (상한 초과)");
+  tamper14((o) => (o.group.plants[0].id = "plant-1"), "plants id plant-1 (제1공장은 설립 대상 아님)");
+  tamper14((o) => (o.group.plants[1].id = "plant-2"), "plants id 중복 (plant-2 두 번)");
+  tamper14((o) => (o.group.plants[0].name = "안산 공장"), "plants name 변조");
+  tamper14((o) => (o.group.plants[0].active = "true"), "plants active 문자열");
+  tamper14((o) => (o.group.plants[0].level = 0), "plants level 0");
+  tamper14((o) => (o.group.plants[0].level = 4), "plants level 4");
+  tamper14((o) => (o.group.plants[0].level = 1.5), "plants level 1.5");
+  tamper14((o) => (o.group.plants[0].level = "1"), "plants level 문자열");
+  tamper14((o) => (o.group.plants[0].establishedDay = 0), "plants establishedDay 0");
+  tamper14((o) => (o.group.plants[0].establishedDay = 999), "plants establishedDay 미래 일차");
+  tamper14((o) => (o.group.plants[0].establishedDay = 1.5), "plants establishedDay 소수");
+  tamper14((o) => (o.group.plants[0].establishedDay = "1"), "plants establishedDay 문자열");
+  tamper14((o) => (o.group.plants = [o.group.plants[1]]), "제2공장 없이 제3공장만 (선행 공장 오류)");
+  tamper14((o) => o.group.plants.reverse(), "plants 순서 뒤바뀜 (제3공장 → 제2공장)");
+  tamper14((o) => (o.group.totalPlantRevenue = -1), "totalPlantRevenue 음수");
+  tamper14((o) => (o.group.totalPlantRevenue = 1.5), "totalPlantRevenue 소수");
+  tamper14((o) => (o.group.totalPlantRevenue = "0"), "totalPlantRevenue 문자열");
+  tamper14((o) => (o.group.totalPlantRevenue = 1_000_000_000_001), "totalPlantRevenue 상한 초과");
+  tamper14((o) => (o.group.endingAchieved = "false"), "endingAchieved 문자열");
+  tamper14((o) => (o.group.endingAchieved = 1), "endingAchieved 숫자");
+  tamper14((o) => (o.group.endingAchieved = true), "endingAchieved true 인데 tier 4 (불일치)", vT4);
+  tamper14((o) => (o.group.endingAchieved = false), "endingAchieved false 인데 tier 5 (불일치)", vT5);
+  tamper14((o) => (o.group.tier = 1), "tier 1 인데 제2·3공장 보유 + ending true", vT5);
+  tamper14((o) => (o.group.tier = 4), "tier 4 인데 제2공장 없음", clone14(Object.assign(withShare(withTechs(withContracts(toT2, 3), ["auto-feeder", "predictive-maint"]), 28.0, [24.0, 24.0, 24.0]), { group: { tier: 4, plants: [], totalPlantRevenue: 0, endingAchieved: false } })));
+  tamper14((o) => (o.group.plants = [o.group.plants[0]]), "tier 5 인데 제3공장 없음", vT5);
+  // ↑ 추가 키는 검증기가 고정 키만 재구성하므로 통과해야 한다 — 별도 확인
+  {
+    const extra = clone14(vT2) as Record<string, any>;
+    extra.group.extra = 1;
+    let ok = false;
+    try {
+      ok = JSON.stringify(validateStateObject(extra)) === JSON.stringify(vT2);
+    } catch {
+      ok = false;
+    }
+    check(ok, "group 알 수 없는 추가 키는 버리고 고정 키 순서로 재구성 (변조 아님)");
+  }
+
+  // 16-13. AI 보고 · LLM 상태 요약 연동
+  const br14 = buildAiBriefing(stP2);
+  const grpStat14 = br14.stats.find((x) => x.label === "기업 그룹");
+  check(
+    br14.stats.length === 10 && !!grpStat14 && grpStat14.value === "1단계 · 스타트업 공방" && grpStat14.tone === "plain" &&
+      grpStat14.sub!.includes("보유 공장 2곳 (가동 지점 1곳)") && grpStat14.sub!.includes("일일 지점 수익 ₩2,400,000") && grpStat14.sub!.includes("누적 지점 수익 ₩0") &&
+      grpStat14.sub!.includes("다음 등급 중소 정밀 제조사 (92%)") && br14.headline.includes("기업 등급 스타트업 공방(보유 공장 2곳)"),
+    "AI 보고: '기업 그룹' 스탯 카드(1단계 스타트업 공방 · 보유 공장 2곳(가동 지점 1곳) · 일일 ₩2,400,000 · 다음 등급 중소 정밀 제조사 92%) · 헤드라인에 기업 등급·보유 공장 수",
+    JSON.stringify(grpStat14),
+  );
+  const br14End = buildAiBriefing(cascade);
+  const grpStatEnd = br14End.stats.find((x) => x.label === "기업 그룹")!;
+  check(
+    grpStatEnd.value === "5단계 · 글로벌 제조 제국" && grpStatEnd.tone === "good" && grpStatEnd.sub!.includes("보유 공장 3곳 (가동 지점 2곳)") &&
+      grpStatEnd.sub!.includes("🏆 엔딩 달성") && br14End.headline.includes("기업 등급 글로벌 제조 제국(보유 공장 3곳)"),
+    "AI 보고(엔딩 상태): 기업 그룹 카드 5단계 글로벌 제조 제국(good) · 보유 공장 3곳(가동 지점 2곳) · '🏆 엔딩 달성' · 헤드라인 반영",
+  );
+  const sum14 = buildAiStateSummary(stP2);
+  const sum14End = buildAiStateSummary(cascade);
+  check(
+    sum14.group.tier === 1 && sum14.group.tierName === "스타트업 공방" && sum14.group.plantCount === 2 && sum14.group.activeBranchCount === 1 &&
+      sum14.group.plants.length === 1 && JSON.stringify(sum14.group.plants[0]) === JSON.stringify({ id: "plant-2", name: "안산 자동화 제2공장", active: true, level: 1, establishedDay: 1, dailyRevenue: 2_400_000 }) &&
+      sum14.group.dailyPlantRevenue === 2_400_000 && sum14.group.totalPlantRevenue === 0 && sum14.group.endingAchieved === false && sum14.group.nextTierName === "중소 정밀 제조사" &&
+      sum14.group.progressPct === 92 &&
+      sum14End.group.tier === 5 && sum14End.group.tierName === "글로벌 제조 제국" && sum14End.group.plantCount === 3 && sum14End.group.activeBranchCount === 2 &&
+      sum14End.group.plants.length === 2 && sum14End.group.plants[1].id === "plant-3" && sum14End.group.plants[1].dailyRevenue === 6_000_000 &&
+      sum14End.group.dailyPlantRevenue === 8_400_000 && sum14End.group.endingAchieved === true && sum14End.group.nextTierName === null && sum14End.group.progressPct === 100 &&
+      JSON.stringify(buildAiStateSummary(clone14(stP2))) === JSON.stringify(sum14) && JSON.stringify(sum14End).length < 24_000,
+    "LLM 상태 요약 group: 등급·보유/가동 공장 수·지점별(active·level·설립일·일일 수익)·일일/누적 지점 수익·엔딩·다음 등급·진행률 1:1 반영 · 결정적 · 24KB 이내",
+  );
+
+  // 16-14. 결정적 동작 (자정 지점 수익 + 연속 승급 포함 2일 진행 완전 동일)
+  const det14A = advanceTicks(clone14(richAll), 2 * TICKS_PER_DAY);
+  const det14B = advanceTicks(clone14(richAll), 2 * TICKS_PER_DAY);
+  check(
+    JSON.stringify(det14A) === JSON.stringify(det14B) && JSON.stringify(det14A.group) === JSON.stringify(det14B.group) && isStateFinite(det14A) && cashInvariant14(det14A) &&
+      det14A.clock.day === 3 && det14A.group.tier === 5 && det14A.group.endingAchieved === true && det14A.group.totalPlantRevenue === 16_800_000 &&
+      shareUnits14(det14A) === 1000 && JSON.stringify(validateStateObject(clone14(det14A))) === JSON.stringify(det14A),
+    "결정적 시뮬레이션: 부유 상태(지점 공장 2곳) 2일(11,520틱) 진행 결과 완전 동일 · 매일 지점 수익 ₩8,400,000×2일=₩16,800,000 · 5단계 엔딩 유지 · 점유율 합계 100.0% · 현금 불변식 · 저장 검증",
+    `day=${det14A.clock.day} tier=${det14A.group.tier} plantRev=${det14A.group.totalPlantRevenue}`,
+  );
+  const det14C = advanceTicks(clone14(s0), 2 * TICKS_PER_DAY);
+  const det14D = advanceTicks(clone14(s0), 2 * TICKS_PER_DAY);
+  check(
+    JSON.stringify(det14C) === JSON.stringify(det14D) && det14C.group.tier === 2 && det14C.group.plants.length === 0 && det14C.group.totalPlantRevenue === 0 &&
+      det14C.clock.day === 3 && det14C.company.totalRevenue >= 2_000_000 && cashInvariant14(det14C) &&
+      JSON.stringify(validateStateObject(clone14(det14C))) === JSON.stringify(det14C),
+    "결정적 시뮬레이션(초기 상태 2일): 결과 완전 동일 · 지점 공장 없음 → 지점 수익 ₩0 · 1일차 자정 2단계 중소 정밀 제조사 자동 승급(보너스 ₩2,000,000) 유지 · 현금 불변식",
+    `tier=${det14C.group.tier}`,
   );
 }
 
