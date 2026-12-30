@@ -6,14 +6,19 @@ import { getBuildingBounds } from "@/lib/sim/layout";
 import type { LayoutMode } from "./TopBar";
 import { formatDurationMinutes, formatNumber, formatSignedWon, formatWon } from "@/lib/sim/format";
 import {
+  getAverageDesignDefectRate,
   getClockView,
+  getCurrentPowerKw,
+  getDailyMaintenanceCost,
   getElapsedMinutes,
   getFinanceSummary,
   getMachineProgress,
   getMachineStatus,
   getNetProfit,
+  getObservedDefectRate,
   getThroughputPerHour,
   getUnitMargin,
+  getUtilization,
 } from "@/lib/sim/selectors";
 import type { CameraMode, FactoryEmpireState, GraphicsPreset, SettingsState, Tone } from "@/lib/sim/types";
 import type { SlotMeta } from "@/lib/save/saveManager";
@@ -39,7 +44,7 @@ interface ModalHostProps {
 }
 
 const MODAL_META: Record<ModalId, { title: string; subtitle: string; icon: IconName }> = {
-  company: { title: "기업 관리", subtitle: "한빛정밀 · 기업 현황과 14단계 로드맵 (Phase 1~4 완료)", icon: "company" },
+  company: { title: "기업 관리", subtitle: "한빛정밀 · 기업 현황과 14단계 로드맵 (Phase 1~5 완료)", icon: "company" },
   finance: { title: "재무", subtitle: "매출 · 비용 · 손익 요약 (실시간)", icon: "finance" },
   contacts: { title: "거래처", subtitle: "기본 판로 현황 + Phase 10 예정 안내", icon: "contacts" },
   logistics: { title: "물류", subtitle: "재고 · 도크 현황 + Phase 11 예정 안내", icon: "logistics" },
@@ -260,12 +265,12 @@ function CompanyContent({ state }: { state: FactoryEmpireState }) {
         <Card title="운영 요약">
           <KV k="생산 제품" v={`${PRODUCT.code} ${PRODUCT.shortName}`} />
           <KV k="누적 생산 / 출하" v={`${formatNumber(state.production.unitsProduced)}개 / ${formatNumber(state.production.unitsShipped)}개`} />
-          <KV k="자동 입고" v={`${state.production.deliveriesReceived}회 (100개 단위)`} />
+          <KV k="원자재 자동 발주" v={`${state.production.deliveriesReceived}회 (100개 단위) · ${state.inventory.autoOrder ? "켜짐" : "꺼짐(수동)"}`} />
           <KV k="셔터 출입문" v={state.facilities.shutterOpen ? "열림" : "닫힘"} tone={state.facilities.shutterOpen ? "good" : "neutral"} />
         </Card>
       </div>
 
-      <Card title="개발 로드맵 — 14단계 (Phase 1~4 구현 완료)">
+      <Card title="개발 로드맵 — 14단계 (Phase 1~5 구현 완료)">
         <div className="grid grid-cols-1 gap-1.5 md:grid-cols-2">
           {ROADMAP.map((p) => {
             const done = p.status === "done";
@@ -353,6 +358,10 @@ function FinanceContent({ state }: { state: FactoryEmpireState }) {
           <KV k="조립비 (조립)" v={formatWon(PRODUCT.assemblyCost)} />
           <KV k="개당 마진" v={`${formatWon(margin.margin)} (${Math.round(margin.rate * 100)}%)`} tone="good" />
           <KV k="고정비" v={`임대 ${formatWon(ECONOMY.rentPerDay)}/일 · 관리·전기 ${formatWon(ECONOMY.utilitiesPerHour)}/시간`} />
+          <KV
+            k="설비 전력·유지보수 (실측)"
+            v={`전력 ${formatWon(state.company.expenseBreakdown.power)} · 정비 ${formatWon(state.company.expenseBreakdown.maintenance)} · 일 유지보수 ${formatWon(getDailyMaintenanceCost(state))}`}
+          />
         </Card>
         <Card title="최근 재무 이벤트" right={<span className="text-[10px] text-[var(--dim)]">최신 14건</span>}>
           {finEvents.length === 0 ? (
@@ -450,12 +459,12 @@ function LogisticsContent({ state }: { state: FactoryEmpireState }) {
         <Stat label={`원자재 (정원 ${ECONOMY.rawCapacity})`} value={`${formatNumber(state.inventory.rawMaterial)}개`} tone="amber" sub={`재발주 기준 ${ECONOMY.reorderThreshold}개`} />
         <Stat label={`반제품 (정원 ${ECONOMY.cutPartsCapacity})`} value={`${formatNumber(state.inventory.cutParts)}개`} tone="cyan" sub="절단기 → 조립기" />
         <Stat label={`완제품 (배치 ${PRODUCT.batchSize})`} value={`${state.inventory.finishedGoods}개`} tone="good" sub={`누적 출하 ${formatNumber(state.production.unitsShipped)}개`} />
-        <Stat label="자동 입고" value={`${state.production.deliveriesReceived}회`} sub={`${ECONOMY.deliverySize}개 · ${formatWon(ECONOMY.deliverySize * PRODUCT.materialCost)}`} />
+        <Stat label="자동 입고" value={`${state.production.deliveriesReceived}회`} sub={`${ECONOMY.deliverySize}개 · ${formatWon(ECONOMY.deliverySize * PRODUCT.materialCost)} · 수동 ${state.production.manualOrders}회`} />
       </div>
       <Card title="도크 · 출하 설비 현황 (Phase 2 구현)">
         <KV k="대형 셔터 출입문" v={state.facilities.shutterOpen ? "열림 — 통행 가능" : "닫힘 — 통행 차단"} tone={state.facilities.shutterOpen ? "good" : "neutral"} />
         <KV k="상차 트럭" v="5톤 박스 트럭 1대 정차 중 (상하차 도크)" />
-        <KV k="자동 발주 규칙" v={`원자재 ${ECONOMY.reorderThreshold}개 이하 → ${ECONOMY.deliverySize}개 입고`} />
+        <KV k="자동 발주 규칙" v={`${state.inventory.autoOrder ? `${ECONOMY.reorderThreshold}개 이하 → ${ECONOMY.deliverySize}개 입고` : "꺼짐 — 생산 메뉴·입고 존에서 수동 발주"}`} />
         <KV k="자동 출하 규칙" v={`완제품 ${PRODUCT.batchSize}개 누적 → ${formatWon(PRODUCT.batchSize * PRODUCT.unitPrice)} 정산`} />
         <KV k="누적 출하 배치" v={`${state.production.batchesShipped}배치 (${formatNumber(state.production.unitsShipped)}개)`} />
       </Card>
@@ -477,6 +486,11 @@ function LogisticsContent({ state }: { state: FactoryEmpireState }) {
 function StatsContent({ state }: { state: FactoryEmpireState }) {
   const elapsedMin = getElapsedMinutes(state);
   const throughput = state.clock.elapsedTicks > 0 ? getThroughputPerHour(state) : 0;
+  const utilization = getUtilization(state);
+  const observedDefect = getObservedDefectRate(state);
+  const designDefect = getAverageDesignDefectRate(state);
+  const currentKw = getCurrentPowerKw(state);
+  const maintenanceDay = getDailyMaintenanceCost(state);
   const typeColor: Record<string, string> = {
     shipment: "bg-[var(--good)]",
     delivery: "bg-[var(--cyan)]",
@@ -490,35 +504,72 @@ function StatsContent({ state }: { state: FactoryEmpireState }) {
   return (
     <div className="space-y-3">
       <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
-        <Stat label="누적 생산" value={`${formatNumber(state.production.unitsProduced)}개`} tone="cyan" />
+        <Stat label="누적 생산 (양품)" value={`${formatNumber(state.production.unitsProduced)}개`} tone="cyan" />
         <Stat label="누적 출하" value={`${formatNumber(state.production.unitsShipped)}개`} sub={`${state.production.batchesShipped}배치`} tone="good" />
         <Stat label="시간당 생산량" value={`${throughput.toFixed(1)}개/h`} sub={elapsedMin > 0 ? `누적 평균 · 경과 ${formatDurationMinutes(elapsedMin)}` : "가동 대기"} />
         <Stat label="경과 게임 시간" value={`${state.clock.day}일차`} sub={`${formatDurationMinutes(elapsedMin)} 경과`} tone="amber" />
       </div>
+      <div className="grid grid-cols-2 gap-2 md:grid-cols-4" data-testid="stats-phase5">
+        <Stat
+          label="불량률 (실측 / 설계)"
+          value={`${(observedDefect * 100).toFixed(2)}%`}
+          sub={`누적 불량 ${formatNumber(state.production.defects)} / 검사 ${formatNumber(state.production.inspected)}개 · 설계 ${(designDefect * 100).toFixed(2)}%`}
+          tone={observedDefect > designDefect * 1.5 ? "bad" : "plain"}
+          testId="stats-defect-rate"
+        />
+        <Stat
+          label="설비 가동률"
+          value={`${(utilization * 100).toFixed(1)}%`}
+          sub={`${state.machines.length}대 · 누적 가동 ${formatDurationMinutes(state.machines.reduce((n, m) => n + m.runtimeTicks, 0) / 4)}`}
+          tone="cyan"
+          testId="stats-utilization"
+        />
+        <Stat
+          label="전력 소비"
+          value={`${currentKw.toFixed(1)} kW`}
+          sub={`누적 ${state.production.powerKwh.toFixed(1)} kWh · 전력비 ${formatWon(state.company.expenseBreakdown.power)}`}
+          tone="amber"
+          testId="stats-power"
+        />
+        <Stat
+          label="유지보수·정비비"
+          value={formatWon(state.company.expenseBreakdown.maintenance)}
+          sub={`일 유지보수 ${formatWon(maintenanceDay)}/일 · 고장 ${state.machines.filter((m) => m.broken).length}대`}
+          testId="stats-maintenance"
+        />
+      </div>
       <Card title="설비별 실적">
-        <div className="overflow-hidden rounded-lg border border-white/8">
-          <table className="w-full text-[11.5px]">
+        <div className="scroll-thin overflow-x-auto rounded-lg border border-white/8">
+          <table className="w-full min-w-[430px] text-[11.5px]">
             <thead className="bg-white/[0.04] text-[10.5px] text-[var(--muted)]">
               <tr>
                 <th className="px-2.5 py-2 text-left font-semibold">설비</th>
                 <th className="px-2 py-2 text-left font-semibold">상태</th>
+                <th className="px-2 py-2 text-right font-semibold">Lv</th>
                 <th className="px-2 py-2 text-right font-semibold">생산</th>
                 <th className="px-2 py-2 text-right font-semibold">가동 시간</th>
-                <th className="px-2.5 py-2 text-right font-semibold">진행률</th>
+                <th className="px-2.5 py-2 text-right font-semibold">내구도</th>
               </tr>
             </thead>
             <tbody>
               {state.machines.map((m) => {
                 const st = getMachineStatus(state, m);
                 return (
-                  <tr key={m.id} className="border-t border-white/5">
+                  <tr key={m.id} data-testid={`stats-row-${m.id}`} className="border-t border-white/5">
                     <td className="px-2.5 py-2 font-semibold">{m.name}</td>
                     <td className="px-2 py-2">
                       <ToneChip label={st.label} tone={st.tone} small />
                     </td>
+                    <td className="font-num px-2 py-2 text-right">{m.level}</td>
                     <td className="font-num px-2 py-2 text-right">{formatNumber(m.unitsDone)}개</td>
                     <td className="font-num px-2 py-2 text-right">{formatDurationMinutes(m.runtimeTicks / 4)}</td>
-                    <td className="font-num px-2.5 py-2 text-right">{Math.round(getMachineProgress(m) * 100)}%</td>
+                    <td
+                      className={`font-num px-2.5 py-2 text-right font-bold ${
+                        m.broken || m.durability < 30 ? "text-[var(--bad)]" : m.durability < 60 ? "text-[var(--amber)]" : "text-[var(--good)]"
+                      }`}
+                    >
+                      {m.durability.toFixed(0)}%{m.broken ? " · 고장" : ""}
+                    </td>
                   </tr>
                 );
               })}
@@ -803,7 +854,7 @@ function SettingsContent({
       {/* 게임 정보 */}
       <section className="flex flex-col gap-2 rounded-xl border border-white/8 bg-white/[0.025] p-3.5 md:flex-row md:items-center">
         <div className="flex-1 text-[10.5px] leading-relaxed text-[var(--dim)]">
-          FACTORY EMPIRE v0.4.0 — Phase 1~4 구현 (모바일 우선 가로 UI · 터치 건설·배치 · 부지 확장 · 그래픽 프리셋).<br />
+          FACTORY EMPIRE v0.5.0 — Phase 1~5 구현 (모바일 우선 가로 UI · 터치 건설·배치 · 부지 확장 · 설비 내구도·고장·정비·업그레이드 · 생산라인·품질·수동 발주 · 그래픽 프리셋).<br />
           저장 스키마 v1 · 저장 데이터는 브라우저 localStorage에만 보관되며 외부로 전송되지 않습니다.
         </div>
         <button

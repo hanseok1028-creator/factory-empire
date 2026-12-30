@@ -9,7 +9,7 @@ import * as THREE from "three";
 import { FACTORY_LAYOUT, PLACEABLES, PLACEMENT } from "@/lib/sim/constants";
 import { getBuildingBounds, getColumnXs } from "@/lib/sim/layout";
 import { getMachineStatus } from "@/lib/sim/selectors";
-import type { FactoryEmpireState, MachineState, PlaceableKind, PlacedObject } from "@/lib/sim/types";
+import type { FactoryEmpireState, MachineState, MachineStatus, PlaceableKind, PlacedObject } from "@/lib/sim/types";
 import type { Mats } from "./materials";
 import {
   createHangingSignTexture,
@@ -37,6 +37,15 @@ export interface FactoryBuild {
   setExpansion(east: boolean, north: boolean): boolean;
   getShellSize(): { width: number; depth: number; minX: number; maxX: number; minZ: number; maxZ: number };
   getBuiltCount(): number;
+  /** Phase 5: 기계별 상태 비컨 색 (디버그·검증용) */
+  getBeacons(): Record<string, string>;
+}
+
+/** Phase 5: 상태 비컨 색 — 초록 가동 / 노랑 일시정지·대기 / 빨강 고장 */
+function beaconHexFor(status: MachineStatus): number {
+  if (status === "broken") return 0xff3b30;
+  if (status === "running") return 0x29d67a;
+  return 0xffb020;
 }
 
 function addBox(
@@ -191,6 +200,8 @@ export function buildFactory(mats: Mats): FactoryBuild {
   const group = new THREE.Group();
   group.name = "factory";
   const pickables: THREE.Object3D[] = [];
+  /** Phase 5: 기계 id → 상태 비컨 재질 (디버그·검증용) */
+  const beaconMap = new Map<string, THREE.MeshStandardMaterial>();
   const cutawayHide: THREE.Object3D[] = [];
   const markCutaway = (obj: THREE.Object3D) => {
     cutawayHide.push(obj);
@@ -525,6 +536,7 @@ export function buildFactory(mats: Mats): FactoryBuild {
     });
     cutterRefs.beaconMat = beaconMat;
     addCyl(cutterRoot, 0.085, 0.095, 0.2, 12, beaconMat, -0.95, 3.14, -0.7, { cast: false });
+    beaconMap.set("cutter-1", beaconMat);
 
     // 배출 덕트
     addCyl(cutterRoot, 0.15, 0.15, 2.9, 12, mats.steel, 0.85, 4.4, -0.55);
@@ -611,6 +623,7 @@ export function buildFactory(mats: Mats): FactoryBuild {
     });
     asmRefs.beaconMat = beaconMat;
     addCyl(assemblerRoot, 0.085, 0.095, 0.2, 12, beaconMat, 1.1, 3.0, -0.82, { cast: false });
+    beaconMap.set("assembler-1", beaconMat);
 
     // 명판
     addSign(assemblerRoot, "자동 조립기 HA-200", 1.75, 0.3, 0, 2.2, -0.69, {
@@ -978,7 +991,19 @@ export function buildFactory(mats: Mats): FactoryBuild {
   const builtRoot = new THREE.Group();
   builtRoot.name = "built-structures";
   group.add(builtRoot);
-  const builtModels = new Map<string, { group: THREE.Group; beacon?: THREE.MeshStandardMaterial; kind: PlaceableKind }>();
+  interface BuiltModelRefs {
+    group: THREE.Group;
+    beacon?: THREE.MeshStandardMaterial;
+    kind: PlaceableKind;
+    machineId?: string;
+    /** Phase 5: 가동 애니메이션 파트 */
+    animPart?: THREE.Object3D;
+    animType?: "headX" | "ramY" | "armY" | "packX";
+    animBase?: { x: number; y: number; z: number };
+    animAmp?: number;
+    run: number;
+  }
+  const builtModels = new Map<string, BuiltModelRefs>();
   const builtSigRef = { sig: "" };
 
   function makeBeacon(parent: THREE.Object3D, x: number, y: number, z: number): THREE.MeshStandardMaterial {
@@ -1000,7 +1025,13 @@ export function buildFactory(mats: Mats): FactoryBuild {
       addBox(g, w + 0.04, 0.1, d - 0.5, kind === "cnc" ? mats.machineBlue : mats.machineOrange, 0, 2.26, -0.1);
       addBox(g, 1.2, 0.7, d - 0.75, mats.darkMetal, 0, 0.62, 0.15);
       addBox(g, 1.0, 0.03, d - 0.95, mats.steel, 0, 0.99, 0.15, { cast: false });
-      addBox(g, 0.32, 0.34, 0.32, mats.machineOrange, 0, 1.75, 0.15);
+      // Phase 5: 가동 애니메이션 — CNC 헤드 좌우 왕복
+      const head = new THREE.Group();
+      head.name = "anim-head";
+      head.position.set(0, 1.75, 0.15);
+      addBox(head, 0.32, 0.34, 0.32, mats.machineOrange, 0, 0, 0);
+      addCyl(head, 0.03, 0.05, 0.3, 8, mats.darkMetal, 0, -0.3, 0);
+      g.add(head);
       if (kind === "cnc") {
         addPlane(g, 0.7, 0.4, mats.screen, 0, 1.55, -d / 2 + 0.58, { receive: false });
       }
@@ -1010,7 +1041,12 @@ export function buildFactory(mats: Mats): FactoryBuild {
       addBox(g, w - 0.15, 0.55, d - 0.3, mats.machineWhite, 0, h - 0.35, -0.05);
       addBox(g, w - 0.3, 0.16, d - 0.5, mats.machineOrange, 0, 1.35, 0);
       addBox(g, 0.8, 0.5, 0.8, mats.darkMetal, 0, 0.6, 0.1);
-      addBox(g, 0.5, 0.5, 0.6, mats.steel, 0, 1.15, 0.1);
+      // Phase 5: 가동 애니메이션 — 프레스 램 상하
+      const ram = new THREE.Group();
+      ram.name = "anim-ram";
+      ram.position.set(0, 1.15, 0.1);
+      addBox(ram, 0.5, 0.5, 0.6, mats.steel, 0, 0, 0);
+      g.add(ram);
     } else {
       // assembler
       addBox(g, w - 0.1, 1.12, 1.1, mats.machineWhite, 0, 0.88, -0.32);
@@ -1019,10 +1055,15 @@ export function buildFactory(mats: Mats): FactoryBuild {
       addBox(g, 0.75, 0.42, 0.9, mats.darkMetal, -1.05, 0.48, 0.38);
       addBox(g, 0.75, 0.42, 0.9, mats.darkMetal, 1.05, 0.48, 0.38);
       addCyl(g, 0.24, 0.28, 0.36, 16, mats.darkMetal, 0, 0.45, 0.36);
-      addBox(g, 0.16, 0.14, 0.86, mats.machineWhite, 0, 1.78, 0.14);
-      addBox(g, 0.13, 0.12, 0.62, mats.machineWhite, 0, 1.72, 0.95);
-      addBox(g, 0.2, 0.08, 0.16, mats.machineOrange, 0, 1.55, 1.28);
-      addCyl(g, 0.16, 0.2, 0.34, 16, mats.machineOrange, 0, 1.4, -0.28);
+      // Phase 5: 가동 애니메이션 — 로봇 암 회전
+      const arm = new THREE.Group();
+      arm.name = "anim-arm";
+      arm.position.set(0, 1.6, -0.28);
+      addBox(arm, 0.16, 0.14, 0.86, mats.machineWhite, 0, 0.18, 0.42);
+      addBox(arm, 0.13, 0.12, 0.62, mats.machineWhite, 0, 0.12, 0.95);
+      addBox(arm, 0.2, 0.08, 0.16, mats.machineOrange, 0, -0.05, 1.28);
+      addCyl(arm, 0.16, 0.2, 0.34, 16, mats.machineOrange, 0, -0.2, 0);
+      g.add(arm);
     }
     makeBeacon(g, -w / 2 + 0.5, h - 0.05, -d / 2 + 0.35);
     return g;
@@ -1033,7 +1074,13 @@ export function buildFactory(mats: Mats): FactoryBuild {
     addBox(g, 2.4, 0.2, 1.8, mats.hazardStripe, 0, 0.1, 0);
     addBox(g, 2.2, 1.2, 1.4, mats.machineWhite, 0, 0.85, -0.1);
     addBox(g, 2.26, 0.16, 1.46, mats.machineBlue, 0, 1.52, -0.1);
-    addBox(g, 1.1, 0.16, 1.0, mats.darkMetal, 0, 1.72, 0.05);
+    // Phase 5: 가동 애니메이션 — 포장 헤드 왕복
+    const packHead = new THREE.Group();
+    packHead.name = "anim-pack";
+    packHead.position.set(0, 1.72, 0.05);
+    addBox(packHead, 1.1, 0.16, 1.0, mats.darkMetal, 0, 0, 0);
+    addBox(packHead, 0.42, 0.22, 0.36, mats.productBox, 0, -0.19, 0);
+    g.add(packHead);
     addBox(g, 0.8, 0.3, 0.6, mats.productBox, 0.65, 0.86, 0.62);
     addBox(g, 0.7, 0.3, 0.5, mats.cardboard, -0.65, 0.86, 0.62);
     addPlane(g, 0.55, 0.34, mats.screen, 0, 1.12, 0.612, { receive: false });
@@ -1126,6 +1173,7 @@ export function buildFactory(mats: Mats): FactoryBuild {
       disposeGeometries(m.group);
       const idx = pickables.indexOf(m.group);
       if (idx >= 0) pickables.splice(idx, 1);
+      if (m.machineId) beaconMap.delete(m.machineId);
       builtModels.delete(id);
     }
     for (const b of s.built) {
@@ -1138,7 +1186,40 @@ export function buildFactory(mats: Mats): FactoryBuild {
       g.userData.selectableId = b.id;
       builtRoot.add(g);
       pickables.push(g);
-      builtModels.set(b.id, { group: g, beacon: findBeaconMat(g), kind: b.kind });
+      const beacon = findBeaconMat(g);
+      if (beacon && b.machineId) beaconMap.set(b.machineId, beacon);
+      // Phase 5: 가동 애니메이션 파트 연결
+      let animPart: THREE.Object3D | undefined;
+      let animType: BuiltModelRefs["animType"];
+      let animAmp = 0.3;
+      if (b.kind === "cutter" || b.kind === "cnc") {
+        animPart = g.getObjectByName("anim-head");
+        animType = "headX";
+        animAmp = b.kind === "cutter" ? 0.45 : 0.35;
+      } else if (b.kind === "press") {
+        animPart = g.getObjectByName("anim-ram");
+        animType = "ramY";
+        animAmp = 0.24;
+      } else if (b.kind === "assembler") {
+        animPart = g.getObjectByName("anim-arm");
+        animType = "armY";
+        animAmp = 0.62;
+      } else if (b.kind === "packager") {
+        animPart = g.getObjectByName("anim-pack");
+        animType = "packX";
+        animAmp = 0.26;
+      }
+      builtModels.set(b.id, {
+        group: g,
+        beacon,
+        kind: b.kind,
+        machineId: b.machineId,
+        animPart,
+        animType,
+        animBase: animPart ? { x: animPart.position.x, y: animPart.position.y, z: animPart.position.z } : undefined,
+        animAmp,
+        run: 0,
+      });
     }
   };
 
@@ -1148,18 +1229,42 @@ export function buildFactory(mats: Mats): FactoryBuild {
 
   const update = (s: FactoryEmpireState, dt: number, timeSec: number) => {
     syncBuilt(s);
-    // 설치한 기계 비컨 상태 표시
+    // Phase 5: 설치한 기계 비컨 상태 표시 (초록 가동 / 노랑 일시정지·대기 / 빨강 고장) + 가동 애니메이션
     for (const b of s.built) {
       const mm = builtModels.get(b.id);
-      if (!mm || !mm.beacon) continue;
-      let status: string = b.enabled ? "running" : "off";
+      if (!mm) continue;
+      let status: MachineStatus = b.enabled ? "running" : "off";
       if (b.machineId) {
         const ms = s.machines.find((x) => x.id === b.machineId);
         if (ms) status = getMachineStatus(s, ms).status;
       }
-      mm.beacon.emissive.setHex(status === "running" ? 0x29d67a : status === "off" ? 0xff3b30 : 0xffb020);
-      mm.beacon.color.copy(mm.beacon.emissive);
-      mm.beacon.emissiveIntensity = status === "running" ? 1.5 + 0.5 * Math.sin(timeSec * 6) : 1.5;
+      if (mm.beacon) {
+        const hex = beaconHexFor(status);
+        mm.beacon.emissive.setHex(hex);
+        mm.beacon.color.copy(mm.beacon.emissive);
+        mm.beacon.emissiveIntensity =
+          status === "broken"
+            ? 1.3 + 0.9 * Math.abs(Math.sin(timeSec * 6.5))
+            : status === "running"
+              ? 1.5 + 0.5 * Math.sin(timeSec * 6)
+              : 1.5;
+      }
+      if (mm.animPart && mm.animType && mm.animBase) {
+        const target = status === "running" ? 1 : 0;
+        mm.run += (target - mm.run) * Math.min(1, dt * 5);
+        const r = mm.run;
+        const base = mm.animBase;
+        const amp = mm.animAmp ?? 0.3;
+        if (r > 0.01) {
+          if (mm.animType === "headX") mm.animPart.position.x = base.x + Math.sin(timeSec * 3.2) * amp * r;
+          else if (mm.animType === "ramY") mm.animPart.position.y = base.y - (0.55 + 0.45 * Math.sin(timeSec * 4.4)) * amp * r;
+          else if (mm.animType === "armY") mm.animPart.rotation.y = Math.sin(timeSec * 2.4) * amp * r;
+          else if (mm.animType === "packX") mm.animPart.position.x = base.x + Math.sin(timeSec * 2.6) * amp * r;
+        } else {
+          mm.animPart.position.set(base.x, base.y, base.z);
+          mm.animPart.rotation.y = 0;
+        }
+      }
     }
     // 셔터 개폐 애니메이션
     const target = s.facilities.shutterOpen ? 1 : 0;
@@ -1188,9 +1293,10 @@ export function buildFactory(mats: Mats): FactoryBuild {
     const gs = 0.75 + 0.22 * Math.sin(timeSec * 13);
     cutterRefs.glow.scale.set(gs, gs, gs);
     const cBeacon = cutter ? getMachineStatus(s, cutter).status : "off";
-    cutterRefs.beaconMat.emissive.setHex(cBeacon === "running" ? 0x29d67a : cBeacon === "off" ? 0xff3b30 : 0xffb020);
+    cutterRefs.beaconMat.emissive.setHex(beaconHexFor(cBeacon));
     cutterRefs.beaconMat.color.copy(cutterRefs.beaconMat.emissive);
-    cutterRefs.beaconMat.emissiveIntensity = cBeacon === "running" ? 1.5 + 0.5 * Math.sin(timeSec * 6) : 1.5;
+    cutterRefs.beaconMat.emissiveIntensity =
+      cBeacon === "broken" ? 1.3 + 0.9 * Math.abs(Math.sin(timeSec * 6.5)) : cBeacon === "running" ? 1.5 + 0.5 * Math.sin(timeSec * 6) : 1.5;
 
     asmRefs.run = ease(asmRefs.run, asmRunning ? 1 : 0);
     const ar = asmRefs.run;
@@ -1200,9 +1306,10 @@ export function buildFactory(mats: Mats): FactoryBuild {
     asmRefs.elbow.rotation.y = rest.el + (Math.sin(animT + 0.9) * 0.6 - 0.75 - rest.el) * ar;
     asmRefs.wrist.rotation.x = rest.wr + (0.45 + Math.sin(animT + 1.7) * 0.32 - rest.wr) * ar;
     const aBeacon = assembler ? getMachineStatus(s, assembler).status : "off";
-    asmRefs.beaconMat.emissive.setHex(aBeacon === "running" ? 0x29d67a : aBeacon === "off" ? 0xff3b30 : 0xffb020);
+    asmRefs.beaconMat.emissive.setHex(beaconHexFor(aBeacon));
     asmRefs.beaconMat.color.copy(asmRefs.beaconMat.emissive);
-    asmRefs.beaconMat.emissiveIntensity = aBeacon === "running" ? 1.5 + 0.5 * Math.sin(timeSec * 6 + 1) : 1.5;
+    asmRefs.beaconMat.emissiveIntensity =
+      aBeacon === "broken" ? 1.3 + 0.9 * Math.abs(Math.sin(timeSec * 6.5 + 1)) : aBeacon === "running" ? 1.5 + 0.5 * Math.sin(timeSec * 6 + 1) : 1.5;
 
     // 컨베이어 부품 이동
     const cvRun = (cutterRunning || asmRunning) ? 1 : 0;
@@ -1244,5 +1351,12 @@ export function buildFactory(mats: Mats): FactoryBuild {
       return { width: b.width, depth: b.depth, minX: b.minX, maxX: b.maxX, minZ: b.minZ, maxZ: b.maxZ };
     },
     getBuiltCount: () => builtModels.size,
+    getBeacons: () => {
+      const out: Record<string, string> = {};
+      for (const [id, mat] of beaconMap.entries()) {
+        out[id] = `#${mat.emissive.getHex().toString(16).padStart(6, "0")}`;
+      }
+      return out;
+    },
   };
 }

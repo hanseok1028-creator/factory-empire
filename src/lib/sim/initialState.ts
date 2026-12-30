@@ -20,8 +20,13 @@ function createMachine(kind: "cutter" | "assembler"): MachineState {
     enabled: true,
     progressTicks: 0,
     cycleTicks: def.cycleTicks,
+    baseCycleTicks: def.cycleTicks,
     unitsDone: 0,
     runtimeTicks: 0,
+    durability: 100,
+    broken: false,
+    level: 1,
+    powerKw: def.powerKw,
   };
 }
 
@@ -66,6 +71,8 @@ export function createInitialState(): FactoryEmpireState {
         utilities: 0,
         rent: 0,
         capital: 0,
+        power: 0,
+        maintenance: 0,
       },
     },
     clock: {
@@ -80,6 +87,7 @@ export function createInitialState(): FactoryEmpireState {
       rawMaterial: ECONOMY.rawInitial,
       cutParts: ECONOMY.cutPartsInitial,
       finishedGoods: ECONOMY.finishedInitial,
+      autoOrder: true,
     },
     production: {
       productId: PRODUCT.id,
@@ -88,6 +96,11 @@ export function createInitialState(): FactoryEmpireState {
       batchesShipped: 0,
       deliveriesReceived: 0,
       lastBatchRevenue: 0,
+      defects: 0,
+      inspected: 0,
+      manualOrders: 0,
+      powerKwh: 0,
+      powerKwTicks: 0,
     },
     facilities: {
       shutterOpen: false,

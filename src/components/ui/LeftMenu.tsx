@@ -16,10 +16,17 @@ import { getBuildingBounds } from "@/lib/sim/layout";
 import { getFacilityDef } from "@/lib/sim/construction";
 import { formatDurationMinutes, formatNumber, formatWon } from "@/lib/sim/format";
 import {
+  getAverageDesignDefectRate,
+  getBrokenMachines,
+  getCurrentPowerKw,
+  getDailyMaintenanceCost,
   getMachineProgress,
   getMachinesByFacility,
+  getObservedDefectRate,
+  getPowerCostPerHour,
   getThroughputPerHour,
   getUnitMargin,
+  getUtilization,
 } from "@/lib/sim/selectors";
 import type { ExpansionSide, FactoryEmpireState, PlaceableKind, Tone } from "@/lib/sim/types";
 import { Icon, type IconName } from "./Icons";
@@ -37,8 +44,8 @@ const MENU_ICONS: Record<LeftMenuId, IconName> = {
 
 const MENU_PHASE: Record<LeftMenuId, string> = {
   construct: "Phase 4 구현",
-  machine: "Phase 5 예정",
-  production: "Phase 6 예정",
+  machine: "Phase 5 구현",
+  production: "Phase 5 구현",
   staff: "Phase 7 예정",
   research: "Phase 8 예정",
 };
@@ -143,6 +150,8 @@ interface CategoryPanelProps {
   onSelectFacility: (id: string) => void;
   onStartBuild: (kind: PlaceableKind) => void;
   onPurchaseExpansion: (side: ExpansionSide) => void;
+  /** Phase 5: 생산 패널의 수동 발주·자동 발주 토글 */
+  onDetailOp?: (op: { type: "buy-raw" | "toggle-auto-order"; qty?: number }) => void;
 }
 
 export default function CategoryPanel({
@@ -156,6 +165,7 @@ export default function CategoryPanel({
   onSelectFacility,
   onStartBuild,
   onPurchaseExpansion,
+  onDetailOp,
 }: CategoryPanelProps) {
   const menuDef = LEFT_MENUS.find((m) => m.id === menu)!;
   const landscape = layout === "landscape";
@@ -172,7 +182,7 @@ export default function CategoryPanel({
         />
       )}
       {menu === "machine" && <MachineContent state={state} selectedId={selectedId} onSelectFacility={onSelectFacility} />}
-      {menu === "production" && <ProductionContent state={state} onSelectFacility={onSelectFacility} />}
+      {menu === "production" && <ProductionContent state={state} onSelectFacility={onSelectFacility} onDetailOp={onDetailOp} />}
       {menu === "staff" && <StaffContent state={state} />}
       {menu === "research" && <ResearchContent />}
     </>
@@ -195,7 +205,7 @@ export default function CategoryPanel({
             </div>
             <div className="leading-tight">
               <div className="text-[14px] font-bold">공장 메뉴</div>
-              <div className="text-[10px] text-[var(--muted)]">{state.company.factoryName} · Phase 1~4</div>
+              <div className="text-[10px] text-[var(--muted)]">{state.company.factoryName} · Phase 1~5</div>
             </div>
             <button
               data-testid="category-close"
@@ -487,7 +497,7 @@ function ConstructContent({
   );
 }
 
-/* ────────────────────────── 기계 ────────────────────────── */
+/* ────────────────────────── 기계 (Phase 5 심화) ────────────────────────── */
 function MachineContent({
   state,
   selectedId,
@@ -497,15 +507,17 @@ function MachineContent({
   selectedId: string | null;
   onSelectFacility: (id: string) => void;
 }) {
-  const menu = LEFT_MENUS.find((m) => m.id === "machine")!;
   const list = getMachinesByFacility(state);
   const runningCount = list.filter((x) => x.status?.status === "running").length;
+  const brokenCount = getBrokenMachines(state).length;
+  const avgDurability = list.length ? list.reduce((n, x) => n + x.machine.durability, 0) / list.length : 0;
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between rounded-xl border border-white/8 bg-white/[0.03] px-3 py-2">
-        <span className="text-[11.5px] font-semibold text-[var(--muted)]">설치된 기계</span>
+        <span className="text-[11.5px] font-semibold text-[var(--muted)]">설치된 기계 · 평균 내구도 {avgDurability.toFixed(0)}%</span>
         <span className="font-num text-[13px] font-bold text-[var(--text)]">
           {list.length}대 <span className="text-[10px] font-semibold text-[var(--dim)]">· 가동 {runningCount}대</span>
+          {brokenCount > 0 && <span className="ml-1 text-[10px] font-bold text-[var(--bad)]">· 고장 {brokenCount}대</span>}
         </span>
       </div>
       <div className="space-y-2">
@@ -513,35 +525,52 @@ function MachineContent({
           if (!machine || !status) return null;
           const active = selectedId === def.id;
           const pct = Math.round(getMachineProgress(machine) * 100);
+          const broken = status.status === "broken";
+          const durabilityTone = broken || machine.durability < 30 ? "text-[var(--bad)]" : machine.durability < 60 ? "text-[var(--amber)]" : "text-[var(--good)]";
           return (
             <button
               key={machine.id}
               data-testid={`machine-item-${machine.id}`}
+              data-broken={broken ? "true" : "false"}
               onClick={() => onSelectFacility(def.id)}
               className={`hud-btn w-full rounded-xl border p-3 text-left ${
-                active
-                  ? "border-[var(--amber)]/55 bg-[var(--amber)]/10"
-                  : "border-white/8 bg-white/[0.03] hover:border-white/20 hover:bg-white/[0.05]"
+                broken
+                  ? "border-[var(--bad)]/50 bg-[var(--bad)]/10"
+                  : active
+                    ? "border-[var(--amber)]/55 bg-[var(--amber)]/10"
+                    : "border-white/8 bg-white/[0.03] hover:border-white/20 hover:bg-white/[0.05]"
               }`}
             >
               <div className="flex items-center gap-2">
                 <span className="text-[13px] font-bold text-[var(--text)]">{def.name}</span>
                 <ToneChip label={status.label} tone={status.tone} small />
+                <span className="rounded border border-[var(--cyan)]/35 bg-[var(--cyan)]/10 px-1 py-0.5 text-[9px] font-bold text-[var(--cyan)]">
+                  Lv {machine.level}
+                </span>
                 <Icon name="chevronRight" size={14} className="ml-auto text-[var(--dim)]" />
               </div>
-              <div className="mt-1 text-[10.5px] text-[var(--muted)]">
-                {def.specs[0].value} · {(machine.cycleTicks / 4).toFixed(1)}분/개 · 정지 가능
+              <div className="mt-1 flex items-center justify-between text-[10.5px] text-[var(--muted)]">
+                <span>
+                  {(machine.cycleTicks / 4).toFixed(2)}분/개 · {machine.kind.toUpperCase()}
+                </span>
+                <span className={`font-num font-bold ${durabilityTone}`}>내구도 {machine.durability.toFixed(0)}%</span>
               </div>
               <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
                 <div
                   className={`h-full rounded-full transition-[width] duration-200 ${
-                    status.status === "running" ? "bg-[var(--good)]" : status.status === "off" ? "bg-[var(--dim)]" : "bg-[var(--amber)]"
+                    broken
+                      ? "bg-[var(--bad)]"
+                      : status.status === "running"
+                        ? "bg-[var(--good)]"
+                        : status.status === "off"
+                          ? "bg-[var(--dim)]"
+                          : "bg-[var(--amber)]"
                   }`}
-                  style={{ width: `${pct}%` }}
+                  style={{ width: `${broken ? 100 : pct}%` }}
                 />
               </div>
               <div className="mt-1.5 flex items-center justify-between text-[10.5px] text-[var(--muted)]">
-                <span className="font-num">사이클 {pct}%</span>
+                <span className="font-num">{broken ? "생산 중단" : `사이클 ${pct}%`}</span>
                 <span className="font-num">누적 {formatNumber(machine.unitsDone)}개</span>
                 <span className="font-num">가동 {formatDurationMinutes(machine.runtimeTicks / 4)}</span>
               </div>
@@ -550,25 +579,40 @@ function MachineContent({
         })}
       </div>
       <div className="rounded-lg border border-white/6 bg-black/20 px-3 py-2 text-[10.5px] leading-relaxed text-[var(--dim)]">
-        기계를 누르면 3D 씬에서 선택되고 오른쪽 상세 패널에서 가동 중지·재개와 실시간 상태를 확인할 수 있습니다.
+        기계를 누르면 3D 씬에서 선택됩니다. 오른쪽 상세 패널에서 <b className="text-[var(--good)]">수리·정비</b>,{" "}
+        <b className="text-[var(--amber-strong)]">업그레이드(Lv 1→3)</b>, 가동/중지·철거를 실제 자금 차감으로 조작할 수 있습니다.
+        가동 중에는 내구도가 감소하며, 내구도가 낮아지면 고장 위험이 커집니다.
       </div>
-      <PlannedBlock menu={menu} />
     </div>
   );
 }
 
-/* ────────────────────────── 생산 ────────────────────────── */
+/* ────────────────────────── 생산 (Phase 5: 생산라인·재고·품질) ────────────────────────── */
 function ProductionContent({
   state,
   onSelectFacility,
+  onDetailOp,
 }: {
   state: FactoryEmpireState;
   onSelectFacility: (id: string) => void;
+  onDetailOp?: (op: { type: "buy-raw" | "toggle-auto-order"; qty?: number }) => void;
 }) {
-  const menu = LEFT_MENUS.find((m) => m.id === "production")!;
   const margin = getUnitMargin();
-  const cutter = state.machines.find((m) => m.kind === "cutter");
-  const assembler = state.machines.find((m) => m.kind === "assembler");
+  const cutMachines = state.machines.filter((m) => getMachineStage(m.kind) === "cut");
+  const asmMachines = state.machines.filter((m) => getMachineStage(m.kind) === "assemble");
+  const cutDone = cutMachines.reduce((n, m) => n + m.unitsDone, 0);
+  const asmDone = asmMachines.reduce((n, m) => n + m.unitsDone, 0);
+  const observedDefect = getObservedDefectRate(state);
+  const designDefect = getAverageDesignDefectRate(state);
+  const utilization = getUtilization(state);
+  const currentKw = getCurrentPowerKw(state);
+  const powerCostHour = getPowerCostPerHour(state);
+  const maintenanceDay = getDailyMaintenanceCost(state);
+  const auto = state.inventory.autoOrder;
+  const raw = state.inventory.rawMaterial;
+  const raw50 = PRODUCT.materialCost * 50;
+  const raw100 = PRODUCT.materialCost * 100;
+  const cash = state.company.cash;
   return (
     <div className="space-y-3">
       <div className="rounded-xl border border-white/10 bg-gradient-to-br from-[#1a2a3f] to-[#101a26] p-3">
@@ -595,20 +639,117 @@ function ProductionContent({
         </div>
       </div>
 
-      <div className="rounded-xl border border-white/8 bg-white/[0.03] p-3">
-        <SectionTitle>생산 흐름 (Phase 2 구현)</SectionTitle>
+      {/* 생산 흐름: 원자재 → 반제품 → 품질 검사 → 완제품 → 출하 */}
+      <div className="rounded-xl border border-white/8 bg-white/[0.03] p-3" data-testid="production-flow">
+        <SectionTitle right={<span className="text-[10px] text-[var(--dim)]">실시간</span>}>생산 흐름 · 품질 검사</SectionTitle>
         <div className="space-y-1.5 text-[11.5px]">
-          <Row k={`원자재 (정원 ${ECONOMY.rawCapacity})`} v={`${formatNumber(state.inventory.rawMaterial)}개`} />
-          <Row k="└ 절단기 → 반제품" v={`${formatNumber(cutter?.unitsDone ?? 0)}개 생산`} />
+          <Row
+            k={`원자재 (정원 ${ECONOMY.rawCapacity})`}
+            v={`${formatNumber(raw)}개`}
+            tone={raw <= 0 ? "bad" : raw <= ECONOMY.reorderThreshold ? "warn" : undefined}
+          />
+          <Row k={`└ 1공정 절단·프레스·CNC ${cutMachines.length}대`} v={`${formatNumber(cutDone)}개 생산`} />
           <Row k={`반제품 (정원 ${ECONOMY.cutPartsCapacity})`} v={`${formatNumber(state.inventory.cutParts)}개`} />
-          <Row k="└ 조립기 → 완제품" v={`${formatNumber(assembler?.unitsDone ?? 0)}개 생산`} />
+          <Row
+            k="└ 품질 검사 불량품"
+            v={`${formatNumber(state.production.defects)} / ${formatNumber(state.production.inspected)}개 (${(observedDefect * 100).toFixed(2)}%)`}
+            tone={state.production.defects > 0 ? "warn" : "good"}
+          />
+          <Row k={`조립·포장 ${asmMachines.length}대 → 완제품`} v={`${formatNumber(asmDone - state.production.defects)}개 양품`} />
           <Row k="완제품 (배치 5개)" v={`${state.inventory.finishedGoods}개 · 출하 ${formatNumber(state.production.unitsShipped)}개 (${state.production.batchesShipped}배치)`} />
         </div>
-        <div className="mt-2.5 flex items-center justify-between rounded-lg bg-black/25 px-2.5 py-2 text-[11px]">
-          <span className="text-[var(--muted)]">시간당 생산량 (누적 평균)</span>
-          <span className="font-num font-bold text-[var(--text)]">
-            {(state.clock.elapsedTicks > 0 ? getThroughputPerHour(state) : 0).toFixed(1)}개 / 시간
+        <div className="mt-2.5 rounded-lg bg-black/25 px-2.5 py-2 text-[11px]">
+          <div className="flex items-center justify-between">
+            <span className="text-[var(--muted)]">현재 설비 기준 불량률 (평균)</span>
+            <span data-testid="production-defect-rate" className="font-num font-bold text-[var(--amber-strong)]">
+              {(designDefect * 100).toFixed(2)}%
+            </span>
+          </div>
+          <div className="mt-1 flex items-center justify-between">
+            <span className="text-[var(--muted)]">시간당 생산량 (누적 평균)</span>
+            <span className="font-num font-bold text-[var(--text)]">
+              {(state.clock.elapsedTicks > 0 ? getThroughputPerHour(state) : 0).toFixed(1)}개 / 시간
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* Phase 5: 원자재 수동 발주 · 자동 발주 토글 */}
+      <div className="rounded-xl border border-white/8 bg-white/[0.03] p-3" data-testid="production-procurement">
+        <SectionTitle right={<span className="text-[10px] text-[var(--dim)]">개당 {formatWon(PRODUCT.materialCost)}</span>}>원자재 발주</SectionTitle>
+        <div className="grid grid-cols-2 gap-1.5">
+          <button
+            data-testid="production-buy-50"
+            disabled={cash < raw50}
+            onClick={() => onDetailOp?.({ type: "buy-raw", qty: 50 })}
+            className={`hud-btn flex h-11 min-h-[44px] flex-col items-center justify-center rounded-xl border leading-tight ${
+              cash >= raw50
+                ? "border-[var(--cyan)]/45 bg-[var(--cyan)]/10 text-[var(--cyan)] hover:bg-[var(--cyan)]/18"
+                : "border-white/8 bg-black/25 text-[var(--dim)] opacity-60"
+            }`}
+          >
+            <span className="text-[11.5px] font-bold">원자재 50개 발주</span>
+            <span className="font-num text-[10px] font-semibold opacity-90">{formatWon(raw50)}</span>
+          </button>
+          <button
+            data-testid="production-buy-100"
+            disabled={cash < raw100}
+            onClick={() => onDetailOp?.({ type: "buy-raw", qty: 100 })}
+            className={`hud-btn flex h-11 min-h-[44px] flex-col items-center justify-center rounded-xl border leading-tight ${
+              cash >= raw100
+                ? "border-[var(--cyan)]/45 bg-[var(--cyan)]/10 text-[var(--cyan)] hover:bg-[var(--cyan)]/18"
+                : "border-white/8 bg-black/25 text-[var(--dim)] opacity-60"
+            }`}
+          >
+            <span className="text-[11.5px] font-bold">원자재 100개 발주</span>
+            <span className="font-num text-[10px] font-semibold opacity-90">{formatWon(raw100)}</span>
+          </button>
+        </div>
+        <button
+          data-testid="production-auto-order"
+          aria-pressed={auto}
+          onClick={() => onDetailOp?.({ type: "toggle-auto-order" })}
+          className={`hud-btn mt-1.5 flex h-11 min-h-[44px] w-full items-center justify-between rounded-xl border px-3 ${
+            auto ? "border-[var(--good)]/45 bg-[var(--good)]/10" : "border-white/12 bg-black/25"
+          }`}
+        >
+          <span className="text-left leading-tight">
+            <span className={`block text-[11.5px] font-bold ${auto ? "text-[var(--good)]" : "text-[var(--muted)]"}`}>
+              자동 발주 {auto ? "켜짐" : "꺼짐"}
+            </span>
+            <span className="block text-[9.5px] text-[var(--dim)]">
+              {auto ? `${ECONOMY.reorderThreshold}개 이하 시 ${ECONOMY.deliverySize}개 자동 입고` : "수동 발주만 사용 중"}
+            </span>
           </span>
+          <span
+            className={`relative h-6 w-11 shrink-0 rounded-full border ${auto ? "border-[var(--good)]/60 bg-[var(--good)]/70" : "border-white/15 bg-white/10"}`}
+          >
+            <span
+              className={`absolute top-1/2 h-4 w-4 -translate-y-1/2 rounded-full bg-white shadow transition-[left] ${auto ? "left-[24px]" : "left-[3px]"}`}
+            />
+          </span>
+        </button>
+        {raw <= 0 && (
+          <div className="mt-2 rounded-lg border border-[var(--bad)]/45 bg-[var(--bad)]/10 px-2.5 py-1.5 text-[10.5px] font-semibold text-[var(--bad)]">
+            원자재 부족 — 1공정(절단·프레스·CNC) 생산이 정지되었습니다. 발주하세요.
+          </div>
+        )}
+        {raw <= ECONOMY.reorderThreshold && auto && (
+          <div className="mt-2 text-[10px] leading-relaxed text-[var(--amber)]">
+            재고 {ECONOMY.reorderThreshold}개 이하 — 다음 계기 시 {ECONOMY.deliverySize}개 자동 입고 예정
+          </div>
+        )}
+      </div>
+
+      {/* Phase 5: 설비 지표 (전력·유지보수·가동률) */}
+      <div className="rounded-xl border border-white/8 bg-white/[0.03] p-3" data-testid="production-metrics">
+        <SectionTitle>설비 지표</SectionTitle>
+        <div className="space-y-1.5 text-[11.5px]">
+          <Row k="설비 가동률" v={`${(utilization * 100).toFixed(1)}%`} tone={utilization >= 0.6 ? "good" : utilization > 0 ? "warn" : "neutral"} />
+          <Row k="현재 전력 소비" v={`${currentKw.toFixed(1)} kW · ${formatWon(powerCostHour)}/시간`} />
+          <Row k="누적 전력 소비" v={`${state.production.powerKwh.toFixed(1)} kWh · ${formatWon(state.company.expenseBreakdown.power)}`} />
+          <Row k="일 유지보수비" v={`${formatWon(maintenanceDay)} / 일`} />
+          <Row k="누적 정비·수리비" v={formatWon(state.company.expenseBreakdown.maintenance)} />
         </div>
       </div>
 
@@ -633,7 +774,6 @@ function ProductionContent({
           </button>
         </div>
       </div>
-      <PlannedBlock menu={menu} />
     </div>
   );
 }

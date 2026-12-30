@@ -26,7 +26,7 @@ import {
   getWorldBounds,
 } from "@/lib/sim/world";
 import type { CameraMode, FactoryEmpireState, SettingsState } from "@/lib/sim/types";
-import { buildExterior, type ExteriorBuild } from "./exterior";
+import { buildExterior, type ExteriorBuild, type TreeDebugInfo } from "./exterior";
 import { buildFactory, type FactoryBuild } from "./factory";
 import { createMats, type Mats } from "./materials";
 import { createPlayer, type PlayerRig } from "./player";
@@ -83,6 +83,10 @@ export interface SceneDebug {
   shell: { width: number; depth: number; minX: number; maxX: number; minZ: number; maxZ: number };
   built3d: number;
   ghost: GhostInfo;
+  /** Phase 5: 기계별 상태 비컨 색 */
+  beacons: Record<string, string>;
+  /** Phase 5: 외부 나무 배치 (확장 경계 기준 재배치 결과) */
+  trees: TreeDebugInfo[];
   drawCalls: number;
   renderInfo: {
     programs: number;
@@ -645,6 +649,8 @@ export class SceneManager {
     this.syncedEast = e;
     this.syncedNorth = n;
     this.factory.setExpansion(e, n);
+    // Phase 5: 확장 경계 안으로 들어오는 외부 나무를 바깥으로 재배치
+    this.exterior.setExpansion(e, n);
     // 실내 조명을 확장된 건물 중심으로 이동 + 증축 구역 추가 조명
     if (this.interiorLights[0]) {
       const b = getBuildingBounds({ east: e, north: n });
@@ -710,6 +716,8 @@ export class SceneManager {
       shell: this.factory ? this.factory.getShellSize() : { width: 24, depth: 16, minX: -12, maxX: 12, minZ: -8, maxZ: 8 },
       built3d: this.factory ? this.factory.getBuiltCount() : 0,
       ghost: this.getGhostInfo(),
+      beacons: this.factory ? this.factory.getBeacons() : {},
+      trees: this.exterior ? this.exterior.getTrees() : [],
       drawCalls: info ? info.render.calls : 0,
       renderInfo: info
         ? {

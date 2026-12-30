@@ -1,7 +1,7 @@
 # FACTORY EMPIRE — 한빛정밀 제1공장
 
 현실형 3D 제조 공장 경영 시뮬레이션 (Next.js App Router + React 19 + TypeScript + Tailwind CSS v4 + Three.js).
-현재 **Phase 1~4 구현 완료** (v0.4.0): 기초 3D 공장 → 카메라 3종·산업용 UI → **모바일 우선(가로 기본) UI · 터치 건설·배치 · 부지 확장**.
+현재 **Phase 1~5 구현 완료** (v0.5.0): 기초 3D 공장 → 카메라 3종·산업용 UI → 모바일 우선(가로 기본) UI · 터치 건설·배치 · 부지 확장 → **생산라인·재고·기계 업그레이드/고장/정비 + 확장 구역 나무 겹침 정리**.
 
 ## 시작하기
 
@@ -17,12 +17,19 @@ npm run start        # 프로덕션 서버: http://localhost:3100
 
 ```bash
 npx tsc --noEmit             # 타입 검사 (오류 0)
-npm run test:sim             # 시뮬레이션 코어 + Phase 4 단위 테스트 (252개 단언)
+npm run test:sim             # 시뮬레이션 코어 + Phase 4·5 단위 테스트 (334개 단언)
 npm run verify:phase4        # Phase 4 Playwright 실제 브라우저 검증 (95개 단언 · 모바일 가로 844×390 우선)
+npm run verify:phase5        # Phase 5 Playwright 실제 브라우저 검증 (91개 단언 · 모바일 가로 844×390 우선)
 ```
 
-`npm run verify:phase4`는 프로덕션 서버를 직접 띄워 검증하고, 끝나면 반드시 종료합니다(포트 3100).
-스크린샷: `screenshots/v4-mobile/`
+`npm run verify:phase4` · `npm run verify:phase5`는 프로덕션 서버를 직접 띄워 검증하고, 끝나면 반드시 종료합니다(포트 3100).
+스크린샷: `screenshots/v5-production/`
+- `mobile-landscape-production-panel.png` — 844×390 좌측 드로어 생산·재고·수동 발주 패널
+- `mobile-landscape-machine-upgrade.png` — 844×390 우측 상세 시트(내구도·Lv·수리·업그레이드·가동/중지·철거 44px)
+- `mobile-landscape-machine-broken.png` — 844×390 고장 상태 빨간 비컨 + 경고 UI + 수리 버튼
+- `mobile-landscape-expanded-notrees.png` — 844×390 확장 후 건물 안으로 들어온 외부 나무 0그루(겹침 수정)
+- `desktop-phase5.png` — 1280×800 PC 반응형
+스크린샷: `screenshots/v4-mobile/` (Phase 4)
 - `mobile-landscape-overview.png` — 844×390 가로 관리 뷰
 - `mobile-landscape-build-ghost.png` — 844×390 터치 배치 모드 고스트 프리뷰
 - `mobile-landscape-expanded.png` — 844×390 부지 확장 + 새 CNC 가공기 설치 완료
@@ -30,7 +37,20 @@ npm run verify:phase4        # Phase 4 Playwright 실제 브라우저 검증 (95
 - `mobile-portrait-hint.png` — 390×844 세로 + 가로 화면 권장 칩
 - `desktop-responsive.png` — 1280×800 PC 반응형 유지
 
-## 게임 내용 (Phase 1~4)
+## 게임 내용 (Phase 1~5)
+
+- **Phase 5 생산라인 · 재고 · 기계 업그레이드/고장/정비**
+  - 기본 기계 2대 + 설치 기계 모두에 **내구도(0~100%) · 고장(`broken`) · 업그레이드 Lv 1~3 · 정격 전력(kW) · 일 유지보수비 · 불량률(%)** 적용
+  - 가동 시 내구도가 서서히 감소(0.0025%p/틱)하고, 내구도 60% 미만부터 고장 확률이 상승(결정적 시드 난수) → 고장 시 해당 기계 생산 중단 · 3D 상태 비컨 빨강 · 화면 경고 배지 · 상세 경고
+  - **수리/정비**(실제 자금 차감, 내구도 100% 복구·고장 해제) · **업그레이드 Lv 1→2→3**(사이클 단축 · 불량률 감소 · 전력 효율 향상 · 유지보수비 상승)
+  - **생산 흐름**: 원자재 → 반제품(절단·프레스·CNC) → 품질 검사(불량률 판정·불량품 수량 추적) → 조립·포장(완제품) → 완제품 창고 → 납품/매출
+  - **원자재 발주**: 자동 발주 토글 + 수동 발주 50개/100개(개당 ₩4,500) — 좌측 `생산` 메뉴와 우측 원자재 입고 존 상세에서 조작, 원자재 0이면 절단 공정 정지
+  - **재무·통계**: 설비 전력비(실측 kWh × ₩150) · 정비·유지보수비 · 불량률 · 가동률 · 전력 소비 반영
+  - **3D**: 상태 비컨(초록 가동 / 노랑 일시정지·대기 / 빨강 고장) + 가동 애니메이션(프레스 램 상하, CNC 헤드 왕복, 조립 암 회전, 포장 헤드 왕복)
+  - **부지 확장 나무 겹침 수정**: 동·북 확장 경계 안으로 들어오는 외부 나무를 자동으로 바깥(동·서·북)으로 재배치
+  - v0.4.0 세이브는 `durability: 100` · `broken: false` · `level: 1` · `powerKw` · `baseCycleTicks` · `autoOrder: true` 등 기본값으로 마이그레이션
+
+## 게임 내용 (Phase 1~4 상세)
 
 - **한빛정밀 제1공장** — 소규모 임대 공장(24m × 16m, 철골 7m, 증축 시 최대 32m × 22m), 초기 자금 ₩50,000,000
 - **모바일 우선 · 가로 화면 기본**

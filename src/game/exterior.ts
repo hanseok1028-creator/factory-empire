@@ -4,14 +4,28 @@
  */
 import * as THREE from "three";
 import { FACTORY_LAYOUT, PLACEMENT } from "@/lib/sim/constants";
+import { getBuildingBounds } from "@/lib/sim/layout";
 import type { DaylightState } from "@/lib/sim/daylight";
 import type { Mats } from "./materials";
 import { createSignTexture, dashedLineTexture, lightPoolTexture } from "./textures";
+
+export interface TreeDebugInfo {
+  x: number;
+  z: number;
+  s: number;
+  /** 수관(잎) 반경 + 여유 (미터) */
+  r: number;
+  /** 증축으로 위치가 이동되었는지 */
+  moved: boolean;
+}
 
 export interface ExteriorBuild {
   group: THREE.Group;
   pickables: THREE.Object3D[];
   update(daylight: DaylightState, timeSec: number): void;
+  /** Phase 5: 건물 확장 경계를 기준으로 외부 나무를 재배치(건물 안으로 들어오는 나무를 바깥으로 이동) */
+  setExpansion(east: boolean, north: boolean): void;
+  getTrees(): TreeDebugInfo[];
 }
 
 function rng(seed: number): () => number {
@@ -525,11 +539,14 @@ export function buildExterior(mats: Mats): ExteriorBuild {
   }
 
   /* ─────────────── 수목 · 구릉 · 원경 건물 ─────────────── */
+  let treeSpecs: TreeDebugInfo[] = [];
+  let treeExpansion = { east: false, north: false };
+  let syncTreeExpansion: (east: boolean, north: boolean) => void = () => {};
   {
     const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5b4630, roughness: 0.9 });
     const leafMatA = new THREE.MeshStandardMaterial({ color: 0x3f7040, roughness: 0.9 });
     const leafMatB = new THREE.MeshStandardMaterial({ color: 0x4d7f45, roughness: 0.9 });
-    const trees: [number, number, number][] = [
+    const BASE_TREES: [number, number, number][] = [
       [-18.5, 4.5, 1.0],
       [-20.0, 13.5, 1.15],
       [17.8, 3.5, 0.95],
@@ -541,24 +558,81 @@ export function buildExterior(mats: Mats): ExteriorBuild {
       [-6.0, -16.5, 1.25],
       [9.0, -15.5, 1.15],
     ];
-    instanced(
-      group,
-      new THREE.CylinderGeometry(0.14, 0.22, 2.4, 8),
-      trunkMat,
-      trees.map(([x, z, s]) => ({ x, y: 1.2 * s, z, s })),
-    );
-    instanced(
-      group,
-      new THREE.IcosahedronGeometry(1.5, 1),
-      leafMatA,
-      trees.map(([x, z, s]) => ({ x, y: 3.4 * s, z, s })),
-    );
-    instanced(
-      group,
-      new THREE.IcosahedronGeometry(1.15, 1),
-      leafMatB,
-      trees.map(([x, z, s]) => ({ x: x + 0.4 * s, y: 4.6 * s, z: z - 0.3 * s, s })),
-    );
+    const treeCount = BASE_TREES.length;
+    const trunkIM = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.14, 0.22, 2.4, 8), trunkMat, treeCount);
+    const leafAIM = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1.5, 1), leafMatA, treeCount);
+    const leafBIM = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1.15, 1), leafMatB, treeCount);
+    for (const im of [trunkIM, leafAIM, leafBIM]) {
+      im.castShadow = true;
+      im.receiveShadow = true;
+      im.frustumCulled = false;
+      group.add(im);
+    }
+    const tmpM4 = new THREE.Matrix4();
+    const tmpQ = new THREE.Quaternion();
+    const tmpPos = new THREE.Vector3();
+    const tmpScl = new THREE.Vector3();
+    const applyTreeSpecs = (specs: TreeDebugInfo[]) => {
+      treeSpecs = specs;
+      specs.forEach((t, i) => {
+        const s = t.s;
+        tmpQ.identity();
+        tmpScl.set(s, s, s);
+        tmpPos.set(t.x, 1.2 * s, t.z);
+        tmpM4.compose(tmpPos, tmpQ, tmpScl);
+        trunkIM.setMatrixAt(i, tmpM4);
+        tmpPos.set(t.x, 3.4 * s, t.z);
+        tmpM4.compose(tmpPos, tmpQ, tmpScl);
+        leafAIM.setMatrixAt(i, tmpM4);
+        tmpPos.set(t.x + 0.4 * s, 4.6 * s, t.z - 0.3 * s);
+        tmpM4.compose(tmpPos, tmpQ, tmpScl);
+        leafBIM.setMatrixAt(i, tmpM4);
+      });
+      trunkIM.instanceMatrix.needsUpdate = true;
+      leafAIM.instanceMatrix.needsUpdate = true;
+      leafBIM.instanceMatrix.needsUpdate = true;
+      trunkIM.computeBoundingSphere();
+      leafAIM.computeBoundingSphere();
+      leafBIM.computeBoundingSphere();
+    };
+    /** 부지 확장 경계(건물 + 수관 반경) 안으로 들어오는 나무는 바깥(동·서·북)으로 이동한다 */
+    const computeTreeSpecs = (east: boolean, north: boolean): TreeDebugInfo[] => {
+      const b = getBuildingBounds({ east, north });
+      const margin = 0.45;
+      const result: TreeDebugInfo[] = [];
+      for (const [bx, bz, s] of BASE_TREES) {
+        const r = 1.55 * s + margin;
+        let x = bx;
+        let z = bz;
+        let moved = false;
+        const hitsBuilding = (px: number, pz: number) => px > b.minX - r && px < b.maxX + r && pz > b.minZ - r && pz < b.maxZ + r;
+        if (hitsBuilding(x, z)) {
+          const cands = [
+            { x: b.maxX + r + 0.6, z, d: Math.abs(b.maxX + r + 0.6 - x) },
+            { x: b.minX - r - 0.6, z, d: Math.abs(x - (b.minX - r - 0.6)) },
+            { x, z: b.minZ - r - 0.6, d: Math.abs(z - (b.minZ - r - 0.6)) },
+          ].sort((p, q) => p.d - q.d);
+          x = cands[0].x;
+          z = cands[0].z;
+          moved = true;
+        }
+        let guard = 0;
+        while (result.some((o) => Math.hypot(o.x - x, o.z - z) < (o.r + r) * 0.8) && guard < 30) {
+          if (x > b.maxX) x += 1.3;
+          else if (z < b.minZ) z -= 1.3;
+          else x += 1.3;
+          guard++;
+        }
+        result.push({ x, z, s, r, moved });
+      }
+      return result;
+    };
+    const syncTrees = (east: boolean, north: boolean) => {
+      treeExpansion = { east, north };
+      applyTreeSpecs(computeTreeSpecs(east, north));
+    };
+    syncTreeExpansion = syncTrees;
+    syncTrees(false, false);
 
     // 원경 구릉
     const hillMatA = new THREE.MeshStandardMaterial({ color: 0x567450, roughness: 1 });
@@ -623,5 +697,14 @@ export function buildExterior(mats: Mats): ExteriorBuild {
     for (const p of pools) p.visible = daylight.streetLightOn;
   };
 
-  return { group, pickables, update };
+  return {
+    group,
+    pickables,
+    update,
+    setExpansion: (east: boolean, north: boolean) => {
+      if (east === treeExpansion.east && north === treeExpansion.north) return;
+      syncTreeExpansion(east, north);
+    },
+    getTrees: () => treeSpecs.map((t) => ({ ...t })),
+  };
 }

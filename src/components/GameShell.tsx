@@ -3,13 +3,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { SceneManager, type GhostInfo } from "@/game/SceneManager";
 import { SoundManager } from "@/game/sound";
-import { toggleMachine, toggleShutter } from "@/lib/sim/actions";
+import { buyRawMaterial, repairMachine, setAutoOrder, toggleMachine, toggleShutter, upgradeMachine } from "@/lib/sim/actions";
 import { demolishStructure, placeStructure, purchaseExpansion } from "@/lib/sim/construction";
 import { GAME_MINUTES_PER_REAL_SECOND, PLACEABLES } from "@/lib/sim/constants";
 import { advance } from "@/lib/sim/engine";
 import { formatWon } from "@/lib/sim/format";
 import { createInitialState } from "@/lib/sim/initialState";
-import { getFacilityDetail, getMachineStatus } from "@/lib/sim/selectors";
+import { getBrokenMachines, getFacilityDetail, getMachineStatus } from "@/lib/sim/selectors";
 import type {
   CameraMode,
   ExpansionSide,
@@ -23,7 +23,7 @@ import { LocalStorageAdapter, SaveManager, type SlotMeta } from "@/lib/save/inde
 import BottomBar, { type BottomMenuId } from "./ui/BottomBar";
 import BuildBar from "./ui/BuildBar";
 import CameraSwitcher from "./ui/CameraSwitcher";
-import DetailPanel from "./ui/DetailPanel";
+import DetailPanel, { type DetailOp } from "./ui/DetailPanel";
 import { Icon } from "./ui/Icons";
 import Joystick from "./ui/Joystick";
 import CategoryPanel, { LeftRail, MobileMenuButton, type LeftMenuId } from "./ui/LeftMenu";
@@ -341,7 +341,7 @@ export default function GameShell() {
   useEffect(() => {
     const w = window as unknown as { __FACTORY_EMPIRE__?: Record<string, unknown> };
     w.__FACTORY_EMPIRE__ = {
-      version: "0.4.0",
+      version: "0.5.0",
       getState: () => stateRef.current,
       getScene: () => sceneRef.current?.getDebug() ?? null,
       getSound: () => soundRef.current?.getDebug() ?? null,
@@ -450,6 +450,11 @@ export default function GameShell() {
         return;
       }
       if (!act) return;
+      if (act.disabled) {
+        if (act.reason) showToast(act.reason, "warn");
+        getSound().playError();
+        return;
+      }
       if (act.id === "toggle-shutter") {
         const next = commit(toggleShutter);
         if (next) {
@@ -463,6 +468,51 @@ export default function GameShell() {
           showToast(m?.enabled ? `${m.name} 가동을 재개했습니다` : `${m?.name ?? "기계"} 가동을 중지했습니다`, m?.enabled ? "good" : "warn");
           getSound().playClick();
         }
+      }
+    },
+    [commit, getSound, showToast],
+  );
+
+  /* ─────────────── Phase 5: 설비 정비·업그레이드·원자재 발주 핸들러 ─────────────── */
+  const handleDetailOp = useCallback(
+    (op: DetailOp) => {
+      const cur = stateRef.current;
+      if (!cur) return;
+      if (op.type === "repair" && op.targetId) {
+        const res = repairMachine(cur, op.targetId);
+        if (!res.ok) {
+          showToast(res.reason ?? "수리에 실패했습니다", "warn");
+          getSound().playError();
+          return;
+        }
+        commit(() => res.state!);
+        showToast(res.message ?? "수리 완료", "good");
+        getSound().playSuccess();
+      } else if (op.type === "upgrade" && op.targetId) {
+        const res = upgradeMachine(cur, op.targetId);
+        if (!res.ok) {
+          showToast(res.reason ?? "업그레이드에 실패했습니다", "warn");
+          getSound().playError();
+          return;
+        }
+        commit(() => res.state!);
+        showToast(res.message ?? "업그레이드 완료", "good");
+        getSound().playSuccess();
+      } else if (op.type === "buy-raw" && op.qty) {
+        const res = buyRawMaterial(cur, op.qty);
+        if (!res.ok) {
+          showToast(res.reason ?? "발주에 실패했습니다", "warn");
+          getSound().playError();
+          return;
+        }
+        commit(() => res.state!);
+        showToast(res.message ?? "원자재 발주 완료", "good");
+        getSound().playSuccess();
+      } else if (op.type === "toggle-auto-order") {
+        const nextOn = !cur.inventory.autoOrder;
+        commit((s) => setAutoOrder(s, nextOn));
+        showToast(nextOn ? "원자재 자동 발주를 켰습니다" : "원자재 자동 발주를 껐습니다 — 수동 발주만 사용", nextOn ? "good" : "warn");
+        getSound().playClick();
       }
     },
     [commit, getSound, showToast],
@@ -746,6 +796,7 @@ export default function GameShell() {
   }, []);
 
   const detail = snap && selectedId ? getFacilityDetail(snap, selectedId) : null;
+  const brokenMachines = snap ? getBrokenMachines(snap) : [];
   const landscape = layout === "landscape";
   const portrait = layout === "portrait";
 
@@ -783,6 +834,31 @@ export default function GameShell() {
           <TopBar state={snap} layout={layout} onSpeed={handleSpeed} />
 
           {!buildMode && <CameraSwitcher mode={snap.settings.cameraMode} onChange={handleCameraChange} layout={layout} />}
+
+          {/* Phase 5: 고장 설비 경고 배지 (탭하면 해당 기계 상세 열기) */}
+          {brokenMachines.length > 0 && (
+            <button
+              data-testid="broken-alert"
+              onClick={() => {
+                const bm = brokenMachines[0];
+                setActiveMenu(null);
+                selectedIdRef.current = bm.facilityId;
+                setSelectedId(bm.facilityId);
+                getSound().playError();
+              }}
+              className="glass hud-btn pointer-events-auto absolute z-30 flex items-center gap-1.5 rounded-full border border-[var(--bad)]/55 bg-[var(--bad)]/15 px-2.5 text-[10.5px] font-bold text-[var(--bad)]"
+              style={
+                landscape
+                  ? { left: "calc(8px + env(safe-area-inset-left))", top: "calc(84px + env(safe-area-inset-top))", height: 30 }
+                  : portrait
+                    ? { left: "8px", top: "calc(160px + env(safe-area-inset-top))", height: 30 }
+                    : { left: "84px", top: "70px", height: 32 }
+              }
+            >
+              <span className="animate-blink h-2 w-2 rounded-full bg-[var(--bad)]" />
+              <span className="whitespace-nowrap">설비 고장 {brokenMachines.length}대 · 수리 필요</span>
+            </button>
+          )}
 
           {/* 세로 화면: 가볍고 비강제적인 가로 화면 권장 칩 (닫기 가능) */}
           {portrait && !hintDismissed && (
@@ -850,6 +926,7 @@ export default function GameShell() {
               onSelectFacility={handleSelectFromPanel}
               onStartBuild={handleStartBuild}
               onPurchaseExpansion={handlePurchaseExpansion}
+              onDetailOp={handleDetailOp}
             />
           )}
 
@@ -861,6 +938,7 @@ export default function GameShell() {
               layout={layout}
               onClose={() => handleSelectFacility(null)}
               onAction={handleFacilityAction}
+              onOp={handleDetailOp}
             />
           )}
 

@@ -110,6 +110,62 @@ export const MACHINE_DEFS: Record<"cutter" | "assembler", MachineDef> = {
   },
 };
 
+/* ────────────────────────── Phase 5: 설비 내구도 · 고장 · 업그레이드 · 품질 ────────────────────────── */
+export const MACHINE_ECONOMY = {
+  /** 내구도 최대값 (%) */
+  durabilityMax: 100,
+  /** 가동 1틱당 내구도 감소 (%p) — 0.0025 = 400틱(100게임분)마다 1%p */
+  wearPerTick: 0.0025,
+  /** 이 내구도 미만부터 고장 확률이 상승한다 */
+  failThreshold: 60,
+  /** 내구도 0에서의 틱당 고장 확률 */
+  failBasePerTick: 0.006,
+  /** Lv 1~3 고장 확률 배율 */
+  levelFailFactor: [1, 0.8, 0.6] as const,
+  /** Lv 1~3 사이클 타임 배율 (속도 향상) */
+  levelCycleFactor: [1, 0.82, 0.68] as const,
+  /** Lv 1~3 불량률 배율 */
+  levelDefectFactor: [1, 0.75, 0.5] as const,
+  /** Lv 1~3 전력 효율 배율 (소비 kW) */
+  levelPowerFactor: [1, 0.9, 0.8] as const,
+  /** Lv 1~3 일일 유지보수비 배율 */
+  levelMaintenanceFactor: [1, 1.15, 1.3] as const,
+  /** 업그레이드 비용 — 구매가 대비 (Lv1→2, Lv2→3) */
+  upgradeCostRate: [0, 0.35, 0.55] as const,
+  /** 수리 비용 — 구매가 대비 (내구도 100% 소실 기준) */
+  repairBaseRate: 0.12,
+  /** Lv 1~3 수리 비용 배율 */
+  repairLevelFactor: [1, 1.2, 1.45] as const,
+  /** 고장 기계 수리 가산 배율 */
+  repairBrokenFactor: 1.5,
+  /** 최소 수리비 */
+  repairMinCost: 50_000,
+  /** 산업용 전력 단가 (원 / kWh) */
+  electricityWonPerKwh: 150,
+  /** Lv1 · 내구도 100% 기준 불량률 (종류별) */
+  defectBase: {
+    cutter: 0.025,
+    press: 0.03,
+    cnc: 0.018,
+    assembler: 0.035,
+    packager: 0.03,
+  } as Record<MachineKind, number>,
+  /** 내구도 0%일 때 불량률 가산 배율 (1 + (100-내구도)/50) */
+  defectWearDivisor: 50,
+  /** 최대 불량률 상한 */
+  defectRateCap: 0.5,
+  /** 종류별 일일 유지보수비 (원) */
+  maintenancePerDay: {
+    cutter: 30_000,
+    press: 26_000,
+    cnc: 45_000,
+    assembler: 24_000,
+    packager: 18_000,
+  } as Record<MachineKind, number>,
+  /** 수동 원자재 발주 단위 (개) */
+  manualOrderQuantities: [50, 100] as const,
+} as const;
+
 /* ────────────────────────── 14단계 로드맵 ────────────────────────── */
 export interface RoadmapPhase {
   phase: number;
@@ -123,7 +179,7 @@ export const ROADMAP: RoadmapPhase[] = [
   { phase: 2, title: "현실형 3D 공장 & 플레이어 이동", summary: "한빛정밀 제1공장 내·외부, 관절형 캐릭터, WASD·조이스틱·AABB 충돌", status: "done" },
   { phase: 3, title: "카메라 3종 & 산업용 UI", summary: "1인칭·3인칭·관리 카메라, 상단·좌측·상세·하단 UI, 저장 슬롯", status: "done" },
   { phase: 4, title: "건설 · 부지 확장", summary: "터치 건설·배치 편집기, 동·북측 공장 증축, 모바일 우선 UI", status: "done" },
-  { phase: 5, title: "기계 설비 투자 · 업그레이드", summary: "신규 기계 구매·배치, 속도·정밀도 업그레이드", status: "planned" },
+  { phase: 5, title: "기계 설비 투자 · 업그레이드", summary: "내구도·고장·정비, Lv1~3 업그레이드, 생산라인·재고·품질(불량률), 전력·유지보수", status: "done" },
   { phase: 6, title: "생산 라인 · 제품 · 품질", summary: "제품 언락, 공정 밸런스, 불량률·품질 등급", status: "planned" },
   { phase: 7, title: "직원 채용 · 교육 · 근태", summary: "작업자·기술자·관리자 채용, 급여와 숙련도", status: "planned" },
   { phase: 8, title: "연구개발 · 기술 트리", summary: "자동화·소재·공정 기술 연구와 설비 해금", status: "planned" },
@@ -396,23 +452,23 @@ export const LEFT_MENUS: LeftMenuDef[] = [
   {
     id: "machine",
     label: "기계",
-    activePhase: 3,
-    phaseTitle: "Phase 5 예정 — 기계 구매 · 업그레이드",
+    activePhase: 5,
+    phaseTitle: "Phase 5 구현 — 설비 내구도 · 정비 · 업그레이드",
     phaseSummary: [
-      "신규 절단기·조립기 구매 및 배치",
-      "사이클 타임·정밀도 업그레이드",
-      "설비별 전력·정비 관리",
+      "기계별 내구도·고장·Lv1~3 업그레이드",
+      "수리·정비 및 전력·유지보수 비용",
+      "상태 비컨(초록·노랑·빨강)과 가동 애니메이션",
     ],
   },
   {
     id: "production",
     label: "생산",
-    activePhase: 3,
-    phaseTitle: "Phase 6 예정 — 제품 · 품질 관리",
+    activePhase: 5,
+    phaseTitle: "Phase 5 구현 — 생산라인 · 재고 · 품질 검사",
     phaseSummary: [
-      "추가 제품 라인 언락",
-      "공정 밸런스 조정과 불량률 관리",
-      "품질 등급 및 검사 강화",
+      "원자재 → 반제품 → 품질 검사 → 완제품 → 출하",
+      "불량률 판정·불량품 수량 추적",
+      "수동 원자재 발주(50/100개)와 자동 발주 토글",
     ],
   },
   {

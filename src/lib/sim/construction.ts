@@ -190,8 +190,13 @@ export function placeStructure(
       enabled: true,
       progressTicks: 0,
       cycleTicks: def.cycleTicks ?? 8,
+      baseCycleTicks: def.cycleTicks ?? 8,
       unitsDone: 0,
       runtimeTicks: 0,
+      durability: 100,
+      broken: false,
+      level: 1,
+      powerKw: def.powerKw ?? 10,
     };
     draft.machines.push(machine);
   } else {

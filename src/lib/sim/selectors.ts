@@ -4,7 +4,7 @@ import {
   ECONOMY,
   FACILITIES,
   getMachineStage,
-  MACHINE_DEFS,
+  MACHINE_ECONOMY,
   PLACEABLES,
   PRODUCT,
   START_DATE,
@@ -15,11 +15,22 @@ import {
 import { getFacilityDef } from "./construction";
 import { evaluateMachine } from "./engine";
 import { formatDurationMinutes, formatNumber, formatPercent, formatWon } from "./format";
+import {
+  getBaseDefectRate,
+  getCycleTicksForLevel,
+  getDefectRate,
+  getEffectivePowerKw,
+  getMaintenancePerDay,
+  getRepairCost,
+  getUpgradeCost,
+} from "./machines";
 import type {
   FacilityDef,
   FacilityDetail,
   FactoryEmpireState,
+  MachineOpsDetail,
   MachineState,
+  ProcurementDetail,
   RuntimeItem,
   Tone,
 } from "./types";
@@ -90,11 +101,13 @@ export function getMachineByKind(s: FactoryEmpireState, kind: MachineState["kind
 export function getMachineStatus(
   s: FactoryEmpireState,
   m: MachineState,
-): { status: "running" | "starved" | "blocked" | "off"; label: string; tone: Tone } {
+): { status: "running" | "starved" | "blocked" | "off" | "broken"; label: string; tone: Tone } {
   const ev = evaluateMachine(s, m);
   switch (ev.status) {
     case "running":
       return { status: "running", label: "가동 중", tone: "good" };
+    case "broken":
+      return { status: "broken", label: "고장", tone: "bad" };
     case "starved":
       return {
         status: "starved",
@@ -137,6 +150,92 @@ function statusChip(label: string, tone: Tone): { label: string; tone: Tone } {
   return { label, tone };
 }
 
+/* ────────────────────────── Phase 5: 설비 상태·조작 정보 ────────────────────────── */
+export function getMachineOpsDetail(s: FactoryEmpireState, m: MachineState): MachineOpsDetail {
+  const repairCost = getRepairCost(m);
+  const needsRepair = m.broken || m.durability < MACHINE_ECONOMY.durabilityMax;
+  const repairReason = !needsRepair
+    ? "정비 불필요 (내구도 100%)"
+    : s.company.cash < repairCost
+      ? `자금 부족 (${formatWon(repairCost)})`
+      : undefined;
+  const upgradeCost = getUpgradeCost(m);
+  const nextLevel = m.level < 3 ? m.level + 1 : null;
+  let upgradeReason: string | undefined;
+  if (upgradeCost === null) upgradeReason = "최대 레벨 (Lv 3)";
+  else if (s.company.cash < upgradeCost) upgradeReason = `자금 부족 (${formatWon(upgradeCost)})`;
+  return {
+    machineId: m.id,
+    level: m.level,
+    maxLevel: 3,
+    durability: m.durability,
+    broken: m.broken,
+    powerKw: getEffectivePowerKw(m),
+    basePowerKw: m.powerKw,
+    defectRate: getDefectRate(m),
+    baseDefectRate: getBaseDefectRate(m.kind),
+    repairCost,
+    repairDisabled: !needsRepair || s.company.cash < repairCost,
+    repairReason,
+    upgradeCost,
+    upgradeDisabled: upgradeCost === null || s.company.cash < upgradeCost,
+    upgradeReason,
+    nextLevel,
+    nextCycleTicks: nextLevel ? getCycleTicksForLevel(m.baseCycleTicks, nextLevel) : null,
+    maintenancePerDay: getMaintenancePerDay(m),
+  };
+}
+
+function durabilityTone(m: MachineState): Tone {
+  if (m.broken || m.durability < 30) return "bad";
+  if (m.durability < 60) return "warn";
+  return "good";
+}
+
+/** 기계 상세 패널의 실시간 현황 행 (기본 기계·설치 기계 공용) */
+function buildMachineRuntimeRows(
+  s: FactoryEmpireState,
+  m: MachineState,
+  extra: RuntimeItem[] = [],
+): RuntimeItem[] {
+  const isCut = getMachineStage(m.kind) === "cut";
+  const defectRate = getDefectRate(m);
+  return [
+    {
+      label: "내구도",
+      value: `${m.durability.toFixed(1)}%${m.broken ? " · 고장" : m.durability < 60 ? " · 정비 권장" : ""}`,
+      tone: durabilityTone(m),
+    },
+    { label: "고장 상태", value: m.broken ? "고장 — 생산 중단 · 수리 필요" : "정상", tone: m.broken ? "bad" : "good" },
+    {
+      label: "업그레이드",
+      value: `Lv ${m.level} / 3${m.level >= 3 ? " (최대)" : ""}`,
+      tone: m.level > 1 ? "info" : undefined,
+    },
+    {
+      label: "전력 소비",
+      value: `${getEffectivePowerKw(m).toFixed(1)} kW${m.level > 1 ? ` (Lv1 ${m.powerKw}kW 대비 효율 향상)` : ""}`,
+    },
+    {
+      label: "불량률",
+      value: `${(defectRate * 100).toFixed(2)}% (기본 ${(getBaseDefectRate(m.kind) * 100).toFixed(2)}%)`,
+      tone: defectRate > getBaseDefectRate(m.kind) * 1.2 ? "warn" : m.level > 1 ? "good" : undefined,
+    },
+    { label: "일 유지보수비", value: `${formatWon(getMaintenancePerDay(m))} / 일` },
+    { label: "현재 사이클", value: `${m.progressTicks} / ${m.cycleTicks} 틱 (${formatPercent(getMachineProgress(m))})` },
+    { label: "사이클 타임", value: `${(m.cycleTicks / TICKS_PER_MINUTE).toFixed(2)}분 / 개` },
+    { label: "누적 가공", value: `${formatNumber(m.unitsDone)}개` },
+    { label: "누적 가동", value: formatDurationMinutes(m.runtimeTicks / TICKS_PER_MINUTE) },
+    {
+      label: isCut ? "투입 자재 / 산출 반제품" : "투입 반제품 / 산출 완제품",
+      value: isCut
+        ? `자재 ${formatNumber(s.inventory.rawMaterial)}개 → 반제품 ${formatNumber(s.inventory.cutParts)}개`
+        : `반제품 ${formatNumber(s.inventory.cutParts)}개 → 완제품 ${formatNumber(s.inventory.finishedGoods)}개`,
+    },
+    ...extra,
+  ];
+}
+
 function getPlacedDetail(s: FactoryEmpireState, builtId: string, def: FacilityDef): FacilityDetail | null {
   const obj = s.built.find((b) => b.id === builtId);
   if (!obj) return null;
@@ -154,28 +253,30 @@ function getPlacedDetail(s: FactoryEmpireState, builtId: string, def: FacilityDe
     if (!m) return null;
     const mood = getMachineStatus(s, m);
     const progress = getMachineProgress(m);
-    const isCut = getMachineStage(m.kind) === "cut";
-    const runtime: RuntimeItem[] = [
-      { label: "현재 사이클", value: `${m.progressTicks} / ${m.cycleTicks} 틱 (${formatPercent(progress)})` },
-      { label: "누적 생산", value: `${formatNumber(m.unitsDone)}개` },
-      { label: "누적 가동", value: formatDurationMinutes(m.runtimeTicks / TICKS_PER_MINUTE) },
-      {
-        label: isCut ? "투입 자재 / 산출 반제품" : "투입 반제품 / 산출 완제품",
-        value: isCut
-          ? `자재 ${formatNumber(s.inventory.rawMaterial)}개 → 반제품 ${formatNumber(s.inventory.cutParts)}개`
-          : `반제품 ${formatNumber(s.inventory.cutParts)}개 → 완제품 ${formatNumber(s.inventory.finishedGoods)}개`,
-      },
-      { label: "사이클 타임", value: `${(m.cycleTicks / TICKS_PER_MINUTE).toFixed(2)}분 / 개` },
+    const ops = getMachineOpsDetail(s, m);
+    const runtime = buildMachineRuntimeRows(s, m, [
       { label: "설치 위치", value: `X ${obj.x.toFixed(1)}m · Z ${obj.z.toFixed(1)}m · ${obj.rot * 90}°` },
       { label: "구매가 · 예상 환급", value: `${formatWon(obj.purchasePrice)} · ${formatWon(refund)}` },
-    ];
+    ]);
     return {
       ...base,
       statusLabel: mood.label,
       statusTone: mood.tone,
       runtime,
       progress: { value: progress, label: `${Math.round(progress * 100)}%` },
-      action: { id: "toggle-machine", label: m.enabled ? "가동 중지" : "가동 재개", targetId: m.id },
+      action: {
+        id: "toggle-machine",
+        label: m.enabled ? "가동 중지" : "가동 재개",
+        targetId: m.id,
+        disabled: m.broken,
+        reason: m.broken ? "고장 상태에서는 가동할 수 없습니다 — 먼저 수리하세요" : undefined,
+      },
+      machineOps: ops,
+      warning: m.broken
+        ? `${m.name} 고장 — 내구도 ${Math.round(m.durability)}%. 수리(정비) 후 가동할 수 있습니다.`
+        : m.durability < 30
+          ? `${m.name} 내구도 ${Math.round(m.durability)}% — 고장 위험이 높습니다. 정비를 권장합니다.`
+          : undefined,
       demolish,
     };
   }
@@ -206,21 +307,9 @@ export function getFacilityDetail(s: FactoryEmpireState, id: string): FacilityDe
       const m = s.machines.find((x) => x.facilityId === id);
       if (!m) return null;
       const mood = getMachineStatus(s, m);
-      const def2 = MACHINE_DEFS[m.kind as "cutter" | "assembler"];
       const progress = getMachineProgress(m);
-      const runtime: RuntimeItem[] = [
-        { label: "현재 사이클", value: `${m.progressTicks} / ${m.cycleTicks} 틱 (${formatPercent(progress)})` },
-        { label: "누적 생산", value: `${formatNumber(m.unitsDone)}개` },
-        { label: "누적 가동", value: formatDurationMinutes(m.runtimeTicks / TICKS_PER_MINUTE) },
-        {
-          label: m.kind === "cutter" ? "투입 자재 / 산출 반제품" : "투입 반제품 / 산출 완제품",
-          value:
-            m.kind === "cutter"
-              ? `자재 ${formatNumber(s.inventory.rawMaterial)}개 → 반제품 ${formatNumber(s.inventory.cutParts)}개`
-              : `반제품 ${formatNumber(s.inventory.cutParts)}개 → 완제품 ${formatNumber(s.inventory.finishedGoods)}개`,
-        },
-        { label: "사이클 타임", value: `${def2.cycleMinutes.toFixed(1)}분 / 개` },
-      ];
+      const ops = getMachineOpsDetail(s, m);
+      const runtime = buildMachineRuntimeRows(s, m);
       return {
         ...base,
         statusLabel: mood.label,
@@ -231,28 +320,63 @@ export function getFacilityDetail(s: FactoryEmpireState, id: string): FacilityDe
           id: "toggle-machine",
           label: m.enabled ? "가동 중지" : "가동 재개",
           targetId: m.id,
+          disabled: m.broken,
+          reason: m.broken ? "고장 상태에서는 가동할 수 없습니다 — 먼저 수리하세요" : undefined,
         },
+        machineOps: ops,
+        warning: m.broken
+          ? `${m.name} 고장 — 내구도 ${Math.round(m.durability)}%. 수리(정비) 후 가동할 수 있습니다.`
+          : m.durability < 30
+            ? `${m.name} 내구도 ${Math.round(m.durability)}% — 고장 위험이 높습니다. 정비를 권장합니다.`
+            : undefined,
       };
     }
     case "zone-receiving": {
       const raw = s.inventory.rawMaterial;
+      const auto = s.inventory.autoOrder;
       const chip =
-        raw <= ECONOMY.reorderThreshold
-          ? statusChip("발주 임박", "warn")
-          : raw <= ECONOMY.reorderThreshold + 20
-            ? statusChip("재고 주의", "warn")
-            : statusChip("정상", "good");
+        raw <= 0
+          ? statusChip("재고 없음 · 생산 정지", "bad")
+          : raw <= ECONOMY.reorderThreshold && auto
+            ? statusChip("발주 임박", "warn")
+            : raw <= ECONOMY.reorderThreshold && !auto
+              ? statusChip("수동 발주 필요", "warn")
+              : raw <= ECONOMY.reorderThreshold + 20
+                ? statusChip("재고 주의", "warn")
+                : statusChip("정상", "good");
+      const makeBuy = (qty: number): ProcurementDetail["buy50"] => {
+        const cost = qty * PRODUCT.materialCost;
+        return {
+          qty,
+          cost,
+          disabled: s.company.cash < cost,
+          reason: s.company.cash < cost ? `자금 부족 (${formatWon(cost)})` : undefined,
+        };
+      };
+      const procurement: ProcurementDetail = {
+        autoOrder: auto,
+        unitPrice: PRODUCT.materialCost,
+        rawQty: raw,
+        rawCapacity: ECONOMY.rawCapacity,
+        buy50: makeBuy(MACHINE_ECONOMY.manualOrderQuantities[0]),
+        buy100: makeBuy(MACHINE_ECONOMY.manualOrderQuantities[1]),
+      };
       return {
         ...base,
         statusLabel: chip.label,
         statusTone: chip.tone,
         runtime: [
           { label: "원자재 재고", value: `${formatNumber(raw)}개 / ${ECONOMY.rawCapacity}개`, tone: chip.tone },
-          { label: "자동 발주 기준", value: `${ECONOMY.reorderThreshold}개 이하` },
-          { label: "입고 단위", value: `${ECONOMY.deliverySize}개 · ${formatWon(ECONOMY.deliverySize * PRODUCT.materialCost)}` },
-          { label: "누적 입고", value: `${s.production.deliveriesReceived}회` },
-          { label: "자재 단가", value: `${formatWon(PRODUCT.materialCost)} / 개` },
+          {
+            label: "자동 발주",
+            value: auto ? `켜짐 — ${ECONOMY.reorderThreshold}개 이하 시 ${ECONOMY.deliverySize}개 입고` : "꺼짐 — 수동 발주만",
+            tone: auto ? "good" : "warn",
+          },
+          { label: "입고 단위 · 단가", value: `${ECONOMY.deliverySize}개 · ${formatWon(PRODUCT.materialCost)} / 개` },
+          { label: "누적 입고", value: `${s.production.deliveriesReceived}회 (수동 ${s.production.manualOrders}회)` },
+          { label: "현재 부족 시", value: raw <= 0 ? "자재 부족으로 절단 공정 정지" : "원자재 정상 공급", tone: raw <= 0 ? "bad" : "good" },
         ],
+        procurement,
       };
     }
     case "zone-shipping": {
@@ -375,11 +499,59 @@ export function getFinanceSummary(s: FactoryEmpireState) {
     { key: "material", label: "원자재비", amount: b.material },
     { key: "processing", label: "가공비 (전력·소모품)", amount: b.processing },
     { key: "assembly", label: "조립비 (직무·공압)", amount: b.assembly },
-    { key: "utilities", label: "관리·전기료", amount: b.utilities },
+    { key: "utilities", label: "관리·기본 전기료", amount: b.utilities },
+    { key: "power", label: "설비 전력비 (실측 kWh)", amount: b.power ?? 0 },
+    { key: "maintenance", label: "정비·유지보수비", amount: b.maintenance ?? 0 },
     { key: "rent", label: "임대료", amount: b.rent },
     { key: "capital", label: "시설·기계 투자", amount: b.capital ?? 0 },
   ];
   return { revenue, expenses, profit, rows, margin: revenue > 0 ? profit / revenue : 0 };
+}
+
+/* ────────────────────────── Phase 5: 생산·설비 지표 ────────────────────────── */
+
+/** 설비 가동률 (0~1) — 전체 기계의 누적 가동 틱 ÷ (기계 수 × 경과 틱) */
+export function getUtilization(s: FactoryEmpireState): number {
+  if (s.clock.elapsedTicks <= 0 || s.machines.length === 0) return 0;
+  const runtime = s.machines.reduce((n, m) => n + m.runtimeTicks, 0);
+  return Math.max(0, Math.min(1, runtime / (s.machines.length * s.clock.elapsedTicks)));
+}
+
+/** 누적 실측 불량률 (불량품 ÷ 품질 검사 수) */
+export function getObservedDefectRate(s: FactoryEmpireState): number {
+  return s.production.inspected > 0 ? s.production.defects / s.production.inspected : 0;
+}
+
+/** 현재 설비(2공정 이상) 기준 평균 불량률 (0~1) */
+export function getAverageDesignDefectRate(s: FactoryEmpireState): number {
+  const asm = s.machines.filter((m) => getMachineStage(m.kind) === "assemble");
+  if (asm.length === 0) return 0;
+  return asm.reduce((n, m) => n + getDefectRate(m), 0) / asm.length;
+}
+
+/** 현재 가동 중인 기계들의 전력 소비 합계 (kW) */
+export function getCurrentPowerKw(s: FactoryEmpireState): number {
+  return s.machines.reduce((n, m) => n + (getMachineStatus(s, m).status === "running" ? getEffectivePowerKw(m) : 0), 0);
+}
+
+/** 전체 보유 기계의 유효 전력 소비 합계 (kW) */
+export function getTotalRatedPowerKw(s: FactoryEmpireState): number {
+  return s.machines.reduce((n, m) => n + getEffectivePowerKw(m), 0);
+}
+
+/** 일일 유지보수비 합계 (원/일) */
+export function getDailyMaintenanceCost(s: FactoryEmpireState): number {
+  return s.machines.reduce((n, m) => n + getMaintenancePerDay(m), 0);
+}
+
+/** 고장 상태인 기계 목록 */
+export function getBrokenMachines(s: FactoryEmpireState): MachineState[] {
+  return s.machines.filter((m) => m.broken);
+}
+
+/** 시간당 예상 전력비 (현재 가동 기준, 원/h) */
+export function getPowerCostPerHour(s: FactoryEmpireState): number {
+  return Math.round(getCurrentPowerKw(s) * MACHINE_ECONOMY.electricityWonPerKwh);
 }
 
 /** 경과 시간(게임 분) */

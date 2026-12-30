@@ -1,0 +1,607 @@
+{
+  "base": "http://127.0.0.1:3100",
+  "startedAt": "2026-12-31 01:39:25",
+  "checks": [
+    {
+      "name": "[가로] 레이아웃 = landscape (844×390) · v0.5.0 핸들",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] v0.4.0 세이브 브라우저 마이그레이션: 기계 durability 100 · broken false · level 1 · powerKw 15/9 · baseCycleTicks 보강",
+      "pass": true,
+      "detail": "[{'durability': 100, 'broken': False, 'level': 1, 'powerKw': 15, 'baseCycleTicks': 8}, {'durability': 100, 'broken': False, 'level': 1, 'powerKw': 9, 'baseCycleTicks': 12}]"
+    },
+    {
+      "name": "[가로] 마이그레이션: autoOrder=true · defects/inspected/manualOrders/powerKwh 0 · power/maintenance 0",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 상단 1줄(≤40) · 하단 슬림(≤42) 레이아웃 회귀",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 가동 중 내구도 감소 (틱 수 × 0.0025%p, 오차 ≤ 0.05)",
+      "pass": true,
+      "detail": "ticks=423 durability=98.943 expected=98.942"
+    },
+    {
+      "name": "[가로] 400틱 이상 가동에서도 고장 없음 (내구도 > 60)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 전력 소비 누적·전력비 부과 (전력 kWh > 0 · breakdown.power > 0 · 관리·전기료 유지)",
+      "pass": true,
+      "detail": "kwh=23.90 power=3585 util=4000"
+    },
+    {
+      "name": "[가로] 생산 패널: 생산 흐름(원자재→반제품→품질검사→완제품→출하) · 불량품/불량률 표시",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 생산 패널: 수동 발주 50/100 버튼 + 자동 발주 토글 + 설비 지표(가동률·전력·유지보수)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 생산 패널에 'Phase 6 예정' 잠금 안내 없음 (실제 동작)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 생산 패널 발주 버튼 44px 터치 규격",
+      "pass": true,
+      "detail": "50=44 100=44 auto=44"
+    },
+    {
+      "name": "[가로] 수동 원자재 발주 50개: 재고 +50 · 자금 ₩225,000 차감 (개당 ₩4,500) · 수동 횟수 1",
+      "pass": true,
+      "detail": "raw 68→118 cash 50334415→50109415"
+    },
+    {
+      "name": "[가로] 수동 발주 이벤트 로그 기록",
+      "pass": true,
+      "detail": "원자재 50개 수동 발주 입고 — ₩225,000 (개당 ₩4,500)"
+    },
+    {
+      "name": "[가로] 수동 원자재 발주 100개: 재고 +100 · 자금 ₩450,000 차감",
+      "pass": true,
+      "detail": "cash 50109415→49659415"
+    },
+    {
+      "name": "[가로] 자동 발주 토글 OFF 동작",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 자동 발주 토글 ON 복귀",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 기계 메뉴: 내구도·Lv·상태 실제 표시 (Phase 5 심화)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 기계 선택 시 드로어 닫힘 + 우측 상세 시트 표시",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 상세 시트 실시간 현황: 내구도 · 업그레이드 Lv · 전력 소비 · 불량률 · 일 유지보수비",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 기본 절단기 상세: 수리·업그레이드·가동/중지 3버튼 존재 (기본 설비는 철거 대상 아님)",
+      "pass": true,
+      "detail": "{'repair-btn': '108×44', 'upgrade-btn': '108×44', 'machine-toggle': '222×44'}"
+    },
+    {
+      "name": "[가로] 버튼 44px 터치 규격 (높이 ≥ 44)",
+      "pass": true,
+      "detail": "{'repair-btn': 44, 'upgrade-btn': 44, 'machine-toggle': 44}"
+    },
+    {
+      "name": "[가로] 버튼이 스크롤 없이 상세 시트 안에 모두 표시 (시트 하단 이내 · 뷰포트 내)",
+      "pass": true,
+      "detail": "panelBottom=348"
+    },
+    {
+      "name": "[가로] 초기 Lv1 상세: 가동으로 내구도 < 100 → 정비(수리) 가능(비용 표시) · 업그레이드 Lv2 활성(₩1,580,000)",
+      "pass": true,
+      "detail": "repairDisabled=False dur=98.94"
+    },
+    {
+      "name": "[가로] 업그레이드 Lv1→2: 자금 ₩1,580,000 차감(투자비) · Lv2 · 사이클 8→7틱",
+      "pass": true,
+      "detail": "cash 49659415→48079415 cycle=7"
+    },
+    {
+      "name": "[가로] Lv2 상세: 불량률 감소 · 전력 효율(13.5kW) · Lv 2 표시",
+      "pass": true,
+      "detail": "expected defect 1.91%"
+    },
+    {
+      "name": "[가로] Lv2 상세: 다음 업그레이드 비용 ₩2,480,000 표시",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 업그레이드 Lv2→3: 자금 ₩2,480,000 차감 · Lv3 · 사이클 7→5틱",
+      "pass": true,
+      "detail": "cash 48079415→45599415 cycle=5"
+    },
+    {
+      "name": "[가로] Lv3 상세: 최대 레벨 · 불량률 감소 · 전력 12.0 kW · 업그레이드 버튼 비활성",
+      "pass": true,
+      "detail": "expected defect 1.28%"
+    },
+    {
+      "name": "[가로] 업그레이드 후 현금 불변식 (현금 = 초기 + 매출 − 비용)",
+      "pass": true,
+      "detail": "cash=45599415 rev=525000 exp=4925585"
+    },
+    {
+      "name": "[가로] 상세 시트 가동 중지 버튼 동작",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 상세 시트 가동 재개 버튼 동작",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 기본 부지: 외부 나무 10그루 · 건물 안 나무 0그루",
+      "pass": true,
+      "detail": "trees=10"
+    },
+    {
+      "name": "[가로] 부지 확장(동+북): 3D 셸 32×22m",
+      "pass": true,
+      "detail": "{'width': 32, 'depth': 22, 'minX': -12, 'maxX': 20, 'minZ': -14, 'maxZ': 8}"
+    },
+    {
+      "name": "[가로] 확장 후 건물 내부(수관 반경 포함)로 들어온 외부 나무 0그루 ★ 나무 겹침 수정",
+      "pass": true,
+      "detail": "inside=[]"
+    },
+    {
+      "name": "[가로] 확장으로 건물 안에 들어오던 나무들이 바깥으로 자동 재배치됨 (이동 ≥ 2그루)",
+      "pass": true,
+      "detail": "moved=3"
+    },
+    {
+      "name": "[가로] 재배치된 나무 모두 확장 부지(건물 밖)에 존재 (나무 10그루 유지)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 확장된 건물 모서리(19.5,−13.5)가 관리 카메라 화면 안에 투영됨",
+      "pass": true,
+      "detail": "{'x': 457.9123918804182, 'y': 124.4405661217705, 'visible': True, 'inViewport': True}"
+    },
+    {
+      "name": "[가로] 확장 구역 프레스 배치 고스트 유효 (16, −11)",
+      "pass": true,
+      "detail": "{'active': True, 'kind': 'press', 'x': 16, 'z': -11, 'rot': 0, 'valid': True, 'reason': None, 'w': 2.2, 'd': 2, 'h': 2.9, 'price': 3800000}"
+    },
+    {
+      "name": "[가로] 프레스 설치 완료 (₩3,800,000 차감 · 기계 3대 · Lv1 · 내구도 100 · 10틱)",
+      "pass": true,
+      "detail": "{'id': 'm-built-1', 'level': 1, 'durability': 100, 'cycleTicks': 10, 'powerKw': 11}"
+    },
+    {
+      "name": "[가로] 설치 직후 프레스 상세 시트 자동 열림",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 설치 기계 상세: 수리·업그레이드·가동/중지·철거 4버튼 모두 존재",
+      "pass": true,
+      "detail": "{'repair-btn': 44, 'upgrade-btn': 44, 'machine-toggle': 44, 'demolish-btn': 44}"
+    },
+    {
+      "name": "[가로] 4버튼 44px 터치 규격",
+      "pass": true,
+      "detail": "{'repair-btn': 44, 'upgrade-btn': 44, 'machine-toggle': 44, 'demolish-btn': 44}"
+    },
+    {
+      "name": "[가로] 4버튼 스크롤 없이 상세 시트 안에 모두 표시 · 2×2 그리드 (겹침 없음)",
+      "pass": true,
+      "detail": "panelBottom=348"
+    },
+    {
+      "name": "[가로] 프레스 상세: 불량률 3.00% · 전력 11.0 kW · 업그레이드 ₩1,330,000 · 철거 환급 ₩1,900,000",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 프레스 업그레이드 Lv1→2: 자금 ₩1,330,000 차감 · 사이클 10→8틱 · 불량률 2.25% · 전력 9.9kW",
+      "pass": true,
+      "detail": "cash 14799415→13469415 cycle=8"
+    },
+    {
+      "name": "[가로] 3D 프레스가 화면 안에 투영됨 (상세 시트 왼쪽 영역)",
+      "pass": true,
+      "detail": "{'x': 427.0240853814533, 'y': 160.92812771932208, 'visible': True, 'inViewport': True}"
+    },
+    {
+      "name": "[가로] 통계 모달: 불량률·설비 가동률·전력 소비·유지보수비 실제 수치 표시",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 통계 설비별 실적: 상태·Lv·내구도 열 표시 (Lv 3 · 내구도)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 통계 모달에 전력 kWh 누적치 반영",
+      "pass": true,
+      "detail": "kwh=23.90"
+    },
+    {
+      "name": "[가로] 재무 모달 비용 구성: 설비 전력비(실측 kWh) · 정비·유지보수비 행 표시",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 재무: 누적 전력비·정비비가 실제 지출로 반영 (power > 0 · maintenance > 0)",
+      "pass": true,
+      "detail": "power=3585 maint=0 capital=36190000"
+    },
+    {
+      "name": "[가로] pagehide 즉시 저장: 확장(동·북)·Lv3 절단기(5틱)·프레스 Lv2·autoOrder·품질/전력 누적 기록",
+      "pass": true,
+      "detail": "{'savedAt': 1798648829428, 'east': True, 'north': True, 'level': 3, 'cycle': 5, 'durability': 98.94250000000096, 'machines': 3, 'built': 1, 'pressLevel': 2, 'pressCycle': 8, 'autoOrder': True, 'inspected': 35, 'powerKwh': 23.9, 'powerCost': 3585, 'cash': 13469415}"
+    },
+    {
+      "name": "[가로] pageerror 0 · console.error 0",
+      "pass": true,
+      "detail": "console=0 page=0"
+    },
+    {
+      "name": "[고장] 저내구도 절단기 가동 중 고장 발생 (broken=true · 내구도 < 60)",
+      "pass": true,
+      "detail": "ticks=56 durability=2.92"
+    },
+    {
+      "name": "[고장] 고장 시 이벤트 로그 기록 (… 고장 … 수리 필요)",
+      "pass": true,
+      "detail": "CNC 절단기 #1 고장 — 내구도 3% · 생산 중단 (수리 필요)"
+    },
+    {
+      "name": "[고장] 고장 난 절단기는 생산·가동시간 누적 중단",
+      "pass": true,
+      "detail": "units 3→3"
+    },
+    {
+      "name": "[고장] 3D 상태 비컨: 절단기 빨강(#ff3b30)",
+      "pass": true,
+      "detail": "{'cutter-1': '#ff3b30', 'assembler-1': '#ffb020'}"
+    },
+    {
+      "name": "[고장] 대기(반제품 없음) 조립기 비컨: 노랑(#ffb020)",
+      "pass": true,
+      "detail": "{'cutter-1': '#ff3b30', 'assembler-1': '#ffb020'}"
+    },
+    {
+      "name": "[고장] 화면 경고 배지 표시 ('설비 고장 1대 · 수리 필요')",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[고장] 경고 배지 탭 → 고장 기계 상세 시트 열림 (data-broken=true · 상태 '고장')",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[고장] 상세 시트 경고 문구 + 수리 버튼 활성(비용 표시) + 가동/중지 비활성",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[고장] 수리 버튼에 실제 수리비 표시",
+      "pass": true,
+      "detail": "수리 ₩790,000"
+    },
+    {
+      "name": "[고장] 수리·업그레이드·가동/중지 버튼 44px 터치 규격 유지 (고장 시 가동 토글 비활성)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[수리] 수리 완료: 내구도 100% 복구 · 고장 해제 · 자금 차감(정비비 기록)",
+      "pass": true,
+      "detail": "paid=790000 durability=100"
+    },
+    {
+      "name": "[수리] 현금 불변식 유지 (현금 = 초기 + 매출 − 비용)",
+      "pass": true,
+      "detail": "cash=49196500 rev=0 exp=803500"
+    },
+    {
+      "name": "[수리] 이벤트 로그에 수리 완료 기록",
+      "pass": true,
+      "detail": "CNC 절단기 #1 수리 완료 — 고장 해제 · 내구도 100% 복구 (₩790,000)"
+    },
+    {
+      "name": "[수리] 상세 시트: 고장 경고 사라짐 · 상태 '가동 중' · 수리 버튼 비활성(정비 불필요)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[수리] 고장 경고 배지 사라짐",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[수리] 수리 후 절단기 재가동 (가공 수 증가)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[수리] 3D 상태 비컨: 수리 후 절단기 초록(#29d67a)",
+      "pass": true,
+      "detail": "{'cutter-1': '#29d67a', 'assembler-1': '#29d67a'}"
+    },
+    {
+      "name": "[고장/수리] pageerror 0 · console.error 0",
+      "pass": true,
+      "detail": "console=0 page=0"
+    },
+    {
+      "name": "[복원] Lv3 절단기(사이클 5틱) · 내구도 · 업그레이드 비용 누적 유지",
+      "pass": true,
+      "detail": "{'level': 3, 'cycleTicks': 5, 'durability': 98.94250000000096}"
+    },
+    {
+      "name": "[복원] 설치 프레스 Lv2(8틱) · 기계 3대 · built3d 1 유지",
+      "pass": true,
+      "detail": "{'id': 'm-built-1', 'facilityId': 'built-1', 'kind': 'press', 'name': '유압 프레스 #1', 'enabled': True, 'progressTicks': 0, 'cycleTicks': 8, 'baseCycleTicks': 10, 'unitsDone': 0, 'runtimeTicks': 0, 'durability': 100, 'broken': False, 'level': 2, 'powerKw': 11}"
+    },
+    {
+      "name": "[복원] 확장(동·북) 유지 · 3D 셸 32×22m",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[복원] 확장 후에도 건물 내부 나무 0그루 (재배치 결과 유지)",
+      "pass": true,
+      "detail": "inside=0"
+    },
+    {
+      "name": "[복원] autoOrder · 품질/전력 누적 · 전력비 유지",
+      "pass": true,
+      "detail": "inspected=35 kwh=23.90 powerCost=3585"
+    },
+    {
+      "name": "[복원] pageerror 0 · console.error 0",
+      "pass": true,
+      "detail": "console=0 page=0"
+    },
+    {
+      "name": "[세로] 레이아웃 = portrait · '가로 화면을 권장합니다' 칩 표시",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[세로] 상단 2줄(70~90) · 하단 56px 바 · 조이스틱 배치 회귀",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[세로] 생산 패널: 수동 발주 버튼 표시",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[세로] 하단 시트 상세: 수리·업그레이드·가동/중지 44px · 화면 안에 표시(스크롤 없이)",
+      "pass": true,
+      "detail": "panel={'x': 0, 'y': 332.25, 'width': 390, 'height': 455.75}"
+    },
+    {
+      "name": "[세로] 업그레이드 Lv1→2 동작 (자금 차감·사이클 7틱)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[세로] pageerror 0 · console.error 0",
+      "pass": true,
+      "detail": "console=0 page=0"
+    },
+    {
+      "name": "[PC] 레이아웃 = desktop · 좌측 레일 표시 · 모바일 조이스틱 없음",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[PC] 가로 오버플로 없음",
+      "pass": true,
+      "detail": "overflow=0"
+    },
+    {
+      "name": "[PC] 확장 32×22m · 내부 나무 0그루 · Lv3 절단기 상태 반영",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[PC] 좌측 기계 패널 열림 (내구도·Lv 표시)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[PC] 우측 상세 패널(334px) · 수리/업그레이드 버튼 44px 표시",
+      "pass": true,
+      "detail": "w=334"
+    },
+    {
+      "name": "[PC] 통계 모달 Phase 5 지표(불량률·가동률·전력·유지보수) 표시",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[PC] pageerror 0 · console.error 0",
+      "pass": true,
+      "detail": "console=0 page=0"
+    },
+    {
+      "name": "프로덕션 서버 종료 확인 (포트 3100 닫힘)",
+      "pass": true,
+      "detail": "port_open=False"
+    }
+  ],
+  "steps": [
+    "프로덕션 서버 시작 (next start -p 3100)…",
+    "서버 준비 완료: http://127.0.0.1:3100",
+    "═══ [1] 모바일 가로 844×390 (1순위) — Phase 5 검증 시작 ═══",
+    "스크린샷 저장: screenshots/v5-production/mobile-landscape-production-panel.png",
+    "스크린샷 저장: screenshots/v5-production/mobile-landscape-expanded-notrees.png",
+    "스크린샷 저장: screenshots/v5-production/mobile-landscape-machine-upgrade.png",
+    "═══ [2] 고장 → 경고 → 수리·재가동 검증 (모바일 가로 844×390) ═══",
+    "스크린샷 저장: screenshots/v5-production/mobile-landscape-machine-broken.png",
+    "═══ [3] 새 브라우저 프로세스로 새로고침 복원 검증 ═══",
+    "═══ [4] 모바일 세로 390×844 회귀 ═══",
+    "═══ [5] PC 1280×800 회귀 검증 ═══",
+    "스크린샷 저장: screenshots/v5-production/desktop-phase5.png"
+  ],
+  "console_errors": [],
+  "page_errors": [],
+  "screenshots": [
+    "screenshots/v5-production/mobile-landscape-production-panel.png",
+    "screenshots/v5-production/mobile-landscape-expanded-notrees.png",
+    "screenshots/v5-production/mobile-landscape-machine-upgrade.png",
+    "screenshots/v5-production/mobile-landscape-machine-broken.png",
+    "screenshots/v5-production/desktop-phase5.png"
+  ],
+  "metrics": {
+    "trees_after_expansion": {
+      "shell": {
+        "width": 32,
+        "depth": 22,
+        "minX": -12,
+        "maxX": 20,
+        "minZ": -14,
+        "maxZ": 8
+      },
+      "trees": [
+        {
+          "x": -18.5,
+          "z": 4.5,
+          "s": 1,
+          "r": 2,
+          "moved": false
+        },
+        {
+          "x": -20,
+          "z": 13.5,
+          "s": 1.15,
+          "r": 2.2325,
+          "moved": false
+        },
+        {
+          "x": 22.5225,
+          "z": 3.5,
+          "s": 0.95,
+          "r": 1.9224999999999999,
+          "moved": true
+        },
+        {
+          "x": 19.2,
+          "z": 14.5,
+          "s": 1.1,
+          "r": 2.1550000000000002,
+          "moved": false
+        },
+        {
+          "x": -18.8,
+          "z": -4.5,
+          "s": 1,
+          "r": 2,
+          "moved": false
+        },
+        {
+          "x": 22.677500000000002,
+          "z": -5.5,
+          "s": 1.05,
+          "r": 2.0775,
+          "moved": true
+        },
+        {
+          "x": -23,
+          "z": 24,
+          "s": 1.2,
+          "r": 2.31,
+          "moved": false
+        },
+        {
+          "x": 23.5,
+          "z": 24.5,
+          "s": 1.1,
+          "r": 2.1550000000000002,
+          "moved": false
+        },
+        {
+          "x": -6,
+          "z": -16.5,
+          "s": 1.25,
+          "r": 2.3875,
+          "moved": false
+        },
+        {
+          "x": 9,
+          "z": -16.832500000000003,
+          "s": 1.15,
+          "r": 2.2325,
+          "moved": true
+        }
+      ],
+      "inside": 0,
+      "moved": 3
+    },
+    "press_projection": {
+      "x": 427.0240853814533,
+      "y": 160.92812771932208,
+      "visible": true,
+      "inViewport": true
+    },
+    "landscape_saved": {
+      "savedAt": 1798648829428,
+      "east": true,
+      "north": true,
+      "level": 3,
+      "cycle": 5,
+      "durability": 98.94250000000096,
+      "machines": 3,
+      "built": 1,
+      "pressLevel": 2,
+      "pressCycle": 8,
+      "autoOrder": true,
+      "inspected": 35,
+      "powerKwh": 23.9,
+      "powerCost": 3585,
+      "cash": 13469415
+    },
+    "beacons_broken": {
+      "cutter-1": "#ff3b30",
+      "assembler-1": "#ffb020"
+    },
+    "beacons_after_repair": {
+      "cutter-1": "#29d67a",
+      "assembler-1": "#29d67a"
+    }
+  },
+  "ok": true,
+  "summary": {
+    "passed": 91,
+    "failed": 0,
+    "total": 91
+  }
+}

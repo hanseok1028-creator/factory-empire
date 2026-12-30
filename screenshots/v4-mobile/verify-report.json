@@ -1,6 +1,6 @@
 {
   "base": "http://127.0.0.1:3100",
-  "startedAt": "2026-12-31 00:55:16",
+  "startedAt": "2026-12-31 01:37:10",
   "checks": [
     {
       "name": "[가로] 레이아웃 모드 = landscape (844×390)",
@@ -60,7 +60,7 @@
     {
       "name": "[가로] 조이스틱 단독: 터치 드래그 → 전진 입력 + 플레이어 이동",
       "pass": true,
-      "detail": "joyY=0.66 moved=2.66m"
+      "detail": "joyY=0.66 moved=2.25m"
     },
     {
       "name": "[가로] 조이스틱 손을 떼면 입력 0으로 복귀",
@@ -75,7 +75,7 @@
     {
       "name": "[가로] 멀티터치 동시 조작: 조이스틱 이동 + 다른 손가락 카메라 회전이 같은 순간에 모두 동작",
       "pass": true,
-      "detail": "joyY=0.66 Δyaw=0.202 moved=2.01m"
+      "detail": "joyY=0.66 Δyaw=0.202 moved=2.31m"
     },
     {
       "name": "[가로] 멀티터치 포인터 ID 분리: 카메라 손가락을 떼도 조이스틱 입력 유지",
@@ -215,7 +215,7 @@
     {
       "name": "[가로] 철거 버튼에 50% 환급액 표기 (₩2,250,000)",
       "pass": true,
-      "detail": "철거 · 50% 환급 ₩2,250,000"
+      "detail": "철거\n50% 환급 ₩2,250,000"
     },
     {
       "name": "[가로] 철거 실행: 50% 환급(₩2,250,000) + 기계·3D 모델 제거 + 상세 닫힘",
@@ -305,17 +305,17 @@
     {
       "name": "[가로] 절전 프리셋 실제 프레임 상한 ≤ 30fps 근사 (측정값)",
       "pass": true,
-      "detail": "{'frames': 17, 'seconds': 2.21, 'fps': 7.7}"
+      "detail": "{'frames': 20, 'seconds': 2.2, 'fps': 9.1}"
     },
     {
       "name": "[가로] 백그라운드 진입 시 렌더 루프 일시중지 (bgPaused + 프레임 증가 정지)",
       "pass": true,
-      "detail": "frames 588→588"
+      "detail": "frames 630→630"
     },
     {
       "name": "[가로] 백그라운드 진입 즉시 자동 저장 실행 (savedAt 갱신)",
       "pass": true,
-      "detail": "savedAt 1798646184439 → 1798646185804"
+      "detail": "savedAt 1798648690551 → 1798648698081"
     },
     {
       "name": "[가로] 탭 복귀 시 렌더 루프 재개",
@@ -325,7 +325,7 @@
     {
       "name": "[가로] pagehide 즉시 저장: 확장(동·북)·설치 CNC·프리셋이 자동 저장에 기록",
       "pass": true,
-      "detail": "{'savedAt': 1798646187668, 'east': True, 'north': True, 'built': 1, 'kind': 'cnc', 'graphics': 'balanced'}"
+      "detail": "{'savedAt': 1798648699891, 'east': True, 'north': True, 'built': 1, 'kind': 'cnc', 'graphics': 'balanced'}"
     },
     {
       "name": "[가로] pageerror 0 · console.error 0",
@@ -390,7 +390,7 @@
     {
       "name": "[세로] 정상 플레이: 조이스틱으로 플레이어 이동",
       "pass": true,
-      "detail": "moved=3.01m"
+      "detail": "moved=1.85m"
     },
     {
       "name": "[세로] 드로어 건설 패널: 배치 항목·부지 확장 버튼 표시",
@@ -510,7 +510,7 @@
     "simultaneous": {
       "joystickY_during": 0.6590909090909091,
       "yaw_delta": 0.20160000000000033,
-      "moved": 2.0091041527603677,
+      "moved": 2.3068215088462503,
       "joystickY_after_finger2_up": 0.6590909090909091
     },
     "ghost_bad": {
@@ -539,12 +539,12 @@
       "inViewport": true
     },
     "fps_saver": {
-      "frames": 17,
-      "seconds": 2.21,
-      "fps": 7.7
+      "frames": 20,
+      "seconds": 2.2,
+      "fps": 9.1
     },
     "landscape_saved": {
-      "savedAt": 1798646187668,
+      "savedAt": 1798648699891,
       "east": true,
       "north": true,
       "built": 1,

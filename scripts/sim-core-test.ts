@@ -66,6 +66,27 @@ import {
   demolishStructure,
   validatePlacement,
   getAllFacilityDefs,
+  // Phase 5
+  MACHINE_ECONOMY,
+  repairMachine,
+  upgradeMachine,
+  buyRawMaterial,
+  setAutoOrder,
+  getEffectivePowerKw,
+  getDefectRate,
+  getBaseDefectRate,
+  getFailureChance,
+  getRepairCost,
+  getUpgradeCost,
+  getCycleTicksForLevel,
+  getMaintenancePerDay,
+  getMachineBasePowerKw,
+  getUtilization,
+  getObservedDefectRate,
+  getAverageDesignDefectRate,
+  getCurrentPowerKw,
+  getDailyMaintenanceCost,
+  getBrokenMachines,
   type FactoryEmpireState,
   type PlaceableKind,
   type Vec3,
@@ -165,7 +186,7 @@ section("1. 초기 기업 데이터 일관성");
   check(md.action?.id === "toggle-machine" && md.statusLabel === "가동 중", "절단기 상세: 상태 '가동 중' + 가동 토글 액션");
   const sh = getFacilityDetail(s, "door-shutter")!;
   check(sh.action?.id === "toggle-shutter" && sh.statusLabel === "닫힘", "셔터 상세: 상태 '닫힘' + 열기 액션");
-  check(ROADMAP.length === 14 && ROADMAP.filter((p) => p.status === "done").length === 4, "14단계 로드맵 · 1~4단계 완료 표기");
+  check(ROADMAP.length === 14 && ROADMAP.filter((p) => p.status === "done").length === 5, "14단계 로드맵 · 1~5단계 완료 표기 (Phase 5 완료)");
   check(CAMERA_MODES.length === 3, "카메라 모드 3종 정의");
   const mapStartId = s.machines[0].facilityId;
   check(FACILITIES.some((f) => f.id === mapStartId), "기계 ↔ 시설 카탈로그 연결");
@@ -230,8 +251,8 @@ section("2. 시간 배속 진행 (일시정지 / 1x / 4x / 10x)");
   check(s.production.unitsProduced === expectedProduced, `120분 생산량 = 40개 (실제 ${s.production.unitsProduced})`);
   check(s.production.unitsShipped > 0 && s.production.unitsShipped % PRODUCT.batchSize === 0, `출하량 > 0, 배치(5개) 단위 (실제 ${s.production.unitsShipped})`);
   check(Math.abs(s.company.totalRevenue - s.production.unitsShipped * PRODUCT.unitPrice) < 1e-6, "매출 = 출하량 × 단가");
-  const breakdownSum = exp.material + exp.processing + exp.assembly + exp.utilities + exp.rent;
-  check(Math.abs(s.company.totalExpenses - breakdownSum) < 1e-6, "총비용 = 세부 비용 합계");
+  const breakdownSum = exp.material + exp.processing + exp.assembly + exp.utilities + exp.rent + exp.power + exp.maintenance;
+  check(Math.abs(s.company.totalExpenses - breakdownSum) < 1e-6, "총비용 = 세부 비용 합계 (Phase 5 전력·유지보수 포함)");
   check(exp.utilities === 8_000 && exp.rent === 0, "120분: 관리·전기료 2시간분 ₩8,000, 임대료는 자정 전 ₩0");
   check(exp.material === ECONOMY.deliverySize * PRODUCT.materialCost * s.production.deliveriesReceived, "원자재비 = 입고 횟수 × 100개 × ₩4,500");
   check(Math.abs(s.company.cash - (INITIAL_CASH + s.company.totalRevenue - s.company.totalExpenses)) < 1e-6, "현금 = 초기자금 + 매출 - 비용");
@@ -726,6 +747,263 @@ section("6. Phase 4 — 건설·배치·부지 확장·마이그레이션·프�
     slotFailThrew = e instanceof Error && e.message.length > 3;
   }
   check(slotFailThrew, "수동 슬롯 저장 실패는 한국어 오류 메시지로 전달");
+}
+
+/* ────────────────────────── 7. Phase 5 — 설비 내구도·고장·정비·업그레이드·품질·발주 ────────────────────────── */
+section("7. Phase 5 — 생산라인·재고·기계 업그레이드/고장/정비");
+{
+  const s0 = createInitialState();
+  const baseM = s0.machines[0];
+
+  // 7-1. 초기 기본값
+  check(
+    s0.machines.every((m) => m.durability === 100 && m.broken === false && m.level === 1 && m.powerKw > 0 && m.baseCycleTicks === m.cycleTicks),
+    "기본 기계 2대: 내구도 100 · 고장 false · Lv 1 · 전력·기준 사이클 설정",
+  );
+  check(
+    s0.inventory.autoOrder === true && s0.production.defects === 0 && s0.production.inspected === 0 && s0.production.powerKwh === 0 && s0.production.manualOrders === 0,
+    "초기 재고: 자동 발주 ON · 불량/검사/전력/수동발주 누적 0",
+  );
+  check(s0.company.expenseBreakdown.power === 0 && s0.company.expenseBreakdown.maintenance === 0, "초기 전력비·정비비 0");
+  check(baseM.powerKw === 15 && s0.machines[1].powerKw === 9, "기본 기계 정격 전력: 절단기 15kW · 조립기 9kW");
+
+  // 7-2. 가동 시 내구도 감소 / 정지 시 무감소
+  const run480 = advanceTicks(s0, 480);
+  check(
+    run480.machines[0].durability < 100 && approx(run480.machines[0].durability, 100 - 480 * MACHINE_ECONOMY.wearPerTick, 1e-6),
+    `가동 480틱 → 절단기 내구도 1.2%p 감소 (실제 ${run480.machines[0].durability.toFixed(3)}%)`,
+  );
+  const idle480 = advanceTicks({ ...s0, machines: s0.machines.map((m) => ({ ...m, enabled: false })) }, 480);
+  check(idle480.machines.every((m) => m.durability === 100), "정지한 기계는 내구도 감소 없음");
+  check(run480.machines[0].durability >= 95 && run480.machines[0].broken === false, "내구도 95% 이상에서는 고장 없음");
+
+  // 7-3. 업그레이드 Lv 1 → 2 → 3
+  const cost1 = getUpgradeCost(baseM)!;
+  const power1 = getEffectivePowerKw(baseM);
+  const defect1 = getDefectRate(baseM);
+  const up1 = upgradeMachine(s0, baseM.id);
+  check(up1.ok && up1.state.machines[0].level === 2 && up1.state.company.cash === s0.company.cash - cost1, `업그레이드 Lv1→2: 자금 ${formatWon(cost1)} 차감`);
+  check(up1.state.company.expenseBreakdown.capital === cost1 && up1.state.company.totalExpenses === cost1, "업그레이드 비용은 투자비(capital)로 기록");
+  check(
+    up1.state.machines[0].cycleTicks === getCycleTicksForLevel(baseM.baseCycleTicks, 2) && up1.state.machines[0].cycleTicks < baseM.cycleTicks,
+    `Lv2 사이클 단축 (${baseM.cycleTicks} → ${up1.state.machines[0].cycleTicks}틱)`,
+  );
+  check(
+    getDefectRate(up1.state.machines[0]) < defect1 && getEffectivePowerKw(up1.state.machines[0]) < power1,
+    `Lv2: 불량률 감소 (${(defect1 * 100).toFixed(2)}% → ${(getDefectRate(up1.state.machines[0]) * 100).toFixed(2)}%) · 전력 효율 (${power1}→${getEffectivePowerKw(up1.state.machines[0])}kW)`,
+  );
+  check(getMaintenancePerDay(up1.state.machines[0]) > getMaintenancePerDay(baseM), "업그레이드 시 유지보수비 증가 반영");
+  const up2 = upgradeMachine(up1.state, baseM.id);
+  check(
+    up2.ok && up2.state.machines[0].level === 3 && up2.state.machines[0].cycleTicks === getCycleTicksForLevel(baseM.baseCycleTicks, 3),
+    `업그레이드 Lv2→3: 사이클 ${up2.state.machines[0].cycleTicks}틱 · 최대 레벨 도달`,
+  );
+  const up3 = upgradeMachine(up2.state, baseM.id);
+  check(!up3.ok && up2.state.machines[0].level === 3 && getUpgradeCost(up2.state.machines[0]) === null, "Lv3(최대)에서는 업그레이드 불가");
+  const midCycle = advanceTicks(s0, 7); // 절단기 progressTicks = 7 (cycle 8)
+  const upMid = upgradeMachine(midCycle, "cutter-1");
+  check(upMid.ok && upMid.state.machines[0].cycleTicks === 7 && upMid.state.machines[0].progressTicks < 7, "사이클 단축 시 진행 틱이 새 사이클 미만으로 보정");
+  const fast240 = advanceTicks(up2.state, 240);
+  const base240 = advanceTicks(s0, 240);
+  check(fast240.machines[0].unitsDone > base240.machines[0].unitsDone, `Lv3 절단기 실제 생산 속도 향상 (${base240.machines[0].unitsDone} → ${fast240.machines[0].unitsDone}개/240틱)`);
+  check(fast240.company.cash === INITIAL_CASH + fast240.company.totalRevenue - fast240.company.totalExpenses, "업그레이드 후 현금 불변식 유지");
+  const poorUp = { ...s0, company: { ...s0.company, cash: 1000 } };
+  check(!upgradeMachine(poorUp, "cutter-1").ok, "자금 부족 시 업그레이드 거부");
+
+  // 7-4. 고장 — 저내구도에서 확률 상승 · 결정적 · 생산 중단
+  check(getFailureChance({ ...baseM, durability: 80 }) === 0 && getFailureChance({ ...baseM, durability: 20 }) > 0, "내구도 60% 이상 고장 확률 0 · 미만은 상승");
+  check(getFailureChance({ ...baseM, durability: 10 }) > getFailureChance({ ...baseM, durability: 40 }), "내구도가 낮을수록 고장 확률 증가");
+  check(getFailureChance({ ...baseM, durability: 10, level: 3 }) < getFailureChance({ ...baseM, durability: 10, level: 1 }), "업그레이드 Lv3는 고장 확률 감소");
+  const lowD: FactoryEmpireState = {
+    ...s0,
+    machines: s0.machines.map((m, i) => (i === 0 ? { ...m, durability: 4 } : m)),
+  };
+  const brokenState = advanceTicks(lowD, 1500);
+  check(brokenState.machines[0].broken === true, "저내구도 절단기 가동 중 고장 발생 (1500틱 내)");
+  check(canonical(brokenState) === canonical(advanceTicks(lowD, 1500)), "고장 판정은 결정적 (같은 틱 → 완전 동일 상태)");
+  const afterBreak = advanceTicks(brokenState, 240);
+  check(afterBreak.machines[0].unitsDone === brokenState.machines[0].unitsDone && afterBreak.machines[0].runtimeTicks === brokenState.machines[0].runtimeTicks, "고장 기계는 가공·가동시간 누적 중단");
+  const bStat = getMachineStatus(brokenState, brokenState.machines[0]);
+  check(bStat.status === "broken" && bStat.label === "고장" && bStat.tone === "bad", "고장 상태 라벨 = 고장 (bad)");
+  check(evaluateMachine(brokenState, brokenState.machines[0]).canRun === false, "고장 기계 evaluateMachine canRun=false");
+  check(getBrokenMachines(brokenState).length === 1 && getBrokenMachines(brokenState)[0].id === "cutter-1", "고장 기계 목록 조회");
+
+  // 7-5. 수리/정비
+  const repairCost = getRepairCost(brokenState.machines[0]);
+  const repaired = repairMachine(brokenState, "cutter-1");
+  check(repaired.ok && repaired.state.machines[0].durability === 100 && repaired.state.machines[0].broken === false, "수리 후 내구도 100% · 고장 해제");
+  check(
+    repaired.state.company.cash === brokenState.company.cash - repairCost &&
+      repaired.state.company.expenseBreakdown.maintenance === brokenState.company.expenseBreakdown.maintenance + repairCost,
+    `수리비 ${formatWon(repairCost)} 실제 차감 (정비비로 기록)`,
+  );
+  check(repaired.state.company.cash === INITIAL_CASH + repaired.state.company.totalRevenue - repaired.state.company.totalExpenses, "수리 후 현금 불변식 유지");
+  const reRepair = repairMachine(repaired.state, "cutter-1");
+  check(!reRepair.ok && reRepair.reason !== undefined, "내구도 100%·정상 기계는 수리 불가 (사유 반환)");
+  const afterRepairRun = advanceTicks(repaired.state, 80);
+  check(afterRepairRun.machines[0].unitsDone > repaired.state.machines[0].unitsDone && afterRepairRun.machines[0].runtimeTicks > repaired.state.machines[0].runtimeTicks, "수리 후 절단기 생산 재개");
+
+  // 7-6. 불량률·품질 검사
+  check(getDefectRate({ ...baseM, durability: 20 }) > getDefectRate(baseM), "내구도 낮을수록 불량률 상승");
+  check(getDefectRate({ ...baseM, level: 3 }) < getDefectRate({ ...baseM, level: 1 }) && getBaseDefectRate("cutter") === MACHINE_ECONOMY.defectBase.cutter, "업그레이드 Lv3 불량률 < Lv1");
+  const qcBase = createInitialState();
+  const qc: FactoryEmpireState = {
+    ...qcBase,
+    machines: qcBase.machines.map((m) => (m.kind === "cutter" ? { ...m, enabled: false } : { ...m, durability: 65 })),
+    inventory: { ...qcBase.inventory, cutParts: 60, autoOrder: false },
+  };
+  const qcRun = advanceTicks(qc, 720);
+  check(qcRun.production.inspected === 60 && qcRun.production.defects > 0, `품질 검사 60회 중 불량 ${qcRun.production.defects}개 발생·추적`);
+  check(qcRun.production.unitsProduced + qcRun.production.defects === qcRun.production.inspected, "양품 + 불량 = 품질 검사 수량");
+  check(
+    qcRun.inventory.finishedGoods === ECONOMY.finishedInitial + qcRun.production.unitsProduced - qcRun.production.unitsShipped,
+    "완제품 수지: 초기 + 양품 - 출하 = 완제품 (불량품은 제외)",
+  );
+  check(approx(getObservedDefectRate(qcRun), qcRun.production.defects / 60) && getAverageDesignDefectRate(qcRun) > 0, "실측 불량률·설계 평균 불량률 지표 유효");
+  check(qcRun.company.cash === INITIAL_CASH + qcRun.company.totalRevenue - qcRun.company.totalExpenses, "품질 검사(불량 폐기) 후에도 현금 불변식 유지");
+
+  // 7-7. 원자재 부족 시 생산 정지
+  const empty: FactoryEmpireState = { ...s0, inventory: { ...s0.inventory, rawMaterial: 0, autoOrder: false } };
+  const emptyRun = advanceTicks(empty, 40);
+  check(emptyRun.machines[0].unitsDone === 0 && emptyRun.machines[0].runtimeTicks === 0, "원자재 0 + 자동발주 꺼짐 → 절단기 생산 정지");
+  check(emptyRun.inventory.rawMaterial === 0 && emptyRun.production.deliveriesReceived === 0, "자동발주 꺼짐: 재고 0 유지 (자동 입고 없음)");
+  const starved = getMachineStatus(emptyRun, emptyRun.machines[0]);
+  check(starved.status === "starved" && starved.label === "자재 부족", "절단기 상태 라벨 = 자재 부족");
+  check(emptyRun.machines[1].unitsDone > 0, "원자재가 없어도 초기 반제품으로 조립기는 일부 가동");
+
+  // 7-8. 수동 발주 50/100 · 자동 발주 토글
+  const buy50 = buyRawMaterial(empty, 50);
+  check(
+    buy50.ok && buy50.state.inventory.rawMaterial === 50 && buy50.state.company.cash === empty.company.cash - 50 * PRODUCT.materialCost,
+    `수동 발주 50개: 재고 +50 · ${formatWon(50 * PRODUCT.materialCost)} 차감`,
+  );
+  check(buy50.state.production.manualOrders === 1 && buy50.state.production.deliveriesReceived === 1 && buy50.state.company.expenseBreakdown.material === 50 * PRODUCT.materialCost, "수동 발주: 원자재비·수동 횟수 기록");
+  const buy100 = buyRawMaterial(empty, 100);
+  check(
+    buy100.ok && buy100.state.inventory.rawMaterial === 100 && buy100.state.company.cash === empty.company.cash - 100 * PRODUCT.materialCost,
+    `수동 발주 100개: 재고 +100 · ${formatWon(100 * PRODUCT.materialCost)} 차감`,
+  );
+  check(!buyRawMaterial({ ...empty, company: { ...empty.company, cash: 1000 } }, 50).ok, "자금 부족 시 수동 발주 거부");
+  const buyRun = advanceTicks(buy50.state, 40);
+  check(buyRun.machines[0].unitsDone > 0, "수동 발주 후 절단기 생산 재개");
+  const autoOff = setAutoOrder(s0, false);
+  check(autoOff.inventory.autoOrder === false, "자동 발주 토글 OFF");
+  const lowAutoOff = { ...autoOff, inventory: { ...autoOff.inventory, rawMaterial: 5 } };
+  const lowAutoOffRun = advanceTicks(lowAutoOff, 8);
+  check(lowAutoOffRun.production.deliveriesReceived === 0 && lowAutoOffRun.inventory.rawMaterial <= 5, "자동 발주 OFF: 재고 20 이하에서도 자동 입고 없음");
+  const lowAutoOn = advanceTicks({ ...s0, inventory: { ...s0.inventory, rawMaterial: 5 } }, 1);
+  check(lowAutoOn.production.deliveriesReceived === 1 && lowAutoOn.inventory.rawMaterial === 105, "자동 발주 ON: 재고 20 이하 → 100개 입고");
+  check(setAutoOrder(autoOff, true).inventory.autoOrder === true, "자동 발주 토글 ON 복귀");
+
+  // 7-9. 전력·유지보수비 반영
+  check(approx(getCurrentPowerKw(s0), 24, 1e-6), "현재 가동 전력 소비 = 절단 15 + 조립 9 = 24 kW");
+  const oneHour = advanceTicks(s0, 240);
+  check(oneHour.production.powerKwh > 0 && oneHour.production.powerKwh < 24, `1시간 전력 누적 ${oneHour.production.powerKwh.toFixed(1)} kWh (239틱 × 24kW)`);
+  check(
+    oneHour.company.expenseBreakdown.power === Math.round(oneHour.production.powerKwh * MACHINE_ECONOMY.electricityWonPerKwh) && oneHour.company.expenseBreakdown.power > 0,
+    `전력비 실제 부과 ${formatWon(oneHour.company.expenseBreakdown.power)} (150원/kWh)`,
+  );
+  check(oneHour.company.expenseBreakdown.utilities === ECONOMY.utilitiesPerHour, "기본 관리·전기료는 별도 유지");
+  const oneDay = advanceTicks(s0, 5760);
+  const expectedMaint = getDailyMaintenanceCost(s0);
+  check(expectedMaint === 54_000 && oneDay.company.expenseBreakdown.maintenance === expectedMaint, `자정 유지보수비 1일분 ${formatWon(expectedMaint)} 부과 (절단 30,000 + 조립 24,000)`);
+  const eb = oneDay.company.expenseBreakdown;
+  check(
+    approx(oneDay.company.totalExpenses, eb.material + eb.processing + eb.assembly + eb.utilities + eb.rent + eb.capital + eb.power + eb.maintenance, 1e-6),
+    "1일 후 총비용 = 세부 비용 합계 (전력·유지보수 포함)",
+  );
+  check(oneDay.company.cash === INITIAL_CASH + oneDay.company.totalRevenue - oneDay.company.totalExpenses && isStateFinite(oneDay), "1일 경과 후 현금 불변식·수치 유한");
+  check(oneDay.production.powerKwh > oneHour.production.powerKwh, "전력 소비량 지속 누적");
+
+  // 7-10. 지표 셀렉터
+  check(getUtilization(s0) === 0, "경과 0틱 가동률 0");
+  const util = getUtilization(run480);
+  check(util > 0.95 && util <= 1, `480틱 연속 가동 시 가동률 ≈ 100% (실제 ${(util * 100).toFixed(1)}%)`);
+  check(getObservedDefectRate(s0) === 0 && getObservedDefectRate(run480) === 0, "초기·480틱 시점 실측 불량률 0");
+
+  // 7-11. 상세 패널 데이터
+  const det = getFacilityDetail(s0, "machine-cutter-1")!;
+  check(
+    !!det.machineOps && det.machineOps.level === 1 && det.machineOps.repairDisabled === true && det.machineOps.upgradeCost === getUpgradeCost(s0.machines[0]),
+    "절단기 상세: machineOps (Lv1 · 수리 비활성 · 업그레이드 비용)",
+  );
+  check(
+    det.runtime.some((r) => r.label === "내구도") && det.runtime.some((r) => r.label === "불량률") && det.runtime.some((r) => r.label === "전력 소비") && det.runtime.some((r) => r.label === "업그레이드"),
+    "상세 실시간 현황: 내구도·불량률·전력 소비·업그레이드 행 포함",
+  );
+  const bDet = getFacilityDetail(brokenState, "machine-cutter-1")!;
+  check(
+    bDet.statusLabel === "고장" && !!bDet.warning && bDet.machineOps?.repairDisabled === false && bDet.action?.disabled === true,
+    "고장 상세: 경고 문구·수리 가능·가동 토글 비활성",
+  );
+  const rDet = getFacilityDetail(s0, "zone-receiving")!;
+  check(
+    !!rDet.procurement && rDet.procurement.buy50.cost === 225_000 && rDet.procurement.buy100.cost === 450_000 && rDet.procurement.autoOrder === true && rDet.procurement.unitPrice === PRODUCT.materialCost,
+    "입고 존 상세: 수동 발주 50/100 가격(현재 단가) · 자동 발주 상태",
+  );
+  const uDet = getFacilityDetail(up2.state, "machine-cutter-1")!;
+  check(uDet.machineOps?.level === 3 && uDet.machineOps?.upgradeCost === null && uDet.machineOps?.upgradeDisabled === true, "Lv3 상세: 업그레이드 비활성 · 최대 레벨");
+
+  // 7-12. v0.4.0 세이브 마이그레이션
+  const legacy5 = JSON.parse(JSON.stringify(s0)) as Record<string, any>;
+  for (const m of legacy5.machines) {
+    delete m.durability;
+    delete m.broken;
+    delete m.level;
+    delete m.powerKw;
+    delete m.baseCycleTicks;
+  }
+  delete legacy5.inventory.autoOrder;
+  delete legacy5.production.defects;
+  delete legacy5.production.inspected;
+  delete legacy5.production.manualOrders;
+  delete legacy5.production.powerKwh;
+  delete legacy5.production.powerKwTicks;
+  delete legacy5.company.expenseBreakdown.power;
+  delete legacy5.company.expenseBreakdown.maintenance;
+  let mig5: FactoryEmpireState | null = null;
+  let mig5Ok = false;
+  try {
+    mig5 = validateStateObject(legacy5);
+    mig5Ok = true;
+  } catch {
+    mig5Ok = false;
+  }
+  check(mig5Ok && !!mig5, "v0.4.0 세이브(Phase 5 필드 없음) 정상 마이그레이션");
+  check(
+    !!mig5 && mig5.machines.every((m) => m.durability === 100 && m.broken === false && m.level === 1 && m.powerKw === getMachineBasePowerKw(m.kind) && m.baseCycleTicks === m.cycleTicks),
+    "마이그레이션: 기계 durability 100 · broken false · level 1 · powerKw·baseCycleTicks 보강",
+  );
+  check(!!mig5 && mig5.inventory.autoOrder === true && mig5.production.defects === 0 && mig5.production.inspected === 0 && mig5.production.powerKwh === 0 && mig5.production.manualOrders === 0, "마이그레이션: autoOrder=true · 품질/전력/수동발주 누적 0");
+  check(!!mig5 && mig5.company.expenseBreakdown.power === 0 && mig5.company.expenseBreakdown.maintenance === 0, "마이그레이션: power·maintenance 비용 0");
+  const mig5Run = advanceTicks(mig5!, 40);
+  check(mig5Run.clock.elapsedTicks === 40 && isStateFinite(mig5Run) && mig5Run.machines[0].durability < 100, "마이그레이션된 상태에서 진행·내구도 감소 정상");
+  const mig5Store = new MemoryStorageAdapter();
+  const mgr5 = new SaveManager(mig5Store, () => 1_800_000_000_010);
+  const rawTxt = JSON.stringify({ format: SAVE_FORMAT, version: 1, savedAt: 1, state: legacy5 });
+  const imported5 = mgr5.importJSON(rawTxt);
+  check(imported5.machines[0].durability === 100 && imported5.machines[0].level === 1 && imported5.inventory.autoOrder === true, "v0.4.0 JSON 파일 불러오기도 마이그레이션");
+
+  // 변조 거부 — Phase 5 필드
+  const tamper5 = (mut: (o: Record<string, any>) => void, name: string) => {
+    const obj = JSON.parse(JSON.stringify(s0));
+    mut(obj);
+    let threw = false;
+    try {
+      validateStateObject(obj);
+    } catch {
+      threw = true;
+    }
+    check(threw, `Phase 5 변조 거부: ${name}`);
+  };
+  tamper5((o) => (o.machines[0].durability = 150), "durability 범위 밖");
+  tamper5((o) => (o.machines[0].durability = "high"), "durability 문자열");
+  tamper5((o) => (o.machines[0].level = 4), "level 범위 밖");
+  tamper5((o) => (o.machines[0].broken = "yes"), "broken 문자열");
+  tamper5((o) => (o.machines[0].powerKw = -5), "powerKw 음수");
+  tamper5((o) => (o.inventory.autoOrder = "on"), "autoOrder 문자열");
+  tamper5((o) => (o.production.defects = -1), "defects 음수");
+  tamper5((o) => (o.company.expenseBreakdown.maintenance = -10), "maintenance 음수");
 }
 
 /* ────────────────────────── 결과 ────────────────────────── */

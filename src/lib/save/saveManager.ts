@@ -11,6 +11,7 @@ import type {
   ShadowQuality,
 } from "../sim/types";
 import { TICKS_PER_DAY } from "../sim/constants";
+import { getMachineBaseCycleTicks, getMachineBasePowerKw } from "../sim/machines";
 import type { StorageAdapter } from "./storage";
 
 export const SAVE_FORMAT = "factory-empire-save" as const;
@@ -87,6 +88,13 @@ export function validateStateObject(raw: unknown): FactoryEmpireState {
   // v0.3.0 세이브에는 capital 이 없다 → 0으로 마이그레이션
   if (eb.capital !== undefined && !isFiniteNum(eb.capital)) return fail("expenseBreakdown.capital 오류");
   const capital = (eb.capital as number | undefined) ?? 0;
+  // Phase 5: v0.4.0 세이브에는 power · maintenance 가 없다 → 0으로 마이그레이션
+  if (eb.power !== undefined && (!isFiniteNum(eb.power) || (eb.power as number) < 0)) return fail("expenseBreakdown.power 오류");
+  if (eb.maintenance !== undefined && (!isFiniteNum(eb.maintenance) || (eb.maintenance as number) < 0)) {
+    return fail("expenseBreakdown.maintenance 오류");
+  }
+  const power = (eb.power as number | undefined) ?? 0;
+  const maintenance = (eb.maintenance as number | undefined) ?? 0;
   if (typeof c.foundedDate !== "string") return fail("foundedDate 누락");
 
   // clock
@@ -120,10 +128,21 @@ export function validateStateObject(raw: unknown): FactoryEmpireState {
     const v = raw.inventory[k];
     if (!isFiniteNum(v) || v < 0 || !Number.isInteger(v)) return fail(`inventory.${k} 오류`);
   }
+  // Phase 5: v0.4.0 세이브에는 autoOrder 가 없다 → 자동 발주 켜짐(true)으로 마이그레이션
+  let autoOrder = true;
+  if (raw.inventory.autoOrder !== undefined) {
+    if (typeof raw.inventory.autoOrder !== "boolean") return fail("inventory.autoOrder 오류");
+    autoOrder = raw.inventory.autoOrder;
+  }
   if (!isObj(raw.production)) return fail("production 누락");
   for (const k of ["unitsProduced", "unitsShipped", "batchesShipped", "deliveriesReceived", "lastBatchRevenue"]) {
     const v = raw.production[k];
     if (!isFiniteNum(v) || v < 0) return fail(`production.${k} 오류`);
+  }
+  // Phase 5: v0.4.0 세이브에는 품질·전력 누적이 없다 → 0으로 마이그레이션
+  for (const k of ["defects", "inspected", "manualOrders", "powerKwh", "powerKwTicks"]) {
+    const v = raw.production[k];
+    if (v !== undefined && (!isFiniteNum(v) || v < 0)) return fail(`production.${k} 오류`);
   }
   if (typeof raw.production.productId !== "string") return fail("production.productId 오류");
   if (!isObj(raw.facilities) || typeof raw.facilities.shutterOpen !== "boolean") return fail("facilities.shutterOpen 오류");
@@ -200,7 +219,39 @@ export function validateStateObject(raw: unknown): FactoryEmpireState {
     expansion = { east: raw.expansion.east, north: raw.expansion.north };
   }
 
-  const machines: MachineState[] = (raw.machines as MachineState[]).map((m) => ({ ...m }));
+  const machines: MachineState[] = (raw.machines as MachineState[]).map((m) => {
+    const kind = m.kind;
+    // Phase 5: v0.4.0 세이브에는 durability/broken/level/powerKw/baseCycleTicks 가 없다 → 기본값 보강
+    const durabilityRaw = (m as unknown as Record<string, unknown>).durability;
+    const brokenRaw = (m as unknown as Record<string, unknown>).broken;
+    const levelRaw = (m as unknown as Record<string, unknown>).level;
+    const powerRaw = (m as unknown as Record<string, unknown>).powerKw;
+    const baseCycleRaw = (m as unknown as Record<string, unknown>).baseCycleTicks;
+    if (durabilityRaw !== undefined && (!isFiniteNum(durabilityRaw) || durabilityRaw < 0 || durabilityRaw > 100)) {
+      throw new Error(`저장 데이터가 올바르지 않습니다: machines(${m.id}).durability 오류`);
+    }
+    if (brokenRaw !== undefined && typeof brokenRaw !== "boolean") {
+      throw new Error(`저장 데이터가 올바르지 않습니다: machines(${m.id}).broken 오류`);
+    }
+    if (levelRaw !== undefined && (!isFiniteNum(levelRaw) || !Number.isInteger(levelRaw) || levelRaw < 1 || levelRaw > 3)) {
+      throw new Error(`저장 데이터가 올바르지 않습니다: machines(${m.id}).level 오류`);
+    }
+    if (powerRaw !== undefined && (!isFiniteNum(powerRaw) || powerRaw < 0)) {
+      throw new Error(`저장 데이터가 올바르지 않습니다: machines(${m.id}).powerKw 오류`);
+    }
+    if (baseCycleRaw !== undefined && (!isFiniteNum(baseCycleRaw) || !Number.isInteger(baseCycleRaw) || baseCycleRaw < 1)) {
+      throw new Error(`저장 데이터가 올바르지 않습니다: machines(${m.id}).baseCycleTicks 오류`);
+    }
+    const baseCycleTicks = (baseCycleRaw as number | undefined) ?? getMachineBaseCycleTicks(kind, m.cycleTicks);
+    return {
+      ...m,
+      baseCycleTicks,
+      durability: (durabilityRaw as number | undefined) ?? 100,
+      broken: (brokenRaw as boolean | undefined) ?? false,
+      level: ((levelRaw as number | undefined) ?? 1) as 1 | 2 | 3,
+      powerKw: (powerRaw as number | undefined) ?? getMachineBasePowerKw(kind),
+    };
+  });
   const eventLog: EventLogEntry[] = (raw.eventLog as EventLogEntry[]).slice(0, 40).map((e) => ({ ...e }));
 
   return {
@@ -221,6 +272,8 @@ export function validateStateObject(raw: unknown): FactoryEmpireState {
         utilities: eb.utilities as number,
         rent: eb.rent as number,
         capital,
+        power,
+        maintenance,
       },
     },
     clock: {
@@ -235,6 +288,7 @@ export function validateStateObject(raw: unknown): FactoryEmpireState {
       rawMaterial: raw.inventory.rawMaterial as number,
       cutParts: raw.inventory.cutParts as number,
       finishedGoods: raw.inventory.finishedGoods as number,
+      autoOrder,
     },
     production: {
       productId: raw.production.productId,
@@ -243,6 +297,11 @@ export function validateStateObject(raw: unknown): FactoryEmpireState {
       batchesShipped: raw.production.batchesShipped as number,
       deliveriesReceived: raw.production.deliveriesReceived as number,
       lastBatchRevenue: raw.production.lastBatchRevenue as number,
+      defects: (raw.production.defects as number | undefined) ?? 0,
+      inspected: (raw.production.inspected as number | undefined) ?? 0,
+      manualOrders: (raw.production.manualOrders as number | undefined) ?? 0,
+      powerKwh: (raw.production.powerKwh as number | undefined) ?? 0,
+      powerKwTicks: (raw.production.powerKwTicks as number | undefined) ?? 0,
     },
     facilities: { shutterOpen: raw.facilities.shutterOpen },
     eventLog,

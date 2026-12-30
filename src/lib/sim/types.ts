@@ -18,7 +18,7 @@ export type PlaceableKind =
   | "rack"
   | "workbench"
   | "vending";
-export type MachineStatus = "running" | "idle" | "starved" | "blocked" | "off";
+export type MachineStatus = "running" | "idle" | "starved" | "blocked" | "off" | "broken";
 export type FacilityCategory = "machine" | "zone" | "room" | "facility" | "exterior";
 export type Tone = "good" | "warn" | "bad" | "neutral" | "info";
 
@@ -76,12 +76,22 @@ export interface MachineState {
   enabled: boolean;
   /** 현재 사이클 진행 틱 (0 .. cycleTicks) */
   progressTicks: number;
-  /** 1 사이클에 필요한 틱 수 (1틱 = 0.25 게임 분) */
+  /** 1 사이클에 필요한 틱 수 (1틱 = 0.25 게임 분) — 업그레이드 반영 */
   cycleTicks: number;
-  /** 누적 생산 수량 */
+  /** Phase 5: 업그레이드 전 기준 사이클 틱 (Lv 별 cycleTicks 계산 기준) */
+  baseCycleTicks: number;
+  /** 누적 가공 수량 (불량 포함) */
   unitsDone: number;
   /** 누적 가동 틱 */
   runtimeTicks: number;
+  /** Phase 5: 내구도 0~100 (%) */
+  durability: number;
+  /** Phase 5: 고장 상태 — 생산 중단, 수리 필요 */
+  broken: boolean;
+  /** Phase 5: 업그레이드 레벨 1~3 */
+  level: 1 | 2 | 3;
+  /** Phase 5: 정격 전력 소비량 (kW, Lv1 기준) */
+  powerKw: number;
 }
 
 export interface CompanyState {
@@ -100,6 +110,10 @@ export interface CompanyState {
     rent: number;
     /** Phase 4: 시설·기계 설치 및 부지 확장 투자 (철거 환급 시 차감) */
     capital: number;
+    /** Phase 5: 설비 전력비 (가동 중 기계 실측 kWh × 단가) */
+    power: number;
+    /** Phase 5: 정비·수리비 + 일일 유지보수비 */
+    maintenance: number;
   };
 }
 
@@ -145,6 +159,8 @@ export interface InventoryState {
   rawMaterial: number;
   cutParts: number;
   finishedGoods: number;
+  /** Phase 5: 원자재 자동 발주 토글 (끄면 수동 발주만) */
+  autoOrder: boolean;
 }
 
 export interface ProductionState {
@@ -154,6 +170,16 @@ export interface ProductionState {
   batchesShipped: number;
   deliveriesReceived: number;
   lastBatchRevenue: number;
+  /** Phase 5: 품질 검사 무작위 판정 누적 불량품 수 */
+  defects: number;
+  /** Phase 5: 품질 검사 누적 수량 (불량 + 양품) */
+  inspected: number;
+  /** Phase 5: 수동 원자재 발주 횟수 */
+  manualOrders: number;
+  /** Phase 5: 누적 전력 소비량 (kWh) */
+  powerKwh: number;
+  /** Phase 5: 이번 정산 시간(1시간) 동안 누적한 kW·틱 (kWh 환산 전) */
+  powerKwTicks: number;
 }
 
 export interface FacilitiesState {
@@ -191,6 +217,44 @@ export interface FactoryEmpireState {
   expansion: ExpansionState;
 }
 
+/** Phase 5: 기계 상세 조작 정보 (수리·업그레이드) */
+export interface MachineOpsDetail {
+  machineId: string;
+  level: number;
+  maxLevel: number;
+  durability: number;
+  broken: boolean;
+  /** 현재 유효 전력 소비 (kW) */
+  powerKw: number;
+  /** Lv1 기준 정격 전력 (kW) */
+  basePowerKw: number;
+  /** 현재 불량률 (0~1) */
+  defectRate: number;
+  /** Lv1 · 내구도 100% 기준 불량률 (0~1) */
+  baseDefectRate: number;
+  repairCost: number;
+  repairDisabled: boolean;
+  repairReason?: string;
+  /** 최대 레벨이면 null */
+  upgradeCost: number | null;
+  upgradeDisabled: boolean;
+  upgradeReason?: string;
+  nextLevel: number | null;
+  /** 다음 레벨의 사이클 틱 (표시용) */
+  nextCycleTicks: number | null;
+  maintenancePerDay: number;
+}
+
+/** Phase 5: 원자재 입고 존 상세의 수동 발주·자동 발주 정보 */
+export interface ProcurementDetail {
+  autoOrder: boolean;
+  unitPrice: number;
+  rawQty: number;
+  rawCapacity: number;
+  buy50: { qty: number; cost: number; disabled: boolean; reason?: string };
+  buy100: { qty: number; cost: number; disabled: boolean; reason?: string };
+}
+
 /** 선택된 시설의 상세 패널 데이터 (selectors에서 생성) */
 export interface FacilityDetail {
   def: FacilityDef;
@@ -202,6 +266,8 @@ export interface FacilityDetail {
     id: "toggle-shutter" | "toggle-machine";
     label: string;
     targetId?: string;
+    disabled?: boolean;
+    reason?: string;
   };
   /** Phase 4: 설치한 시설·기계 철거 (50% 환급) */
   demolish?: {
@@ -210,6 +276,15 @@ export interface FacilityDetail {
     targetId: string;
     refund: number;
   };
+  /** Phase 5: 기계 수리·업그레이드 정보 */
+  machineOps?: MachineOpsDetail;
+  /** Phase 5: 원자재 입고 존 수동/자동 발주 정보 */
+  procurement?: ProcurementDetail;
+  /** Phase 5: 고장 경고 문구 */
+  warning?: string;
   /** Phase 4: 새로 설치한 시설 여부 */
   placed?: boolean;
 }
+
+/** Phase 5: 상세 패널에서 실행하는 조작 */
+export type DetailOpType = "repair" | "upgrade" | "buy-raw" | "toggle-auto-order";
