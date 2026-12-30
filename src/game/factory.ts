@@ -6,9 +6,10 @@
  * - 각 시설 그룹은 userData.selectableId 를 가지며 레이캐스트 선택 대상이 된다.
  */
 import * as THREE from "three";
-import { FACTORY_LAYOUT, PLACEMENT } from "@/lib/sim/constants";
+import { FACTORY_LAYOUT, PLACEABLES, PLACEMENT } from "@/lib/sim/constants";
+import { getBuildingBounds, getColumnXs } from "@/lib/sim/layout";
 import { getMachineStatus } from "@/lib/sim/selectors";
-import type { FactoryEmpireState, MachineState } from "@/lib/sim/types";
+import type { FactoryEmpireState, MachineState, PlaceableKind, PlacedObject } from "@/lib/sim/types";
 import type { Mats } from "./materials";
 import {
   createHangingSignTexture,
@@ -32,6 +33,10 @@ export interface FactoryBuild {
   setCutaway(on: boolean): void;
   isCutaway(): boolean;
   shutterOpenness(): number;
+  /** Phase 4: 부지 확장(동쪽/북쪽)을 3D 건물 셸에 실시간 반영 */
+  setExpansion(east: boolean, north: boolean): boolean;
+  getShellSize(): { width: number; depth: number; minX: number; maxX: number; minZ: number; maxZ: number };
+  getBuiltCount(): number;
 }
 
 function addBox(
@@ -199,168 +204,227 @@ export function buildFactory(mats: Mats): FactoryBuild {
 
   const B = FACTORY_LAYOUT.building;
 
-  /* ─────────────── 바닥 ─────────────── */
-  addPlane(group, 24.2, 16.2, mats.floor, 0, 0.01, 0, { rx: -Math.PI / 2, receive: true });
+  /* ─────────────── 건물 셸 (바닥·벽·지붕·철골·조명) — 부지 확장 시 실시간 재구축 ─────────────── */
+  const shellRoot = new THREE.Group();
+  shellRoot.name = "factory-shell";
+  group.add(shellRoot);
+  let shellCutaway: THREE.Object3D[] = [];
+  let shellEast = false;
+  let shellNorth = false;
+  let cutawayOn = false;
 
-  // 안전 보행 통로 (녹색 + 노랑 경계)
-  const W = FACTORY_LAYOUT.walkway;
-  addPlane(
-    group,
-    W.horizontal.x2 - W.horizontal.x1,
-    W.horizontal.z2 - W.horizontal.z1,
-    mats.walkwayH,
-    (W.horizontal.x1 + W.horizontal.x2) / 2,
-    0.02,
-    (W.horizontal.z1 + W.horizontal.z2) / 2,
-    { rx: -Math.PI / 2, receive: true },
-  );
-  addPlane(
-    group,
-    W.vertical.x2 - W.vertical.x1,
-    W.vertical.z2 - W.vertical.z1,
-    mats.walkwayV,
-    (W.vertical.x1 + W.vertical.x2) / 2,
-    0.021,
-    (W.vertical.z1 + W.vertical.z2) / 2,
-    { rx: -Math.PI / 2, receive: true },
-  );
-
-  // 생산 라인 위험 해칭 구역
-  const HZ = FACTORY_LAYOUT.hazardZones.production;
-  addPlane(group, HZ.x2 - HZ.x1, HZ.z2 - HZ.z1, mats.hazardZone, (HZ.x1 + HZ.x2) / 2, 0.018, (HZ.z1 + HZ.z2) / 2, {
-    rx: -Math.PI / 2,
-    receive: true,
-  });
-
-  /* ─────────────── 벽 · 지붕 · 철골 ─────────────── */
-  wallBox(group, 24.6, 7, 0.3, "+z", mats, 0, 3.5, -8);
-  wallBox(group, 0.3, 7, 16.6, "+x", mats, -12, 3.5, 0);
-  wallBox(group, 0.3, 7, 16.6, "-x", mats, 12, 3.5, 0);
-
-  // 남벽 (셔터 개구부 + 상인방) — 관리 카메라 컷어웨이에서 숨김
-  const southWall = new THREE.Group();
-  {
-    const leftW = 3.5 - -12.15; // 15.65
-    const rightW = 12.15 - 8.5; // 3.65
-    const outer = mats.wallOuter;
-    const mk = (w: number, h: number, x: number, y: number, innerIdx: number) => {
-      const faces: THREE.Material[] = [outer, outer, outer, outer, outer, outer];
-      faces[innerIdx] = mats.wallInner; // -z 면이 실내
-      addBox(southWall, w, h, 0.3, faces, x, y, 8);
-    };
-    mk(leftW, 7, -12.15 + leftW / 2, 3.5, 5);
-    mk(rightW, 7, 8.5 + rightW / 2, 3.5, 5);
-    mk(5.0, 2.4, 6.0, 5.8, 5); // 셔터 상인방
-    // 외벽 간판 띠 (파사드)
-    addBox(southWall, 11.4, 1.5, 0.14, mats.machineBlue, 6.05, 5.62, 8.2);
-    addSign(southWall, "한빛정밀 제1공장", 10.6, 1.2, 6.05, 5.62, 8.285, {
-      w: 1536,
-      h: 192,
-      bg: "#0d2c58",
-      bg2: "#16407c",
-      fg: "#ffffff",
-      accent: "#f2bf2c",
-      sub: "HANBIT PRECISION · FACTORY 1",
-      subColor: "#f2bf2c",
-      fontSize: 90,
+  const disposeGeometries = (root: THREE.Object3D) => {
+    root.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (mesh.isMesh && mesh.geometry) mesh.geometry.dispose();
     });
-  }
-  group.add(southWall);
-  markCutaway(southWall);
+  };
 
-  // 지붕 그룹 (컷어웨이에서 숨김)
-  const roofGroup = new THREE.Group();
-  {
-    addBox(roofGroup, 24.9, 0.22, 16.9, mats.roof, 0, 7.42, 0);
-    // 파라펫
-    addBox(roofGroup, 24.9, 0.35, 0.18, mats.roof, 0, 7.68, -8.36);
-    addBox(roofGroup, 24.9, 0.35, 0.18, mats.roof, 0, 7.68, 8.36);
-    addBox(roofGroup, 0.18, 0.35, 16.9, mats.roof, -12.36, 7.68, 0);
-    addBox(roofGroup, 0.18, 0.35, 16.9, mats.roof, 12.36, 7.68, 0);
-    // 옥상 실외기 2대
-    for (const [ax, az] of [
-      [-6.0, -3.2],
-      [5.2, 2.4],
-    ] as const) {
-      addBox(roofGroup, 2.2, 0.85, 1.5, mats.steel, ax, 7.96, az);
-      addCyl(roofGroup, 0.45, 0.45, 0.1, 16, mats.darkMetal, ax, 8.42, az);
+  const rebuildShell = (east: boolean, north: boolean) => {
+    for (const child of [...shellRoot.children]) {
+      disposeGeometries(child);
+      shellRoot.remove(child);
     }
-    // 채광창 (실내에서 보면 밝게 빛남)
-    const skyMat = new THREE.MeshStandardMaterial({
-      color: 0xd9ecff,
-      emissive: 0xcfe6ff,
-      emissiveIntensity: 0.9,
-      roughness: 0.2,
-      metalness: 0.0,
-    });
-    addPlane(roofGroup, 2.2, 11.5, skyMat, -4.2, 7.27, 0, { rx: Math.PI / 2, receive: false });
-    addPlane(roofGroup, 2.2, 11.5, skyMat, 4.4, 7.27, 0, { rx: Math.PI / 2, receive: false });
-  }
-  group.add(roofGroup);
-  markCutaway(roofGroup);
+    shellCutaway = [];
+    const B = getBuildingBounds({ east, north });
+    const W = B.width;
+    const D = B.depth;
+    const cx = (B.minX + B.maxX) / 2;
+    const cz = (B.minZ + B.maxZ) / 2;
+    const minX = B.minX;
+    const maxX = B.maxX;
+    const minZ = B.minZ;
+    const maxZ = B.maxZ;
 
-  // 철골 트러스 · 퍼린 (컷어웨이에서 숨김)
-  const trussGroup = new THREE.Group();
-  {
-    for (const tx of [-9, -3, 3, 9]) {
-      addBox(trussGroup, 0.16, 0.16, 15.7, mats.truss, tx, 6.15, 0);
-      addBox(trussGroup, 0.16, 0.16, 15.7, mats.truss, tx, 6.92, 0);
-      for (let i = 0; i < 6; i++) {
-        const tz = -6.5 + i * 2.6;
-        addBox(trussGroup, 0.08, 0.08, 1.7, mats.truss, tx, 6.53, tz, { rx: i % 2 === 0 ? 0.47 : -0.47 });
+    /* 바닥 */
+    addPlane(shellRoot, W + 0.2, D + 0.2, mats.floor, cx, 0.01, cz, { rx: -Math.PI / 2, receive: true });
+
+    // 안전 보행 통로 (녹색 + 노랑 경계) — 기본 위치 고정
+    const WK = FACTORY_LAYOUT.walkway;
+    addPlane(
+      shellRoot,
+      WK.horizontal.x2 - WK.horizontal.x1,
+      WK.horizontal.z2 - WK.horizontal.z1,
+      mats.walkwayH,
+      (WK.horizontal.x1 + WK.horizontal.x2) / 2,
+      0.02,
+      (WK.horizontal.z1 + WK.horizontal.z2) / 2,
+      { rx: -Math.PI / 2, receive: true },
+    );
+    addPlane(
+      shellRoot,
+      WK.vertical.x2 - WK.vertical.x1,
+      WK.vertical.z2 - WK.vertical.z1,
+      mats.walkwayV,
+      (WK.vertical.x1 + WK.vertical.x2) / 2,
+      0.021,
+      (WK.vertical.z1 + WK.vertical.z2) / 2,
+      { rx: -Math.PI / 2, receive: true },
+    );
+
+    // 생산 라인 위험 해칭 구역
+    const HZ = FACTORY_LAYOUT.hazardZones.production;
+    addPlane(shellRoot, HZ.x2 - HZ.x1, HZ.z2 - HZ.z1, mats.hazardZone, (HZ.x1 + HZ.x2) / 2, 0.018, (HZ.z1 + HZ.z2) / 2, {
+      rx: -Math.PI / 2,
+      receive: true,
+    });
+
+    // 증축 구역 바닥 경계선 (기존 외벽이 있던 자리 — 노란 확장 구분선)
+    if (east) {
+      addPlane(shellRoot, 0.12, D - 0.7, mats.yellowPaint, 12.0, 0.022, cz, { rx: -Math.PI / 2, receive: true });
+    }
+    if (north) {
+      addPlane(shellRoot, W - 0.7, 0.12, mats.hazardStripe, cx, 0.022, -8.0, { rx: -Math.PI / 2, receive: true });
+    }
+
+    /* 벽 */
+    wallBox(shellRoot, W + 0.6, 7, 0.3, "+z", mats, cx, 3.5, minZ);
+    wallBox(shellRoot, 0.3, 7, D + 0.6, "+x", mats, minX, 3.5, cz);
+    wallBox(shellRoot, 0.3, 7, D + 0.6, "-x", mats, maxX, 3.5, cz);
+
+    // 남벽 (셔터 개구부 + 상인방) — 관리 카메라 컷어웨이에서 숨김
+    const southWall = new THREE.Group();
+    {
+      const leftW = 3.5 - (minX - 0.15);
+      const rightW = maxX + 0.15 - 8.5;
+      const outer = mats.wallOuter;
+      const mk = (w: number, h: number, x: number, y: number, innerIdx: number) => {
+        const faces: THREE.Material[] = [outer, outer, outer, outer, outer, outer];
+        faces[innerIdx] = mats.wallInner;
+        addBox(southWall, w, h, 0.3, faces, x, y, maxZ);
+      };
+      mk(leftW, 7, minX - 0.15 + leftW / 2, 3.5, 5);
+      mk(rightW, 7, 8.5 + rightW / 2, 3.5, 5);
+      mk(5.0, 2.4, 6.0, 5.8, 5); // 셔터 상인방
+      // 외벽 간판 띠 (파사드)
+      addBox(southWall, 11.4, 1.5, 0.14, mats.machineBlue, 6.05, 5.62, maxZ + 0.2);
+      addSign(southWall, "한빛정밀 제1공장", 10.6, 1.2, 6.05, 5.62, maxZ + 0.285, {
+        w: 1536,
+        h: 192,
+        bg: "#0d2c58",
+        bg2: "#16407c",
+        fg: "#ffffff",
+        accent: "#f2bf2c",
+        sub: "HANBIT PRECISION · FACTORY 1",
+        subColor: "#f2bf2c",
+        fontSize: 90,
+      });
+    }
+    shellRoot.add(southWall);
+    shellCutaway.push(southWall);
+
+    // 지붕 그룹 (컷어웨이에서 숨김)
+    const roofGroup = new THREE.Group();
+    {
+      addBox(roofGroup, W + 0.9, 0.22, D + 0.9, mats.roof, cx, 7.42, cz);
+      addBox(roofGroup, W + 0.9, 0.35, 0.18, mats.roof, cx, 7.68, minZ - 0.36);
+      addBox(roofGroup, W + 0.9, 0.35, 0.18, mats.roof, cx, 7.68, maxZ + 0.36);
+      addBox(roofGroup, 0.18, 0.35, D + 0.9, mats.roof, minX - 0.36, 7.68, cz);
+      addBox(roofGroup, 0.18, 0.35, D + 0.9, mats.roof, maxX + 0.36, 7.68, cz);
+      // 옥상 실외기 (증축 시 추가)
+      const acUnits: [number, number][] = [
+        [-6.0, -3.2],
+        [5.2, 2.4],
+      ];
+      if (east) acUnits.push([16.0, -3.0], [16.0, 4.2]);
+      if (north) acUnits.push([-6.0, -11.5], [4.0, -11.5]);
+      for (const [ax, az] of acUnits) {
+        addBox(roofGroup, 2.2, 0.85, 1.5, mats.steel, ax, 7.96, az);
+        addCyl(roofGroup, 0.45, 0.45, 0.1, 16, mats.darkMetal, ax, 8.42, az);
       }
-      addBox(trussGroup, 0.1, 0.82, 0.1, mats.truss, tx, 6.53, -7.8);
-      addBox(trussGroup, 0.1, 0.82, 0.1, mats.truss, tx, 6.53, 7.8);
-    }
-    for (const pz of [-6, -3, 0, 3, 6]) {
-      addBox(trussGroup, 24.2, 0.1, 0.1, mats.truss, 0, 7.07, pz);
-    }
-  }
-  group.add(trussGroup);
-  markCutaway(trussGroup);
-
-  // 천장 조명 (컷어웨이에서 숨김)
-  const ceilingGroup = new THREE.Group();
-  {
-    const tubeMat = new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      emissive: 0xffffff,
-      emissiveIntensity: 1.9,
-      roughness: 0.4,
-    });
-    for (const lx of [-7, 0, 6.5]) {
-      for (const lz of [-3.5, 2.5]) {
-        addBox(ceilingGroup, 2.4, 0.07, 0.26, mats.darkMetal, lx, 5.74, lz, { cast: false });
-        addBox(ceilingGroup, 2.2, 0.04, 0.16, tubeMat, lx, 5.68, lz, { cast: false, receive: false });
-        addBox(ceilingGroup, 0.04, 0.5, 0.04, mats.darkMetal, lx - 0.9, 6.0, lz, { cast: false });
-        addBox(ceilingGroup, 0.04, 0.5, 0.04, mats.darkMetal, lx + 0.9, 6.0, lz, { cast: false });
+      // 채광창 (실내에서 보면 밝게 빛남)
+      const skyMat = new THREE.MeshStandardMaterial({
+        color: 0xd9ecff,
+        emissive: 0xcfe6ff,
+        emissiveIntensity: 0.9,
+        roughness: 0.2,
+        metalness: 0.0,
+      });
+      const skyXs = [-4.2, 4.4];
+      if (east) skyXs.push(15.5);
+      const skyLen = Math.max(6, D - 4.5);
+      for (const sx of skyXs) {
+        addPlane(roofGroup, 2.2, skyLen, skyMat, sx, 7.27, cz, { rx: Math.PI / 2, receive: false });
       }
     }
-  }
-  group.add(ceilingGroup);
-  markCutaway(ceilingGroup);
+    shellRoot.add(roofGroup);
+    shellCutaway.push(roofGroup);
 
-  // 철골 기둥 (항상 표시)
-  for (const cx of PLACEMENT.columns) {
-    for (const [cz, cy] of [
-      [-7.72, 3.5],
-      [7.72, 3.5],
-    ] as const) {
-      addBox(group, 0.36, 7.0, 0.36, mats.column, cx, cy, cz);
-      addBox(group, 0.54, 0.16, 0.54, mats.darkMetal, cx, 0.08, cz);
+    // 철골 트러스 · 퍼린 (컷어웨이에서 숨김)
+    const trussGroup = new THREE.Group();
+    {
+      const trussXs = [-9, -3, 3, 9];
+      if (east) trussXs.push(15);
+      const span = D - 0.3;
+      for (const tx of trussXs) {
+        addBox(trussGroup, 0.16, 0.16, span, mats.truss, tx, 6.15, cz);
+        addBox(trussGroup, 0.16, 0.16, span, mats.truss, tx, 6.92, cz);
+        const nDiag = Math.max(4, Math.round(span / 2.6));
+        for (let i = 0; i < nDiag; i++) {
+          const tz = minZ + 1.5 + (i * (span - 1.2)) / Math.max(1, nDiag - 1);
+          addBox(trussGroup, 0.08, 0.08, 1.7, mats.truss, tx, 6.53, tz, { rx: i % 2 === 0 ? 0.47 : -0.47 });
+        }
+        addBox(trussGroup, 0.1, 0.82, 0.1, mats.truss, tx, 6.53, minZ + 0.2);
+        addBox(trussGroup, 0.1, 0.82, 0.1, mats.truss, tx, 6.53, maxZ - 0.2);
+      }
+      const purlinZs: number[] = [];
+      for (let pz = minZ + 2; pz <= maxZ - 2 + 1e-6; pz += 3) purlinZs.push(pz);
+      for (const pz of purlinZs) {
+        addBox(trussGroup, W + 0.2, 0.1, 0.1, mats.truss, cx, 7.07, pz);
+      }
     }
-  }
+    shellRoot.add(trussGroup);
+    shellCutaway.push(trussGroup);
 
-  // 북벽 안전 배너 (기둥 사이 중앙 배치)
-  addSign(group, "안전제일 · 품질 우선 · 납기 준수", 4.6, 0.92, -5.3, 4.55, -7.82, {
-    w: 1280,
-    h: 240,
-    bg: "#e9b422",
-    bg2: "#f6c939",
-    fg: "#15202b",
-    accent: "#15202b",
-    fontSize: 88,
-  });
+    // 천장 조명 (컷어웨이에서 숨김)
+    const ceilingGroup = new THREE.Group();
+    {
+      const tubeMat = new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        emissive: 0xffffff,
+        emissiveIntensity: 1.9,
+        roughness: 0.4,
+      });
+      const lightXs = [-7, 0, 6.5];
+      const lightZs = [-3.5, 2.5];
+      if (east) lightXs.push(13.0, 17.5);
+      if (north) lightZs.push(-11.0);
+      for (const lx of lightXs) {
+        for (const lz of lightZs) {
+          addBox(ceilingGroup, 2.4, 0.07, 0.26, mats.darkMetal, lx, 5.74, lz, { cast: false });
+          addBox(ceilingGroup, 2.2, 0.04, 0.16, tubeMat, lx, 5.68, lz, { cast: false, receive: false });
+          addBox(ceilingGroup, 0.04, 0.5, 0.04, mats.darkMetal, lx - 0.9, 6.0, lz, { cast: false });
+          addBox(ceilingGroup, 0.04, 0.5, 0.04, mats.darkMetal, lx + 0.9, 6.0, lz, { cast: false });
+        }
+      }
+    }
+    shellRoot.add(ceilingGroup);
+    shellCutaway.push(ceilingGroup);
+
+    // 철골 기둥 (항상 표시) — 확장 시 외벽 라인·증축 구역에 추가
+    for (const tx of getColumnXs({ east, north })) {
+      for (const cz2 of [minZ + 0.28, maxZ - 0.28]) {
+        addBox(shellRoot, 0.36, 7.0, 0.36, mats.column, tx, 3.5, cz2);
+        addBox(shellRoot, 0.54, 0.16, 0.54, mats.darkMetal, tx, 0.08, cz2);
+      }
+    }
+
+    // 북벽 안전 배너 (확장 시 북벽을 따라 이동)
+    addSign(shellRoot, "안전제일 · 품질 우선 · 납기 준수", 4.6, 0.92, -5.3, 4.55, minZ + 0.18, {
+      w: 1280,
+      h: 240,
+      bg: "#e9b422",
+      bg2: "#f6c939",
+      fg: "#15202b",
+      accent: "#15202b",
+      fontSize: 88,
+    });
+
+    // 컷어웨이 상태 즉시 반영
+    for (const o of [...cutawayHide, ...shellCutaway]) o.visible = !cutawayOn;
+  };
+
+  rebuildShell(false, false);
 
   /* ─────────────── 대형 셔터 출입문 ─────────────── */
   const shutterRoot = new THREE.Group();
@@ -910,11 +974,193 @@ export function buildFactory(mats: Mats): FactoryBuild {
   group.add(benchRoot);
   markPickable(benchRoot, "workbench-1");
 
+  /* ─────────────── Phase 4: 설치물(시설·기계) 3D 모델 동기화 ─────────────── */
+  const builtRoot = new THREE.Group();
+  builtRoot.name = "built-structures";
+  group.add(builtRoot);
+  const builtModels = new Map<string, { group: THREE.Group; beacon?: THREE.MeshStandardMaterial; kind: PlaceableKind }>();
+  const builtSigRef = { sig: "" };
+
+  function makeBeacon(parent: THREE.Object3D, x: number, y: number, z: number): THREE.MeshStandardMaterial {
+    addCyl(parent, 0.025, 0.025, 0.24, 8, mats.darkMetal, x, y - 0.2, z);
+    const bm = new THREE.MeshStandardMaterial({ color: 0x29d67a, emissive: 0x29d67a, emissiveIntensity: 1.5, roughness: 0.3 });
+    addCyl(parent, 0.08, 0.09, 0.18, 12, bm, x, y, z, { cast: false });
+    return bm;
+  }
+
+  function makeMachineModel(kind: PlaceableKind, w: number, d: number, h: number): THREE.Group {
+    const g = new THREE.Group();
+    addBox(g, w, 0.2, d, mats.hazardStripe, 0, 0.1, 0);
+    addBox(g, w - 0.1, 0.1, d - 0.1, mats.darkMetal, 0, 0.25, 0);
+    if (kind === "cutter" || kind === "cnc") {
+      addBox(g, w - 0.1, 1.5, 0.55, kind === "cnc" ? mats.machineWhite : mats.machineBlue, 0, 1.05, -d / 2 + 0.3);
+      addBox(g, 0.55, 2.1, d - 0.5, mats.machinePanel, -w / 2 + 0.3, 1.4, -0.15);
+      addBox(g, 0.55, 2.1, d - 0.5, mats.machinePanel, w / 2 - 0.3, 1.4, -0.15);
+      addBox(g, w, 0.38, d - 0.55, mats.machineWhite, 0, 2.45, -0.1);
+      addBox(g, w + 0.04, 0.1, d - 0.5, kind === "cnc" ? mats.machineBlue : mats.machineOrange, 0, 2.26, -0.1);
+      addBox(g, 1.2, 0.7, d - 0.75, mats.darkMetal, 0, 0.62, 0.15);
+      addBox(g, 1.0, 0.03, d - 0.95, mats.steel, 0, 0.99, 0.15, { cast: false });
+      addBox(g, 0.32, 0.34, 0.32, mats.machineOrange, 0, 1.75, 0.15);
+      if (kind === "cnc") {
+        addPlane(g, 0.7, 0.4, mats.screen, 0, 1.55, -d / 2 + 0.58, { receive: false });
+      }
+    } else if (kind === "press") {
+      addBox(g, 0.5, h - 0.3, d - 0.4, mats.machineBlue, -w / 2 + 0.3, (h - 0.3) / 2 + 0.2, -0.05);
+      addBox(g, 0.5, h - 0.3, d - 0.4, mats.machineBlue, w / 2 - 0.3, (h - 0.3) / 2 + 0.2, -0.05);
+      addBox(g, w - 0.15, 0.55, d - 0.3, mats.machineWhite, 0, h - 0.35, -0.05);
+      addBox(g, w - 0.3, 0.16, d - 0.5, mats.machineOrange, 0, 1.35, 0);
+      addBox(g, 0.8, 0.5, 0.8, mats.darkMetal, 0, 0.6, 0.1);
+      addBox(g, 0.5, 0.5, 0.6, mats.steel, 0, 1.15, 0.1);
+    } else {
+      // assembler
+      addBox(g, w - 0.1, 1.12, 1.1, mats.machineWhite, 0, 0.88, -0.32);
+      addBox(g, w - 0.06, 0.18, 1.14, mats.machineOrange, 0, 1.38, -0.32);
+      addBox(g, w - 0.1, 1.35, 0.24, mats.machineBlue, 0, 2.02, -0.82);
+      addBox(g, 0.75, 0.42, 0.9, mats.darkMetal, -1.05, 0.48, 0.38);
+      addBox(g, 0.75, 0.42, 0.9, mats.darkMetal, 1.05, 0.48, 0.38);
+      addCyl(g, 0.24, 0.28, 0.36, 16, mats.darkMetal, 0, 0.45, 0.36);
+      addBox(g, 0.16, 0.14, 0.86, mats.machineWhite, 0, 1.78, 0.14);
+      addBox(g, 0.13, 0.12, 0.62, mats.machineWhite, 0, 1.72, 0.95);
+      addBox(g, 0.2, 0.08, 0.16, mats.machineOrange, 0, 1.55, 1.28);
+      addCyl(g, 0.16, 0.2, 0.34, 16, mats.machineOrange, 0, 1.4, -0.28);
+    }
+    makeBeacon(g, -w / 2 + 0.5, h - 0.05, -d / 2 + 0.35);
+    return g;
+  }
+
+  function makePackagerModel(): THREE.Group {
+    const g = new THREE.Group();
+    addBox(g, 2.4, 0.2, 1.8, mats.hazardStripe, 0, 0.1, 0);
+    addBox(g, 2.2, 1.2, 1.4, mats.machineWhite, 0, 0.85, -0.1);
+    addBox(g, 2.26, 0.16, 1.46, mats.machineBlue, 0, 1.52, -0.1);
+    addBox(g, 1.1, 0.16, 1.0, mats.darkMetal, 0, 1.72, 0.05);
+    addBox(g, 0.8, 0.3, 0.6, mats.productBox, 0.65, 0.86, 0.62);
+    addBox(g, 0.7, 0.3, 0.5, mats.cardboard, -0.65, 0.86, 0.62);
+    addPlane(g, 0.55, 0.34, mats.screen, 0, 1.12, 0.612, { receive: false });
+    makeBeacon(g, 0.9, 1.82, -0.7);
+    return g;
+  }
+
+  function makeRackModel(): THREE.Group {
+    const g = new THREE.Group();
+    for (const [px, pz] of [
+      [-1.15, -0.4],
+      [1.15, -0.4],
+      [-1.15, 0.4],
+      [1.15, 0.4],
+    ] as const) {
+      addBox(g, 0.08, 2.05, 0.08, mats.machineOrange, px, 1.02, pz);
+    }
+    for (const sy of [0.36, 1.06, 1.76]) {
+      addBox(g, 2.4, 0.06, 0.9, mats.steel, 0, sy, 0);
+    }
+    for (let i = 0; i < 4; i++) {
+      addBox(g, 0.9, 0.05, 0.66, mats.steel, -0.65, 0.43, 0, { cast: false });
+      addBox(g, 0.72, 0.46, 0.6, mats.cardboard, -0.65, 0.78, 0);
+      addBox(g, 0.72, 0.46, 0.6, mats.cardboard, 0.55, 1.36, 0);
+    }
+    addBox(g, 0.66, 0.46, 0.58, mats.cardboard, 0.35, 1.0, 0.02, { cast: false });
+    return g;
+  }
+
+  function makeBenchModel(): THREE.Group {
+    const g = new THREE.Group();
+    addBox(g, 2.4, 0.08, 0.85, mats.wood, 0, 0.9, 0);
+    for (const [lx, lz] of [
+      [-1.14, -0.35],
+      [1.14, -0.35],
+      [-1.14, 0.35],
+      [1.14, 0.35],
+    ] as const) {
+      addBox(g, 0.07, 0.86, 0.07, mats.steel, lx, 0.43, lz);
+    }
+    addBox(g, 2.3, 0.04, 0.7, mats.steel, 0, 0.3, 0);
+    addBox(g, 0.22, 0.12, 0.26, mats.darkMetal, -0.9, 1.0, 0.1);
+    addBox(g, 0.5, 0.28, 0.26, mats.redPaint, 0.75, 1.08, 0.05);
+    for (let i = 0; i < 3; i++) {
+      addBox(g, 0.3, 0.2, 0.34, mats.machineBlue, -0.35 + i * 0.36, 1.04, -0.16);
+    }
+    return g;
+  }
+
+  function makeVendingModel(): THREE.Group {
+    const g = new THREE.Group();
+    addBox(g, 0.95, 1.9, 0.7, mats.darkMetal, 0, 0.95, 0);
+    addPlane(g, 0.82, 1.5, mats.vending, 0, 1.05, 0.352, { receive: false });
+    addBox(g, 0.7, 0.18, 0.05, mats.darkMetal, 0, 0.24, 0.36);
+    return g;
+  }
+
+  const builtModelBuilders: Record<PlaceableKind, () => THREE.Group> = {
+    cutter: () => makeMachineModel("cutter", 3.0, 2.0, 2.75),
+    press: () => makeMachineModel("press", 2.2, 2.0, 2.9),
+    cnc: () => makeMachineModel("cnc", 2.6, 2.2, 2.8),
+    assembler: () => makeMachineModel("assembler", 3.0, 2.0, 2.85),
+    packager: () => makePackagerModel(),
+    rack: () => makeRackModel(),
+    workbench: () => makeBenchModel(),
+    vending: () => makeVendingModel(),
+  };
+
+  const findBeaconMat = (root: THREE.Object3D): THREE.MeshStandardMaterial | undefined => {
+    let found: THREE.MeshStandardMaterial | undefined;
+    root.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (found || !mesh.isMesh) return;
+      const mm = mesh.material as THREE.MeshStandardMaterial;
+      if (!mm || !mm.emissive) return;
+      const hex = mm.emissive.getHex();
+      if (hex === 0x29d67a) found = mm;
+    });
+    return found;
+  };
+
+  const syncBuilt = (s: FactoryEmpireState) => {
+    const sig = s.built.map((b) => `${b.id}:${b.kind}@${b.x},${b.z}:${b.rot}`).join("|");
+    if (sig === builtSigRef.sig) return;
+    builtSigRef.sig = sig;
+    const wanted = new Map(s.built.map((b) => [b.id, b]));
+    for (const [id, m] of [...builtModels.entries()]) {
+      if (wanted.has(id)) continue;
+      builtRoot.remove(m.group);
+      disposeGeometries(m.group);
+      const idx = pickables.indexOf(m.group);
+      if (idx >= 0) pickables.splice(idx, 1);
+      builtModels.delete(id);
+    }
+    for (const b of s.built) {
+      if (builtModels.has(b.id)) continue;
+      const builder = builtModelBuilders[b.kind];
+      if (!builder) continue;
+      const g = builder();
+      g.position.set(b.x, 0, b.z);
+      g.rotation.y = (b.rot * Math.PI) / 2;
+      g.userData.selectableId = b.id;
+      builtRoot.add(g);
+      pickables.push(g);
+      builtModels.set(b.id, { group: g, beacon: findBeaconMat(g), kind: b.kind });
+    }
+  };
+
+
   /* ─────────────── 동적 업데이트 ─────────────── */
-  let cutawayOn = false;
   let openness = 0;
 
   const update = (s: FactoryEmpireState, dt: number, timeSec: number) => {
+    syncBuilt(s);
+    // 설치한 기계 비컨 상태 표시
+    for (const b of s.built) {
+      const mm = builtModels.get(b.id);
+      if (!mm || !mm.beacon) continue;
+      let status: string = b.enabled ? "running" : "off";
+      if (b.machineId) {
+        const ms = s.machines.find((x) => x.id === b.machineId);
+        if (ms) status = getMachineStatus(s, ms).status;
+      }
+      mm.beacon.emissive.setHex(status === "running" ? 0x29d67a : status === "off" ? 0xff3b30 : 0xffb020);
+      mm.beacon.color.copy(mm.beacon.emissive);
+      mm.beacon.emissiveIntensity = status === "running" ? 1.5 + 0.5 * Math.sin(timeSec * 6) : 1.5;
+    }
     // 셔터 개폐 애니메이션
     const target = s.facilities.shutterOpen ? 1 : 0;
     const k = Math.min(1, dt * 6.5);
@@ -974,6 +1220,15 @@ export function buildFactory(mats: Mats): FactoryBuild {
   const setCutaway = (on: boolean) => {
     cutawayOn = on;
     for (const obj of cutawayHide) obj.visible = !on;
+    for (const obj of shellCutaway) obj.visible = !on;
+  };
+
+  const setExpansion = (east: boolean, north: boolean): boolean => {
+    if (east === shellEast && north === shellNorth) return false;
+    shellEast = east;
+    shellNorth = north;
+    rebuildShell(east, north);
+    return true;
   };
 
   return {
@@ -983,5 +1238,11 @@ export function buildFactory(mats: Mats): FactoryBuild {
     setCutaway,
     isCutaway: () => cutawayOn,
     shutterOpenness: () => openness,
+    setExpansion,
+    getShellSize: () => {
+      const b = getBuildingBounds({ east: shellEast, north: shellNorth });
+      return { width: b.width, depth: b.depth, minX: b.minX, maxX: b.maxX, minZ: b.minZ, maxZ: b.maxZ };
+    },
+    getBuiltCount: () => builtModels.size,
   };
 }

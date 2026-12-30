@@ -2,6 +2,7 @@
 
 import { BOTTOM_MENUS } from "@/lib/sim/constants";
 import { Icon, type IconName } from "./Icons";
+import type { LayoutMode } from "./TopBar";
 
 export type BottomMenuId = "company" | "finance" | "contacts" | "logistics" | "stats" | "settings";
 
@@ -16,41 +17,88 @@ const BOTTOM_ICONS: Record<BottomMenuId, IconName> = {
 
 export default function BottomBar({
   isMobile,
+  layout,
   activeModal,
   onOpen,
 }: {
   isMobile: boolean;
+  layout?: LayoutMode;
   activeModal: BottomMenuId | null;
   onOpen: (id: BottomMenuId) => void;
 }) {
+  /* 모바일 가로(기본): 슬림 1줄 하단 바 + 하단 안전영역 */
+  if (layout === "landscape") {
+    return (
+      <nav
+        data-testid="bottom-bar"
+        data-layout="landscape"
+        className="glass pointer-events-auto absolute inset-x-0 bottom-0 z-40 flex flex-col rounded-none border-x-0 border-b-0"
+        style={{
+          paddingBottom: "env(safe-area-inset-bottom)",
+          paddingLeft: "env(safe-area-inset-left)",
+          paddingRight: "env(safe-area-inset-right)",
+        }}
+        aria-label="하단 메뉴"
+      >
+        <div className="flex h-[38px] items-stretch">
+          {BOTTOM_MENUS.map((m) => {
+            const id = m.id as BottomMenuId;
+            const active = activeModal === id;
+            return (
+              <button
+                key={id}
+                data-testid={`bottom-${id}`}
+                onClick={() => onOpen(id)}
+                className={`hud-btn relative flex flex-1 flex-row items-center justify-center gap-1 text-[10px] font-semibold ${
+                  active ? "text-[var(--amber)]" : "text-[var(--muted)]"
+                }`}
+              >
+                {active && <span className="absolute top-0 h-[2px] w-6 rounded-full bg-[var(--amber)]" />}
+                <Icon name={BOTTOM_ICONS[id]} size={15} />
+                <span className="leading-none">{m.label}</span>
+                {m.plannedPhase && (
+                  <span className="absolute right-1.5 top-1 h-1.5 w-1.5 rounded-full bg-[var(--amber)]/80" title={`Phase ${m.plannedPhase} 예정 기능 포함`} />
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+    );
+  }
+
   if (isMobile) {
     return (
       <nav
         data-testid="bottom-bar"
-        className="glass pointer-events-auto absolute inset-x-0 bottom-0 z-40 flex h-[56px] items-stretch rounded-none border-x-0 border-b-0"
+        data-layout="portrait"
+        className="glass pointer-events-auto absolute inset-x-0 bottom-0 z-40 flex flex-col rounded-none border-x-0 border-b-0"
+        style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
         aria-label="하단 메뉴"
       >
-        {BOTTOM_MENUS.map((m) => {
-          const id = m.id as BottomMenuId;
-          const active = activeModal === id;
-          return (
-            <button
-              key={id}
-              data-testid={`bottom-${id}`}
-              onClick={() => onOpen(id)}
-              className={`hud-btn relative flex flex-1 flex-col items-center justify-center gap-0.5 text-[9.5px] font-semibold ${
-                active ? "text-[var(--amber)]" : "text-[var(--muted)]"
-              }`}
-            >
-              {active && <span className="absolute top-0 h-[2px] w-6 rounded-full bg-[var(--amber)]" />}
-              <Icon name={BOTTOM_ICONS[id]} size={18} />
-              <span className="leading-none">{m.label}</span>
-              {m.plannedPhase && (
-                <span className="absolute right-1.5 top-1 h-1.5 w-1.5 rounded-full bg-[var(--amber)]/80" title={`Phase ${m.plannedPhase} 예정 기능 포함`} />
-              )}
-            </button>
-          );
-        })}
+        <div className="flex h-[56px] items-stretch">
+          {BOTTOM_MENUS.map((m) => {
+            const id = m.id as BottomMenuId;
+            const active = activeModal === id;
+            return (
+              <button
+                key={id}
+                data-testid={`bottom-${id}`}
+                onClick={() => onOpen(id)}
+                className={`hud-btn relative flex flex-1 flex-col items-center justify-center gap-0.5 text-[9.5px] font-semibold ${
+                  active ? "text-[var(--amber)]" : "text-[var(--muted)]"
+                }`}
+              >
+                {active && <span className="absolute top-0 h-[2px] w-6 rounded-full bg-[var(--amber)]" />}
+                <Icon name={BOTTOM_ICONS[id]} size={18} />
+                <span className="leading-none">{m.label}</span>
+                {m.plannedPhase && (
+                  <span className="absolute right-1.5 top-1 h-1.5 w-1.5 rounded-full bg-[var(--amber)]/80" title={`Phase ${m.plannedPhase} 예정 기능 포함`} />
+                )}
+              </button>
+            );
+          })}
+        </div>
       </nav>
     );
   }
@@ -58,6 +106,7 @@ export default function BottomBar({
   return (
     <nav
       data-testid="bottom-bar"
+      data-layout="desktop"
       className="glass pointer-events-auto absolute inset-x-0 bottom-0 z-30 flex h-[58px] items-center justify-center gap-1 rounded-none border-x-0 border-b-0 px-3"
       aria-label="하단 메뉴"
     >
@@ -96,7 +145,7 @@ export default function BottomBar({
       </div>
       <div className="absolute right-4 hidden items-center gap-2 text-[11px] text-[var(--dim)] xl:flex">
         <span className="h-2 w-2 animate-blink rounded-full bg-[var(--good)]" />
-        <span>Phase 1~3 구현 · v0.3.0</span>
+        <span>Phase 1~4 구현 · v0.4.0</span>
       </div>
     </nav>
   );

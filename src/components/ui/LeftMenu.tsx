@@ -1,6 +1,19 @@
 "use client";
 
-import { COMPANY_INITIAL, ECONOMY, FACILITIES, LEFT_MENUS, PRODUCT, type LeftMenuDef } from "@/lib/sim/constants";
+import {
+  COMPANY_INITIAL,
+  ECONOMY,
+  EXPANSIONS,
+  FACILITIES,
+  getMachineStage,
+  LEFT_MENUS,
+  PLACEABLES,
+  PLACEABLE_KINDS,
+  PRODUCT,
+  type LeftMenuDef,
+} from "@/lib/sim/constants";
+import { getBuildingBounds } from "@/lib/sim/layout";
+import { getFacilityDef } from "@/lib/sim/construction";
 import { formatDurationMinutes, formatNumber, formatWon } from "@/lib/sim/format";
 import {
   getMachineProgress,
@@ -8,8 +21,9 @@ import {
   getThroughputPerHour,
   getUnitMargin,
 } from "@/lib/sim/selectors";
-import type { FactoryEmpireState, Tone } from "@/lib/sim/types";
+import type { ExpansionSide, FactoryEmpireState, PlaceableKind, Tone } from "@/lib/sim/types";
 import { Icon, type IconName } from "./Icons";
+import type { LayoutMode } from "./TopBar";
 
 export type LeftMenuId = "construct" | "machine" | "production" | "staff" | "research";
 
@@ -22,7 +36,7 @@ const MENU_ICONS: Record<LeftMenuId, IconName> = {
 };
 
 const MENU_PHASE: Record<LeftMenuId, string> = {
-  construct: "Phase 4 예정",
+  construct: "Phase 4 구현",
   machine: "Phase 5 예정",
   production: "Phase 6 예정",
   staff: "Phase 7 예정",
@@ -97,12 +111,19 @@ export function LeftRail({
 }
 
 /* ────────────────────────── 모바일 메뉴 버튼 ────────────────────────── */
-export function MobileMenuButton({ onOpen }: { onOpen: () => void }) {
+export function MobileMenuButton({ onOpen, layout = "portrait" }: { onOpen: () => void; layout?: LayoutMode }) {
+  const landscape = layout === "landscape";
   return (
     <button
       data-testid="mobile-menu-button"
+      data-layout={layout}
       onClick={onOpen}
-      className="glass hud-btn pointer-events-auto absolute left-2 top-[134px] z-20 flex h-9 items-center gap-1.5 rounded-full px-2.5 text-[11px] font-bold text-[var(--text)]"
+      className="glass hud-btn pointer-events-auto absolute z-20 flex h-10 min-w-10 items-center justify-center gap-1.5 rounded-full px-3 text-[11px] font-bold text-[var(--text)]"
+      style={
+        landscape
+          ? { left: "calc(8px + env(safe-area-inset-left))", top: "calc(38px + env(safe-area-inset-top))" }
+          : { left: "8px", top: "calc(122px + env(safe-area-inset-top))" }
+      }
     >
       <Icon name="menu" size={15} />
       메뉴
@@ -114,27 +135,42 @@ export function MobileMenuButton({ onOpen }: { onOpen: () => void }) {
 interface CategoryPanelProps {
   state: FactoryEmpireState;
   isMobile: boolean;
+  layout?: LayoutMode;
   menu: LeftMenuId;
   selectedId: string | null;
   onSelectMenu: (id: LeftMenuId | null) => void;
   onClose: () => void;
   onSelectFacility: (id: string) => void;
+  onStartBuild: (kind: PlaceableKind) => void;
+  onPurchaseExpansion: (side: ExpansionSide) => void;
 }
 
 export default function CategoryPanel({
   state,
   isMobile,
+  layout = isMobile ? "portrait" : "desktop",
   menu,
   selectedId,
   onSelectMenu,
   onClose,
   onSelectFacility,
+  onStartBuild,
+  onPurchaseExpansion,
 }: CategoryPanelProps) {
   const menuDef = LEFT_MENUS.find((m) => m.id === menu)!;
+  const landscape = layout === "landscape";
 
   const content = (
     <>
-      {menu === "construct" && <ConstructContent state={state} selectedId={selectedId} onSelectFacility={onSelectFacility} />}
+      {menu === "construct" && (
+        <ConstructContent
+          state={state}
+          selectedId={selectedId}
+          onSelectFacility={onSelectFacility}
+          onStartBuild={onStartBuild}
+          onPurchaseExpansion={onPurchaseExpansion}
+        />
+      )}
       {menu === "machine" && <MachineContent state={state} selectedId={selectedId} onSelectFacility={onSelectFacility} />}
       {menu === "production" && <ProductionContent state={state} onSelectFacility={onSelectFacility} />}
       {menu === "staff" && <StaffContent state={state} />}
@@ -146,14 +182,20 @@ export default function CategoryPanel({
     return (
       <div className="pointer-events-auto absolute inset-0 z-40" data-testid="category-drawer">
         <div className="animate-fade absolute inset-0 bg-black/60" onClick={onClose} />
-        <aside className="glass-solid animate-drawer absolute bottom-0 left-0 top-0 flex w-[86%] max-w-[330px] flex-col rounded-r-2xl" data-testid="category-panel">
+        <aside
+          className={`glass-solid animate-drawer absolute bottom-0 left-0 top-0 flex flex-col rounded-r-2xl ${
+            landscape ? "w-[300px] max-w-[72%]" : "w-[86%] max-w-[330px]"
+          }`}
+          data-testid="category-panel"
+          style={{ paddingLeft: "env(safe-area-inset-left)", paddingBottom: "env(safe-area-inset-bottom)" }}
+        >
           <div className="flex h-13 shrink-0 items-center gap-2 border-b border-white/8 px-3.5 py-3">
             <div className="grid h-8 w-8 place-items-center rounded-lg border border-white/10 bg-white/5 text-[var(--amber)]">
               <Icon name="map" size={17} />
             </div>
             <div className="leading-tight">
               <div className="text-[14px] font-bold">공장 메뉴</div>
-              <div className="text-[10px] text-[var(--muted)]">{state.company.factoryName} · Phase 1~3</div>
+              <div className="text-[10px] text-[var(--muted)]">{state.company.factoryName} · Phase 1~4</div>
             </div>
             <button
               data-testid="category-close"
@@ -253,31 +295,168 @@ function SectionTitle({ children, right }: { children: React.ReactNode; right?: 
   );
 }
 
-/* ────────────────────────── 건설 ────────────────────────── */
+/* ────────────────────────── 건설 (Phase 4) ────────────────────────── */
 function ConstructContent({
   state,
   selectedId,
   onSelectFacility,
+  onStartBuild,
+  onPurchaseExpansion,
 }: {
   state: FactoryEmpireState;
   selectedId: string | null;
   onSelectFacility: (id: string) => void;
+  onStartBuild: (kind: PlaceableKind) => void;
+  onPurchaseExpansion: (side: ExpansionSide) => void;
 }) {
-  const menu = LEFT_MENUS.find((m) => m.id === "construct")!;
+  const bounds = getBuildingBounds(state.expansion);
+  const cash = state.company.cash;
+  const machineKinds = PLACEABLE_KINDS.filter((k) => PLACEABLES[k].category === "machine");
+  const facilityKinds = PLACEABLE_KINDS.filter((k) => PLACEABLES[k].category === "facility");
+
+  const buildRow = (kind: PlaceableKind) => {
+    const d = PLACEABLES[kind];
+    const affordable = cash >= d.price;
+    const stage = d.stage ? (getMachineStage(kind as never) === "cut" ? "1공정" : "2공정") : "시설";
+    return (
+      <button
+        key={kind}
+        data-testid={`build-item-${kind}`}
+        disabled={!affordable}
+        onClick={() => onStartBuild(kind)}
+        className={`hud-btn flex w-full items-center gap-2 rounded-lg border px-2.5 py-2 text-left ${
+          affordable
+            ? "border-white/10 bg-white/[0.03] hover:border-[var(--amber)]/50 hover:bg-[var(--amber)]/10"
+            : "border-white/6 bg-black/20 opacity-60"
+        }`}
+      >
+        <span className="grid h-8 w-8 shrink-0 place-items-center rounded-md bg-white/5 text-[var(--amber)]">
+          <Icon name={d.category === "machine" ? "machine" : "construct"} size={14} />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="flex items-center gap-1.5">
+            <span className="truncate text-[12px] font-bold text-[var(--text)]">{d.name}</span>
+            <span className="shrink-0 rounded border border-white/10 px-1 py-0.5 text-[9px] font-semibold text-[var(--dim)]">{stage}</span>
+          </span>
+          <span className="mt-0.5 block truncate text-[10px] text-[var(--muted)]">
+            {d.w.toFixed(1)}×{d.d.toFixed(1)}m{d.cycleTicks ? ` · ${(d.cycleTicks / 4).toFixed(2)}분/개` : ""} · 터치 배치
+          </span>
+        </span>
+        <span className={`font-num shrink-0 text-[11.5px] font-bold ${affordable ? "text-[var(--amber-strong)]" : "text-[var(--bad)]"}`}>
+          {formatWon(d.price)}
+        </span>
+      </button>
+    );
+  };
+
   return (
     <div className="space-y-3">
-      <PlannedBlock menu={menu} />
+      <div className="rounded-xl border border-[var(--good)]/25 bg-[var(--good)]/[0.06] px-3 py-2 text-[10.5px] leading-relaxed text-[var(--muted)]" data-testid="construct-intro">
+        <span className="mr-1.5 inline-flex items-center gap-1 rounded-md border border-[var(--good)]/40 bg-[var(--good)]/12 px-1.5 py-0.5 text-[9.5px] font-bold text-[var(--good)]">
+          <Icon name="check" size={10} /> Phase 4 구현
+        </span>
+        항목을 고르면 3D 바닥에 고스트 프리뷰가 나타납니다. 터치로 위치를 옮기고(초록=가능·빨강=불가) 회전 후 설치하세요.
+      </div>
+
+      <section>
+        <SectionTitle right={<span className="text-[10px] text-[var(--dim)]">누르면 배치 모드</span>}>기계 추가</SectionTitle>
+        <div className="space-y-1.5">{machineKinds.map(buildRow)}</div>
+      </section>
+
+      <section>
+        <SectionTitle right={<span className="text-[10px] text-[var(--dim)]">누르면 배치 모드</span>}>시설 추가</SectionTitle>
+        <div className="space-y-1.5">{facilityKinds.map(buildRow)}</div>
+      </section>
+
+      <section>
+        <SectionTitle right={<span className="text-[10px] text-[var(--dim)]">실시간 3D 확장</span>}>부지 확장 (공장 증축)</SectionTitle>
+        <div className="space-y-1.5">
+          {(Object.keys(EXPANSIONS) as ExpansionSide[]).map((side) => {
+            const ex = EXPANSIONS[side];
+            const owned = state.expansion[side];
+            const affordable = cash >= ex.cost;
+            return (
+              <button
+                key={side}
+                data-testid={`expand-${side}`}
+                disabled={owned || !affordable}
+                onClick={() => onPurchaseExpansion(side)}
+                className={`hud-btn w-full rounded-xl border p-2.5 text-left ${
+                  owned
+                    ? "border-[var(--good)]/35 bg-[var(--good)]/[0.07]"
+                    : affordable
+                      ? "border-white/10 bg-white/[0.03] hover:border-[var(--cyan)]/50 hover:bg-[var(--cyan)]/[0.08]"
+                      : "border-white/6 bg-black/20 opacity-65"
+                }`}
+              >
+                <div className="flex items-center gap-2">
+                  <span className="grid h-7 w-7 shrink-0 place-items-center rounded-md bg-white/5 text-[var(--cyan)]">
+                    <Icon name={owned ? "check" : "construct"} size={14} />
+                  </span>
+                  <span className="min-w-0 flex-1 text-[12.5px] font-bold text-[var(--text)]">{ex.name}</span>
+                  <span className={`font-num shrink-0 text-[11.5px] font-bold ${owned ? "text-[var(--good)]" : "text-[var(--amber-strong)]"}`}>
+                    {owned ? "완료" : formatWon(ex.cost)}
+                  </span>
+                </div>
+                <div className="mt-1.5 flex items-center justify-between text-[10.5px] text-[var(--muted)]">
+                  <span>
+                    {ex.axis === "width" ? "가로" : "세로"} {ex.before}m → <b className="text-[var(--cyan)]">{ex.after}m</b> · {ex.direction}
+                  </span>
+                  {!owned && !affordable && <span className="text-[var(--bad)]">자금 부족</span>}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
       <div className="rounded-xl border border-white/8 bg-white/[0.03] p-3">
-        <SectionTitle>현재 임대 공장</SectionTitle>
+        <SectionTitle>현재 공장</SectionTitle>
         <div className="space-y-1.5 text-[11.5px]">
-          <Row k="공장명" v={COMPANY_INITIAL.factoryName} />
-          <Row k="규모" v="임대 1동 · 24m × 16m (384㎡) · 철골 7m" />
+          <Row k="공장명" v={state.company.factoryName} />
+          <Row
+            k="규모"
+            v={`${bounds.width}m × ${bounds.depth}m (${bounds.area}㎡)${state.expansion.east || state.expansion.north ? " · 증축됨" : ""}`}
+          />
+          <Row k="증축 상태" v={`동쪽 ${state.expansion.east ? "완료" : "미확장"} · 북쪽 ${state.expansion.north ? "완료" : "미확장"}`} />
           <Row k="일 임대료" v={`${formatWon(ECONOMY.rentPerDay)} / 일 (자정 부과)`} />
-          <Row k="보유 구역" v="입고 존 · 생산 라인 · 출하 존 · 사무실 · 휴게실" />
+          <Row k="설치한 시설·기계" v={`${state.built.length}개`} />
         </div>
       </div>
+
+      {state.built.length > 0 && (
+        <div>
+          <SectionTitle right={<span className="text-[10px] text-[var(--dim)]">클릭 → 3D 선택</span>}>설치한 시설·기계</SectionTitle>
+          <div className="space-y-1">
+            {state.built.map((b) => {
+              const def = getFacilityDef(state, b.id);
+              if (!def) return null;
+              const active = selectedId === b.id;
+              return (
+                <button
+                  key={b.id}
+                  data-testid={`built-item-${b.id}`}
+                  onClick={() => onSelectFacility(b.id)}
+                  className={`hud-btn flex w-full items-center gap-2 rounded-lg border px-2.5 py-2 text-left ${
+                    active ? "border-[var(--amber)]/55 bg-[var(--amber)]/12" : "border-white/8 bg-white/[0.025] hover:border-white/20"
+                  }`}
+                >
+                  <span className="grid h-6 w-6 shrink-0 place-items-center rounded-md bg-white/5 text-[var(--muted)]">
+                    <Icon name={def.category === "machine" ? "machine" : "construct"} size={13} />
+                  </span>
+                  <span className="min-w-0 flex-1 truncate text-[12px] font-semibold">{def.name}</span>
+                  <span className="shrink-0 rounded border border-white/10 px-1.5 py-0.5 text-[9px] font-semibold text-[var(--dim)]">
+                    {def.categoryLabel}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       <div>
-        <SectionTitle right={<span className="text-[10px] text-[var(--dim)]">클릭 → 3D 선택</span>}>현재 시설 (Phase 2 구현)</SectionTitle>
+        <SectionTitle right={<span className="text-[10px] text-[var(--dim)]">클릭 → 3D 선택</span>}>기본 시설 (Phase 2)</SectionTitle>
         <div className="space-y-1">
           {FACILITIES.map((f) => {
             const active = selectedId === f.id;

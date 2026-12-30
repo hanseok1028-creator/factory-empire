@@ -6,7 +6,18 @@
 export type GameSpeed = 0 | 1 | 4 | 10;
 export type CameraMode = "first" | "third" | "manage";
 export type ShadowQuality = "low" | "medium" | "high";
-export type MachineKind = "cutter" | "assembler";
+export type MachineKind = "cutter" | "assembler" | "press" | "cnc" | "packager";
+export type GraphicsPreset = "saver" | "balanced" | "quality";
+export type ExpansionSide = "east" | "north";
+export type PlaceableKind =
+  | "cutter"
+  | "press"
+  | "cnc"
+  | "assembler"
+  | "packager"
+  | "rack"
+  | "workbench"
+  | "vending";
 export type MachineStatus = "running" | "idle" | "starved" | "blocked" | "off";
 export type FacilityCategory = "machine" | "zone" | "room" | "facility" | "exterior";
 export type Tone = "good" | "warn" | "bad" | "neutral" | "info";
@@ -58,7 +69,7 @@ export interface EventLogEntry {
 }
 
 export interface MachineState {
-  id: string; // 'cutter-1' | 'assembler-1'
+  id: string; // 'cutter-1' | 'assembler-1' | 'm-built-1' …
   facilityId: string; // FacilityDef.id 와 연결
   kind: MachineKind;
   name: string;
@@ -87,7 +98,35 @@ export interface CompanyState {
     assembly: number;
     utilities: number;
     rent: number;
+    /** Phase 4: 시설·기계 설치 및 부지 확장 투자 (철거 환급 시 차감) */
+    capital: number;
   };
+}
+
+/** Phase 4: 공장 증축(부지 확장) 상태 */
+export interface ExpansionState {
+  /** 동쪽 구역 확장 (+8m, 가로 24m → 32m) */
+  east: boolean;
+  /** 북쪽 구역 확장 (+6m, 세로 16m → 22m) */
+  north: boolean;
+}
+
+/** Phase 4: 3D 공장 바닥에 설치한 시설·기계 */
+export interface PlacedObject {
+  id: string;
+  kind: PlaceableKind;
+  /** 바닥 중심 좌표 (미터) */
+  x: number;
+  z: number;
+  /** 90도 회전 횟수 (0..3) */
+  rot: 0 | 1 | 2 | 3;
+  /** 기계 가동 여부 (시설은 항상 true) */
+  enabled: boolean;
+  installedDay: number;
+  /** 구매 가격 (철거 환급 50% 기준) */
+  purchasePrice: number;
+  /** 이 객체와 연결된 MachineState.id (기계인 경우) */
+  machineId?: string;
 }
 
 export interface ClockState {
@@ -123,6 +162,8 @@ export interface FacilitiesState {
 
 export interface SettingsState {
   cameraMode: CameraMode;
+  /** Phase 4: 모바일 GPU·배터리 그래픽 프리셋 */
+  graphics: GraphicsPreset;
   autosave: boolean;
   shadows: ShadowQuality;
   sound: boolean;
@@ -144,6 +185,10 @@ export interface FactoryEmpireState {
   eventLog: EventLogEntry[];
   nextEventId: number;
   settings: SettingsState;
+  /** Phase 4: 설치한 시설·기계 */
+  built: PlacedObject[];
+  /** Phase 4: 부지 확장(증축) 상태 */
+  expansion: ExpansionState;
 }
 
 /** 선택된 시설의 상세 패널 데이터 (selectors에서 생성) */
@@ -158,4 +203,13 @@ export interface FacilityDetail {
     label: string;
     targetId?: string;
   };
+  /** Phase 4: 설치한 시설·기계 철거 (50% 환급) */
+  demolish?: {
+    id: "demolish";
+    label: string;
+    targetId: string;
+    refund: number;
+  };
+  /** Phase 4: 새로 설치한 시설 여부 */
+  placed?: boolean;
 }

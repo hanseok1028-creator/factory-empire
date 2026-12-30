@@ -50,9 +50,27 @@ import {
   wrapAngle,
   yawForward,
   box3,
+  DEMOLISH_REFUND_RATE,
+  EXPANSIONS,
+  findInitialPlacement,
+  getBuildingBounds,
+  getFacilityDef,
+  getGraphicsProfile,
+  getLotBounds,
+  getMachineStage,
+  getWorldBounds,
+  GRAPHICS_PROFILES,
+  PLACEABLES,
+  placeStructure,
+  purchaseExpansion,
+  demolishStructure,
+  validatePlacement,
+  getAllFacilityDefs,
   type FactoryEmpireState,
+  type PlaceableKind,
   type Vec3,
 } from "../src/lib/sim/index";
+import { toggleMachine } from "../src/lib/sim/actions";
 import {
   AUTOSAVE_KEY,
   MemoryStorageAdapter,
@@ -147,7 +165,7 @@ section("1. 초기 기업 데이터 일관성");
   check(md.action?.id === "toggle-machine" && md.statusLabel === "가동 중", "절단기 상세: 상태 '가동 중' + 가동 토글 액션");
   const sh = getFacilityDetail(s, "door-shutter")!;
   check(sh.action?.id === "toggle-shutter" && sh.statusLabel === "닫힘", "셔터 상세: 상태 '닫힘' + 열기 액션");
-  check(ROADMAP.length === 14 && ROADMAP.filter((p) => p.status === "done").length === 3, "14단계 로드맵 · 1~3단계 완료 표기");
+  check(ROADMAP.length === 14 && ROADMAP.filter((p) => p.status === "done").length === 4, "14단계 로드맵 · 1~4단계 완료 표기");
   check(CAMERA_MODES.length === 3, "카메라 모드 3종 정의");
   const mapStartId = s.machines[0].facilityId;
   check(FACILITIES.some((f) => f.id === mapStartId), "기계 ↔ 시설 카탈로그 연결");
@@ -483,6 +501,231 @@ section("5. 저장 · 불러오기 · 슬롯 · JSON 내보내기 왕복");
   const fixed = validateStateObject(clampedObj.state);
   check(fixed.settings.fov === 75 && fixed.settings.lookSensitivity === 0.5, "불러오기 시 설정값 범위 보정 (fov 45~75, 감도 0.5~2)");
   check(mgr.listSlots().length === 3 && storage.size() > 0, "저장소 어댑터 사용 확인");
+}
+
+
+/* ────────────────────────── 6. Phase 4 — 건설·배치·부지 확장 ────────────────────────── */
+section("6. Phase 4 — 건설·배치·부지 확장·마이그레이션·프리셋");
+{
+  // 6-1. 설치 항목·부지 확장 카탈로그 단가 (브리프 고정값)
+  check(PLACEABLES.cutter.price === 4_500_000, "절단기 추가 단가 ₩4,500,000");
+  check(PLACEABLES.press.price === 3_800_000, "프레스 단가 ₩3,800,000");
+  check(PLACEABLES.cnc.price === 6_500_000, "CNC 가공기 단가 ₩6,500,000");
+  check(PLACEABLES.assembler.price === 5_200_000, "조립기 추가 단가 ₩5,200,000");
+  check(PLACEABLES.packager.price === 2_800_000, "포장기 단가 ₩2,800,000");
+  check(PLACEABLES.rack.price === 1_200_000, "원자재 보관 랙 단가 ₩1,200,000");
+  check(PLACEABLES.workbench.price === 600_000, "작업대 단가 ₩600,000");
+  check(PLACEABLES.vending.price === 800_000, "휴게 자판기 단가 ₩800,000");
+  check(EXPANSIONS.east.cost === 12_000_000 && EXPANSIONS.east.before === 24 && EXPANSIONS.east.after === 32, "동쪽 확장 ₩12,000,000 · 가로 24m→32m");
+  check(EXPANSIONS.north.cost === 15_000_000 && EXPANSIONS.north.before === 16 && EXPANSIONS.north.after === 22, "북쪽 확장 ₩15,000,000 · 세로 16m→22m");
+  check(DEMOLISH_REFUND_RATE === 0.5, "철거 환급률 50%");
+  check(getMachineStage("cutter") === "cut" && getMachineStage("press") === "cut" && getMachineStage("cnc") === "cut", "절단·프레스·CNC = 1공정(cut)");
+  check(getMachineStage("assembler") === "assemble" && getMachineStage("packager") === "assemble", "조립·포장 = 2공정(assemble)");
+
+  // 6-2. 배치 유효성 — 경계·기존 장애물·안전 통로·회전
+  const s0 = createInitialState();
+  check(s0.built.length === 0 && s0.expansion.east === false && s0.expansion.north === false && s0.company.expenseBreakdown.capital === 0, "초기 상태: 설치물 0 · 미확장 · 투자비 0");
+  const good = validatePlacement(s0, "cutter", 6.0, -1.0, 0);
+  check(good.ok && good.w === 3.0 && good.d === 2.0, "동측 빈 바닥 (6,-1) 절단기 배치 가능 · 점유 3.0×2.0");
+  const onCutter = validatePlacement(s0, "press", -3.7, -4.3, 0);
+  check(!onCutter.ok && !!onCutter.reason, `기존 절단기와 겹치면 불가 (${onCutter.reason})`);
+  const outside = validatePlacement(s0, "cutter", 11.0, -1.0, 0);
+  check(!outside.ok && (outside.reason ?? "").includes("범위"), "공장 바닥 범위 밖이면 불가");
+  const onWalk = validatePlacement(s0, "workbench", -1.0, 2.35, 0);
+  check(!onWalk.ok && (onWalk.reason ?? "").includes("통로"), "안전 보행 통로에는 배치 불가");
+  const rot0 = validatePlacement(s0, "cutter", 6.0, -1.0, 0);
+  const rot1 = validatePlacement(s0, "cutter", 6.0, -1.0, 1);
+  check(rot1.ok && rot1.w === rot0.d && rot1.d === rot0.w, "90° 회전 시 점유 가로·세로가 바뀜 (3.0×2.0 → 2.0×3.0)");
+  const rot3 = validatePlacement(s0, "cutter", 6.0, -1.0, 3);
+  check(rot3.ok && rot3.w === 2.0 && rot3.d === 3.0, "270° 회전도 동일하게 치환");
+  for (const k of Object.keys(PLACEABLES) as PlaceableKind[]) {
+    const spot = findInitialPlacement(s0, k, 0);
+    check(!!spot && validatePlacement(s0, k, spot!.x, spot!.z, 0).ok, `고스트 초기 위치 자동 탐색: ${k}`);
+  }
+
+  // 6-3. 설치 — 자금 차감·충돌체 등록·기계 상태 연결·상세 패널
+  const placed = placeStructure(s0, "cutter", 6.0, -1.0, 0);
+  check(placed.ok && placed.state !== s0, "절단기 추가 설치 성공");
+  const s1 = placed.state;
+  check(s1.company.cash === INITIAL_CASH - 4_500_000, `설치 시 자금 차감 (${formatWon(s1.company.cash)})`);
+  check(s1.company.expenseBreakdown.capital === 4_500_000 && s1.company.totalExpenses === 4_500_000, "투자비(자본지출)로 기록");
+  check(s1.built.length === 1 && s1.built[0].kind === "cutter" && s1.built[0].rot === 0 && s1.built[0].purchasePrice === 4_500_000, "built 배열에 설치물 등록");
+  check(s1.machines.length === 3, "기계 상태 1대 추가 (총 3대)");
+  const nm = s1.machines.find((m) => m.id === s1.built[0].machineId)!;
+  check(!!nm && nm.kind === "cutter" && nm.cycleTicks === 8 && nm.facilityId === s1.built[0].id && nm.name === "CNC 절단기 #2", `추가 절단기 상태 연결 (${nm?.name})`);
+  check(getPlayerColliders(s1).length === getPlayerColliders(s0).length + 1, "충돌체 자동 등록 (+1)");
+  check(!isWalkablePoint(s1, 6.0, -1.0, 0.05) && isWalkablePoint(s0, 6.0, -1.0, 0.05), "새 절단기 내부는 보행 불가, 설치 전에는 보행 가능");
+  check(getCameraBoxes(s1).length === getCameraBoxes(s0).length + 1, "3인칭 카메라 붐 충돌 박스에도 추가");
+  const def1 = getFacilityDef(s1, s1.built[0].id);
+  const detail1 = getFacilityDetail(s1, s1.built[0].id);
+  check(!!def1 && def1.name === "CNC 절단기 #2" && def1.position.x === 6.0 && def1.position.z === -1.0, "설치물 동적 FacilityDef (이름·위치)");
+  check(!!detail1 && detail1.action?.id === "toggle-machine" && detail1.action.targetId === nm.id, "상세 패널: 가동/중지 액션 연결");
+  check(!!detail1 && detail1.demolish?.id === "demolish" && detail1.demolish.refund === 2_250_000, "상세 패널: 철거 50% 환급 ₩2,250,000");
+  check(getAllFacilityDefs(s1).length === FACILITIES.length + 1, "선택 가능 시설 목록에 설치물 포함");
+  const overlapBuilt = validatePlacement(s1, "press", 6.0, -1.0, 0);
+  check(!overlapBuilt.ok && (overlapBuilt.reason ?? "").includes("이미 설치"), "이미 설치한 시설과 겹치면 불가");
+  check(placeStructure(s1, "press", 6.0, -1.0, 0).ok === false, "겹치는 위치 설치 시도는 거부");
+
+  // 가동/중지 토글 + 실제 생산
+  const toggled = toggleMachine(s1, nm.id);
+  check(toggled.machines.find((m) => m.id === nm.id)!.enabled === false, "추가 기계 가동 중지 토글");
+  check(getMachineStatus(toggled, toggled.machines.find((m) => m.id === nm.id)!).status === "off", "중지된 추가 기계 상태 = 정지");
+  const ran = advanceTicks(s1, 80);
+  const ranNew = ran.machines.find((m) => m.id === nm.id)!;
+  const totalCut = ran.machines.filter((m) => getMachineStage(m.kind) === "cut").reduce((n, m) => n + m.unitsDone, 0);
+  check(ranNew.unitsDone === 10, `추가 절단기도 실제 생산 (80틱 = 10개, 실제 ${ranNew.unitsDone})`);
+  check(ran.inventory.rawMaterial === ECONOMY.rawInitial + ran.production.deliveriesReceived * ECONOMY.deliverySize - totalCut, "자재 수지: 초기 + 입고 − 모든 절단계 생산 = 현재 자재");
+  const totalAsm = ran.machines.filter((m) => getMachineStage(m.kind) === "assemble").reduce((n, m) => n + m.unitsDone, 0);
+  check(ran.inventory.cutParts === ECONOMY.cutPartsInitial + totalCut - totalAsm, "반제품 수지: 초기 + 절단계 − 조립계 = 현재 반제품");
+  check(Math.abs(ran.company.cash - (INITIAL_CASH + ran.company.totalRevenue - ran.company.totalExpenses)) < 1e-6, "설치 후에도 현금 불변식 (초기 + 매출 − 비용)");
+
+  // 자금 부족·잘못된 위치 거부
+  const poor: FactoryEmpireState = { ...s0, company: { ...s0.company, cash: 1000 } };
+  const poorRes = placeStructure(poor, "cutter", 6.0, -1.0, 0);
+  check(!poorRes.ok && (poorRes.reason ?? "").includes("자금"), "자금 부족 시 설치 거부");
+  const badRes = placeStructure(s0, "cutter", -3.7, -4.3, 0);
+  check(!badRes.ok && badRes.state === s0, "충돌 위치 설치 거부 시 상태 불변");
+
+  // 6-4. 철거 — 50% 환급·충돌체/기계 제거
+  const demo = demolishStructure(s1, s1.built[0].id);
+  check(demo.ok && demo.state.built.length === 0 && demo.state.machines.length === 2, "철거: 설치물·기계 상태 제거");
+  check(demo.state.company.cash === INITIAL_CASH - 4_500_000 + 2_250_000, `철거 환급 50% 반영 (${formatWon(demo.state.company.cash)})`);
+  check(demo.state.company.expenseBreakdown.capital === 2_250_000 && demo.state.company.totalExpenses === 2_250_000, "환급만큼 투자비·총비용 차감");
+  check(getPlayerColliders(demo.state).length === getPlayerColliders(s0).length, "철거 후 충돌체 원복");
+  check(Math.abs(demo.state.company.cash - (INITIAL_CASH + demo.state.company.totalRevenue - demo.state.company.totalExpenses)) < 1e-6, "철거 후 현금 불변식 유지");
+  check(demolishStructure(s1, "machine-cutter-1").ok === false, "기본 지급 기계는 철거 불가");
+  check(demolishStructure(s1, "built-999").ok === false, "없는 설치물 철거 거부");
+
+  // 시설(비기계) 설치 — 자판기
+  const vend = placeStructure(s0, "vending", 10.5, 0.5, 1);
+  check(vend.ok && vend.state.machines.length === 2 && vend.state.built.length === 1, "휴게 자판기 설치는 기계 상태를 추가하지 않음");
+  const vdetail = getFacilityDetail(vend.state, vend.state.built[0].id);
+  check(!!vdetail && vdetail.action === undefined && !!vdetail.demolish && vdetail.demolish.refund === 400_000, "자판기 상세: 가동 토글 없음 · 철거 환급 ₩400,000");
+
+  // 6-5. 부지 확장 — 동쪽(가로 24→32) · 북쪽(세로 16→22)
+  const b0 = getBuildingBounds(s0.expansion);
+  check(b0.width === 24 && b0.depth === 16 && b0.area === 384, "기본 건물 24×16m (384㎡)");
+  const noEastOnBase = validatePlacement(s0, "cutter", 16.0, -10.0, 0);
+  check(!noEastOnBase.ok, "확장 전에는 동쪽·북쪽 외곽에 배치 불가");
+  const east = purchaseExpansion(s0, "east");
+  check(east.ok, "동쪽 구역 확장 구매 성공");
+  const sE = east.state;
+  check(sE.expansion.east && !sE.expansion.north && sE.company.cash === INITIAL_CASH - 12_000_000, "동쪽 확장: 자금 ₩12,000,000 차감");
+  const bE = getBuildingBounds(sE.expansion);
+  check(bE.width === 32 && bE.depth === 16 && bE.area === 512 && bE.maxX === 20 && bE.minX === -12, "동쪽 확장: 가로 32m · maxX 20 · 512㎡");
+  check(getLotBounds(sE.expansion).maxX === 22.2 && getWorldBounds(sE.expansion).maxX === 22.2, "동쪽 확장: 부지 경계도 +8m 확장");
+  check(!isWalkablePoint(sE, 20.0, 0, 0.32) && isWalkablePoint(sE, 15.0, 0, 0.32), "동쪽 확장: 새 외벽(x≈20) 막힘 · 증축 구역(x=15) 보행 가능");
+  check(!isWalkablePoint(s0, 15.0, 0, 0.32), "확장 전에는 x=15(부지 밖) 보행 불가");
+  const eastBox = getCameraBoxes(sE).find((b) => b.minX >= 19.8 && b.maxX <= 20.2)!;
+  check(!!eastBox && eastBox.minX === 19.85, "동쪽 확장: 카메라 붐 충돌 박스도 새 동벽으로 이동");
+  check(purchaseExpansion(sE, "east").ok === false, "이미 확장한 동쪽은 재구매 불가");
+  const north = purchaseExpansion(sE, "north");
+  check(north.ok, "북쪽 구역 확장 구매 성공");
+  const sN = north.state;
+  check(sN.expansion.east && sN.expansion.north && sN.company.cash === INITIAL_CASH - 12_000_000 - 15_000_000, "북쪽 확장: 자금 ₩15,000,000 차감");
+  const bN = getBuildingBounds(sN.expansion);
+  check(bN.width === 32 && bN.depth === 22 && bN.area === 704 && bN.minZ === -14, "동+북 확장: 32×22m · minZ −14 · 704㎡");
+  check(getLotBounds(sN.expansion).minZ === -15.6, "북쪽 확장: 부지 경계 −6m 확장");
+  check(!isWalkablePoint(sN, 0, -14.0, 0.32) && isWalkablePoint(sN, 0, -11.0, 0.32), "북쪽 확장: 새 북벽(z=−14) 막힘 · 증축 구역 보행 가능");
+  const inNorth = validatePlacement(sN, "cnc", 16.5, -10.0, 0);
+  check(inNorth.ok, "증축 구역(동+북)에 CNC 가공기 배치 가능");
+  const placedExpanded = placeStructure(sN, "cnc", 16.5, -10.0, 0);
+  check(placedExpanded.ok && placedExpanded.state.machines.some((m) => m.kind === "cnc" && m.cycleTicks === 6), "증축 구역에 CNC 가공기 설치 (사이클 6틱)");
+  const poorExp = purchaseExpansion({ ...s0, company: { ...s0.company, cash: 1_000_000 } }, "east");
+  check(!poorExp.ok && (poorExp.reason ?? "").includes("자금"), "자금 부족 시 부지 확장 거부");
+
+  // 6-6. 저장·불러오기 왕복 (확장·설치물 유지)
+  const store2 = new MemoryStorageAdapter();
+  const mgr2 = new SaveManager(store2, () => 1_800_000_000_000);
+  const savedState = placedExpanded.state;
+  mgr2.saveToSlot(1, savedState);
+  const loadedState = mgr2.loadFromSlot(1)!;
+  check(!!loadedState && JSON.stringify(loadedState) === JSON.stringify(savedState), "확장·설치물 포함 저장 → 불러오기 완전 동일");
+  check(loadedState.expansion.east && loadedState.expansion.north && loadedState.built.length === 1 && loadedState.built[0].kind === "cnc", "불러온 뒤에도 확장·설치물 유지");
+  const auto2 = mgr2.saveAutosave(savedState);
+  check(!!auto2 && JSON.stringify(mgr2.loadAutosave()) === JSON.stringify(savedState), "자동 저장 왕복에도 확장·설치물 유지");
+  const importedExp = mgr2.importJSON(mgr2.exportJSON(savedState));
+  check(JSON.stringify(importedExp) === JSON.stringify(savedState), "JSON 내보내기/불러오기 확장·설치물 유지");
+
+  // 6-7. v0.3.0 세이브 마이그레이션 (확장 필드 기본값)
+  const legacy = JSON.parse(JSON.stringify(s0)) as Record<string, any>;
+  delete legacy.built;
+  delete legacy.expansion;
+  delete legacy.settings.graphics;
+  delete legacy.company.expenseBreakdown.capital;
+  legacy.clock.elapsedTicks = 123;
+  legacy.company.cash = 49_000_000;
+  let legacyOk = false;
+  let migrated: FactoryEmpireState | null = null;
+  try {
+    migrated = validateStateObject(legacy);
+    legacyOk = true;
+  } catch (e) {
+    legacyOk = false;
+  }
+  check(legacyOk && !!migrated, "v0.3.0 세이브(확장 필드 없음) 정상 마이그레이션");
+  check(!!migrated && migrated.expansion.east === false && migrated.expansion.north === false && migrated.built.length === 0, "마이그레이션: expansion 미확장 · built 빈 배열");
+  check(!!migrated && migrated.settings.graphics === "balanced" && migrated.company.expenseBreakdown.capital === 0, "마이그레이션: graphics=balanced · capital=0");
+  check(!!migrated && migrated.company.cash === 49_000_000 && migrated.clock.elapsedTicks === 123 && migrated.machines.length === 2, "마이그레이션: 기존 데이터(자금·틱·기계) 보존");
+  const legacyFile = JSON.stringify({ format: SAVE_FORMAT, version: 1, savedAt: 1, state: legacy });
+  const importedLegacy = mgr2.importJSON(legacyFile);
+  check(importedLegacy.expansion.east === false && importedLegacy.built.length === 0 && importedLegacy.settings.graphics === "balanced", "v0.3.0 JSON 파일 불러오기도 마이그레이션");
+  const migratedRun = advanceTicks(migrated!, 40);
+  check(migratedRun.clock.elapsedTicks === 163 && isStateFinite(migratedRun), "마이그레이션된 세이브에서 진행 정상");
+
+  // 변조 거부 — Phase 4 필드
+  const tamperP4 = (mut: (o: Record<string, any>) => void, name: string) => {
+    const obj = JSON.parse(JSON.stringify(savedState));
+    mut(obj);
+    let threw = false;
+    try {
+      validateStateObject(obj);
+    } catch {
+      threw = true;
+    }
+    check(threw, `Phase 4 변조 거부: ${name}`);
+  };
+  tamperP4((o) => (o.expansion.east = "yes"), "expansion 문자열");
+  tamperP4((o) => (o.built = "none"), "built 배열 아님");
+  tamperP4((o) => (o.built[0].kind = "rocket"), "알 수 없는 설치 항목");
+  tamperP4((o) => (o.built[0].rot = 7), "회전 범위 밖");
+  tamperP4((o) => (o.built[0].x = "far"), "설치물 좌표 문자열");
+  tamperP4((o) => (o.settings.graphics = "ultra"), "알 수 없는 그래픽 프리셋");
+  tamperP4((o) => (o.machines.push({ ...o.machines[0], id: "m-x", kind: "teleporter" })), "알 수 없는 신규 기계 종류");
+
+  // 6-8. 그래픽 프리셋 (모바일 GPU·발열·배터리)
+  const ps = getGraphicsProfile("saver");
+  const pb = getGraphicsProfile("balanced");
+  const pq = getGraphicsProfile("quality");
+  check(ps.pixelRatioCap === 1.0 && ps.shadows === false && ps.maxFps === 30, "절전 프리셋: 해상도 1.0x · 그림자 끔 · 30fps");
+  check(pb.pixelRatioCap === 1.5 && pb.shadows === true && pb.shadowMapSize === 1024 && pb.maxFps === 60, "균형 프리셋: 해상도 1.5x · 그림자 1024 · 60fps");
+  check(pq.pixelRatioCap === 2.0 && pq.shadows === true && pq.shadowMapSize === 2048 && pq.maxFps === 60, "고품질 프리셋: 해상도 2.0x · 그림자 2048 · 60fps");
+  check(getGraphicsProfile(undefined).preset === "balanced" && GRAPHICS_PROFILES.balanced.preset === "balanced", "그래픽 프리셋 기본값 = 균형");
+  check(s0.settings.graphics === "balanced", "새 게임 기본 그래픽 프리셋 = balanced (Math.min(dpr, 1.5) 상한)");
+
+  // 6-9. 모바일 저장소 실패(용량 초과) 안전 처리
+  const tiny = new MemoryStorageAdapter(100);
+  const mgrTiny = new SaveManager(tiny, () => 1_800_000_000_001);
+  let threwTiny = false;
+  let tinyFile: unknown = null;
+  try {
+    tinyFile = mgrTiny.saveAutosave(s0);
+  } catch {
+    threwTiny = true;
+  }
+  check(!threwTiny && tinyFile === null, "자동 저장 용량 초과 시 예외 없이 null 반환");
+  check(mgrTiny.getStatus().lastError !== null && mgrTiny.getStatus().failCount === 1, "저장 실패 상태(lastError·failCount) 기록");
+  const normalStore = new MemoryStorageAdapter();
+  const mgrOk = new SaveManager(normalStore, () => 1_800_000_000_002);
+  const okFile = mgrOk.saveAutosave(s0);
+  check(!!okFile && mgrOk.getStatus().lastError === null && mgrOk.getStatus().lastSavedAt === 1_800_000_000_002, "정상 저장소에서는 성공 상태 기록");
+  let slotFailThrew = false;
+  try {
+    mgrTiny.saveToSlot(1, s0);
+  } catch (e) {
+    slotFailThrew = e instanceof Error && e.message.length > 3;
+  }
+  check(slotFailThrew, "수동 슬롯 저장 실패는 한국어 오류 메시지로 전달");
 }
 
 /* ────────────────────────── 결과 ────────────────────────── */

@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { COMPANY_INITIAL, ECONOMY, PRODUCT, ROADMAP, SHADOW_QUALITIES, TICKS_PER_DAY, TICKS_PER_HOUR, TICKS_PER_MINUTE } from "@/lib/sim/constants";
+import { COMPANY_INITIAL, ECONOMY, getGraphicsProfile, GRAPHICS_PRESETS, PRODUCT, ROADMAP, TICKS_PER_DAY, TICKS_PER_HOUR, TICKS_PER_MINUTE } from "@/lib/sim/constants";
+import { getBuildingBounds } from "@/lib/sim/layout";
+import type { LayoutMode } from "./TopBar";
 import { formatDurationMinutes, formatNumber, formatSignedWon, formatWon } from "@/lib/sim/format";
 import {
   getClockView,
@@ -13,7 +15,7 @@ import {
   getThroughputPerHour,
   getUnitMargin,
 } from "@/lib/sim/selectors";
-import type { CameraMode, FactoryEmpireState, SettingsState, ShadowQuality, Tone } from "@/lib/sim/types";
+import type { CameraMode, FactoryEmpireState, GraphicsPreset, SettingsState, Tone } from "@/lib/sim/types";
 import type { SlotMeta } from "@/lib/save/saveManager";
 import { Icon, type IconName } from "./Icons";
 import { ToneChip } from "./LeftMenu";
@@ -24,6 +26,7 @@ interface ModalHostProps {
   modal: ModalId;
   state: FactoryEmpireState;
   isMobile: boolean;
+  layout?: LayoutMode;
   slots: SlotMeta[];
   onClose: () => void;
   onSaveSlot: (slot: number) => void;
@@ -36,12 +39,12 @@ interface ModalHostProps {
 }
 
 const MODAL_META: Record<ModalId, { title: string; subtitle: string; icon: IconName }> = {
-  company: { title: "기업 관리", subtitle: "한빛정밀 · 기업 현황과 14단계 로드맵", icon: "company" },
+  company: { title: "기업 관리", subtitle: "한빛정밀 · 기업 현황과 14단계 로드맵 (Phase 1~4 완료)", icon: "company" },
   finance: { title: "재무", subtitle: "매출 · 비용 · 손익 요약 (실시간)", icon: "finance" },
   contacts: { title: "거래처", subtitle: "기본 판로 현황 + Phase 10 예정 안내", icon: "contacts" },
   logistics: { title: "물류", subtitle: "재고 · 도크 현황 + Phase 11 예정 안내", icon: "logistics" },
   stats: { title: "통계", subtitle: "생산 · 설비 · 이벤트 로그", icon: "stats" },
-  settings: { title: "설정", subtitle: "카메라 · 저장 슬롯 · 자동 저장 · 그래픽 · 소리", icon: "settings" },
+  settings: { title: "설정", subtitle: "카메라 · 저장 슬롯 · 자동 저장 · 그래픽 프리셋 · 소리", icon: "settings" },
 };
 
 const TONE_TEXT: Record<Tone, string> = {
@@ -243,8 +246,14 @@ function CompanyContent({ state }: { state: FactoryEmpireState }) {
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
         <Card title="공장 제원">
           <KV k="공장명" v="한빛정밀 제1공장" />
-          <KV k="임대 면적" v="24m × 16m · 384㎡ (1동)" />
-          <KV k="설비" v="CNC 절단기 1 · 자동 조립기 1 · 컨베이어 1" />
+          <KV
+            k="임대 면적"
+            v={((): string => {
+              const b = getBuildingBounds(state.expansion);
+              return `${b.width}m × ${b.depth}m · ${b.area}㎡ (1동)${state.expansion.east || state.expansion.north ? " · 증축" : ""}`;
+            })()}
+          />
+          <KV k="설비" v={`기계 ${state.machines.length}대 · 설치 시설 ${state.built.length}개 · 컨베이어 1`} />
           <KV k="구역" v="입고 존 · 생산 라인 · 출하 존 · 사무실 · 휴게실" />
           <KV k="야드" v="주차장 4면 · 상하차 도크 · 5톤 트럭 1대" />
         </Card>
@@ -256,7 +265,7 @@ function CompanyContent({ state }: { state: FactoryEmpireState }) {
         </Card>
       </div>
 
-      <Card title="개발 로드맵 — 14단계 (Phase 1~3 구현 완료)">
+      <Card title="개발 로드맵 — 14단계 (Phase 1~4 구현 완료)">
         <div className="grid grid-cols-1 gap-1.5 md:grid-cols-2">
           {ROADMAP.map((p) => {
             const done = p.status === "done";
@@ -653,7 +662,7 @@ function SettingsContent({
           <div className="flex items-center justify-between gap-3 rounded-lg bg-black/20 px-3 py-2.5">
             <div>
               <div className="text-[12px] font-semibold">자동 저장</div>
-              <div className="text-[10px] text-[var(--dim)]">8초마다 + 화면 이탈 시 브라우저(localStorage)에 저장 · 새로고침 시 복원</div>
+              <div className="text-[10px] text-[var(--dim)]">8초마다 + 화면 이탈·백그라운드 전환 시 즉시 저장 · 용량 초과 안전 처리 · 새로고침 시 복원</div>
             </div>
             <ToggleSwitch on={st.autosave} onToggle={() => onSettingChange({ autosave: !st.autosave })} testId="autosave-toggle" label="자동 저장" />
           </div>
@@ -742,27 +751,37 @@ function SettingsContent({
 
       {/* 그래픽 · 사운드 */}
       <section className="grid grid-cols-1 gap-3 md:grid-cols-2">
-        <div className="rounded-xl border border-white/8 bg-white/[0.025] p-3.5">
+        <div className="rounded-xl border border-white/8 bg-white/[0.025] p-3.5 md:col-span-2">
           <h3 className="mb-2 flex items-center gap-2 text-[11.5px] font-bold text-[var(--muted)]">
             <Icon name="target" size={14} className="text-[var(--amber)]" />
-            그림자 품질
+            그래픽 프리셋 (모바일 GPU · 발열 · 배터리)
           </h3>
-          <div className="flex rounded-lg border border-white/10 bg-black/30 p-0.5" role="group" aria-label="그림자 품질">
-            {SHADOW_QUALITIES.map((q) => (
-              <button
-                key={q.value}
-                data-testid={`shadow-${q.value}`}
-                aria-pressed={st.shadows === q.value}
-                onClick={() => onSettingChange({ shadows: q.value as ShadowQuality })}
-                className={`hud-btn h-8 flex-1 rounded-md text-[11.5px] font-bold ${
-                  st.shadows === q.value ? "bg-[var(--amber)] text-[#14181d]" : "text-[var(--muted)] hover:text-white"
-                }`}
-              >
-                {q.label}
-              </button>
-            ))}
+          <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="그래픽 프리셋">
+            {GRAPHICS_PRESETS.map((preset) => {
+              const prof = getGraphicsProfile(preset);
+              const active = (st.graphics ?? "balanced") === preset;
+              return (
+                <button
+                  key={preset}
+                  data-testid={`graphics-${preset}`}
+                  aria-pressed={active}
+                  onClick={() => onSettingChange({ graphics: preset as GraphicsPreset })}
+                  className={`hud-btn flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-lg border px-1.5 py-1.5 text-[11.5px] font-bold ${
+                    active
+                      ? "border-[var(--amber)]/60 bg-[var(--amber)] text-[#14181d]"
+                      : "border-white/10 bg-black/25 text-[var(--muted)] hover:text-white"
+                  }`}
+                >
+                  <span>{prof.label}</span>
+                  <span className={`text-[9px] font-semibold ${active ? "text-[#14181d]/75" : "text-[var(--dim)]"}`}>{prof.maxFps}fps</span>
+                </button>
+              );
+            })}
           </div>
-          <div className="mt-2 text-[10px] text-[var(--dim)]">태양광 그림자 해상도: 낮음 512 · 보통 1024 · 높음 2048</div>
+          <div className="mt-2 text-[10px] leading-relaxed text-[var(--dim)]" data-testid="graphics-detail">
+            현재: {getGraphicsProfile(st.graphics).label} — {getGraphicsProfile(st.graphics).sub} · pixelRatio 상한 {getGraphicsProfile(st.graphics).pixelRatioCap}× ·
+            그림자 {getGraphicsProfile(st.graphics).shadows ? getGraphicsProfile(st.graphics).shadowMapSize : "끔"}
+          </div>
         </div>
         <div className="rounded-xl border border-white/8 bg-white/[0.025] p-3.5">
           <div className="flex items-center justify-between">
@@ -784,7 +803,7 @@ function SettingsContent({
       {/* 게임 정보 */}
       <section className="flex flex-col gap-2 rounded-xl border border-white/8 bg-white/[0.025] p-3.5 md:flex-row md:items-center">
         <div className="flex-1 text-[10.5px] leading-relaxed text-[var(--dim)]">
-          FACTORY EMPIRE v0.3.0 — Phase 1~3 구현 (기초 3D 공장 · 카메라 3종 · 산업용 UI).<br />
+          FACTORY EMPIRE v0.4.0 — Phase 1~4 구현 (모바일 우선 가로 UI · 터치 건설·배치 · 부지 확장 · 그래픽 프리셋).<br />
           저장 스키마 v1 · 저장 데이터는 브라우저 localStorage에만 보관되며 외부로 전송되지 않습니다.
         </div>
         <button

@@ -1,7 +1,43 @@
 # FACTORY EMPIRE — 아키텍처 문서
 
-> 현실형 3D 제조 공장 경영 시뮬레이션. **Phase 1~3 구현 완료** (v0.3.0).
-> 이 문서는 1단계(기술 검토) 산출물이며, 4단계 이후 확장의 기준점 역할을 한다.
+> 현실형 3D 제조 공장 경영 시뮬레이션. **Phase 1~4 구현 완료** (v0.4.0).
+> **모바일 최우선(mobile-first) · 가로 화면(Landscape) 기본** — PC(1280×800)와 세로(390×844)는 반응형으로 함께 지원한다.
+> 이 문서는 1단계(기술 검토) 산출물에서 출발했으며, 4단계 이후 확장의 기준점 역할을 한다.
+
+---
+
+## 0. 모바일 최우선 원칙 (Phase 4에서 방향 전환 · 기존 계획보다 우선)
+
+1. **가로 화면(Landscape, 예: 844×390)이 기본 최적화 대상이다.**
+   - 레이아웃 모드는 뷰포트로 결정한다: `width ≥ 768 && height ≥ 520` → `desktop`, 그 외 가로 → `landscape`, 세로 → `portrait` (`GameShell.computeLayout`).
+   - 가로 모바일에서는 3D 뷰를 최대한 넓게 확보한다:
+     - **상단 바**: 슬림 1줄(34px) — 로고·날짜/시간·배속·자금/매출/순이익.
+     - **카메라 토글**: 상단 바 바로 아래 중앙의 슬림 pill.
+     - **좌측 접이식 메뉴**: 40px 터치 영역의 `메뉴` 버튼 → 좌측 드로어(폭 ≤ 300px, `85vw` 이하).
+     - **우측 슬림 상세 시트**: 폭 248px, 상단 바 아래~하단 바 위에 고정(3D 뷰 가림 최소).
+     - **하단 바**: 38px 슬림 1줄 + `env(safe-area-inset-bottom)` 여백.
+     - **가상 조이스틱**: 좌하단 100px, 하단 바 위(`env(safe-area-inset-*)` 반영).
+   - 모든 모바일 UI 가장자리는 `env(safe-area-inset-top/left/right/bottom)`을 사용하고, `layout.tsx`의 viewport에 `viewportFit: "cover"`를 설정한다.
+2. **세로 화면(390×844)도 정상 플레이 가능**하며, 강제 회전 대신 가볍고 비강제적인 **"가로 화면을 권장합니다" 칩**(닫기 가능)만 표시한다.
+3. **PC(1280×800) 반응형 유지**: 좌측 레일 + PC 카테고리 패널 + 우측 상세 패널 + 58px 하단 바 + 상단 56px 바.
+4. **터치 우선 입력**
+   - 가상 조이스틱은 **포인터 ID를 분리**해 한 손가락(조이스틱=이동)과 다른 손가락(캔버스 드래그=카메라 회전)을 **동시에** 조작할 수 있다.
+   - 한 손가락 드래그로 카메라 회전, 두 손가락 **핀치 줌**은 1인칭(FOV) / 3인칭(추적 거리) / 관리(오빗 거리) 모두 동작한다.
+   - **탭과 드래그 구분**: 짧은 탭(이동 < 10px, < 650ms)만 시설 선택·바닥 이동, 드래그는 카메라 회전. 배치 모드에서는 탭·드래그 모두 고스트 이동으로만 처리한다.
+   - 주요 터치 버튼은 40~44px 이상의 히트 영역을 가진다.
+5. **모바일 GPU · 발열 · 배터리**
+   - `pixelRatio` 상한은 기본 `Math.min(devicePixelRatio, 1.5)`.
+   - 설정의 **그래픽 프리셋**이 해상도 스케일·그림자·프레임 상한을 함께 제어한다:
+     | 프리셋 | pixelRatio 상한 | 그림자 | 프레임 상한 |
+     |---|---|---|---|
+     | 절전(saver) | 1.0× | 끔 | 30fps |
+     | 균형(balanced, 기본) | 1.5× | 1024 | 60fps |
+     | 고품질(quality) | 2.0× | 2048 | 60fps |
+   - `document.hidden`(백그라운드 탭) 진입 시 **3D 렌더 루프를 즉시 중지**하고 시뮬레이션 루프도 멈추며, `visibilitychange`·`pagehide`·`beforeunload`에서 **자동 저장을 즉시 실행**한다. 복귀 시 프레임 루프를 재개하고 스냅샷을 최신화한다.
+6. **모바일 브라우저 안정 저장**
+   - localStorage 쓰기 실패·용량 초과 시 예외로 앱이 죽지 않는다. `SaveManager.saveAutosave`는 실패하면 기존 자동 저장을 지우고 1회 재시도 후 `null`을 반환하며, `getStatus()`에 `lastSavedAt / lastError / failCount`를 남긴다.
+   - 자동 저장은 8초 주기 + 화면 이탈 시 강제 실행이며, 0.8초 스로틀을 둔다.
+   - 새로고침·탭 복귀 시 자동 저장에서 확실히 복원한다(스키마 검증·마이그레이션 통과 후).
 
 ---
 
@@ -11,12 +47,12 @@
 |---|---|---|
 | 프레임워크 | **Next.js 16 (App Router) + React 19 + TypeScript(strict)** | 파일 기반 라우팅·정적 프리렌더·프로덕션 빌드가 간단하고, React 19와 호환되는 최신 App Router 구조. UI(React)와 3D(Three.js 명령형)를 역할 분리해 관리하기 쉽다. |
 | 3D 엔진 | **Three.js 0.188 직접 사용 (`three` + `@types/three`)** | React 19에서 R3F 생태계의 버전 호환 리스크를 피하고, 렌더 루프·카메라 리그·충돌·픽킹을 직접 제어해 SwiftShader(소프트웨어 WebGL) 환경과 모바일 터치까지 검증하기가 단순하다. |
-| 스타일 | **Tailwind CSS v4 + 소량의 커스텀 CSS(`globals.css`)** | 산업용 HUD(상단·좌측·상세·하단 패널, 모바일 드로어/시트)를 빠르게 반응형으로 구성. 디자인 토큰은 CSS 변수로 통일. |
+| 스타일 | **Tailwind CSS v4 + 소량의 커스텀 CSS(`globals.css`)** | 산업용 HUD(상단·좌측·상세·하단 패널, 모바일 드로어/시트)를 빠르게 반응형으로 구성. 안전영역은 `env(safe-area-inset-*)` 인라인/유틸리티로 처리. |
 | 텍스처 | **절차적 PBR 텍스처(CanvasTexture)** | 외부 이미지 에셋 없이 콘크리트·에폭시 안전 통로(녹색/노랑)·위해 해칭·철골 골판지 벽·아스팔트·골판지 박스·금속 패널·셔터·고해상도 한국어 간판을 코드로 생성. 번들 크기 0, 해상도/문구 자유, 오프라인 동작. |
 | 시뮬레이션 | **순수 TypeScript 결정적 틱 엔진 (`src/lib/sim/`)** | 프레임률·배속과 무관하게 **동일한 총 게임 시간 → 동일한 상태**가 보장되는 고정 틱(1틱 = 0.25 게임 분, 정수 카운터) 구조. React·Three.js·DOM에 의존하지 않아 Node에서 단위 테스트로 완전 검증 가능. |
-| 저장 | **StorageAdapter 경계 + SaveManager (localStorage 3슬롯 + 자동 저장 + JSON 내보내기/불러오기)** | 서버 없이 즉시 동작하고 새로고침 후에도 유지된다. `StorageAdapter` 인터페이스 뒤에 있으므로 추후 IndexedDB/서버 DB로 교체 가능. 스키마 버전·검증·정규화 내장. |
+| 저장 | **StorageAdapter 경계 + SaveManager (localStorage 3슬롯 + 자동 저장 + JSON 내보내기/불러오기)** | 서버 없이 즉시 동작하고 새로고침 후에도 유지된다. 실패/용량 초과 안전 처리와 상태 추적 내장. `StorageAdapter` 인터페이스 뒤에 있으므로 추후 IndexedDB/서버 DB로 교체 가능. 스키마 버전·검증·마이그레이션 내장. |
 | 사운드 | **Web Audio 합성 (외부 음원 없음)** | 기계 가동 험(52Hz/104Hz → 저역통과) + UI 효과음. 첫 사용자 제스처 이후에만 `AudioContext`를 생성해 자동재생 정책을 준수하고, 소리를 끄면 컨텍스트 자체를 만들지 않는다. |
-| 테스트 | **tsx 단위 테스트 + Playwright(Python, SwiftShader WebGL)** | 시뮬레이션 코어/충돌 수학/저장 왕복은 단위 테스트(148건), 실제 3D·UI·터치·저장 복원은 실제 브라우저 검증(97건)으로 이원화. |
+| 테스트 | **tsx 단위 테스트 + Playwright(Python, SwiftShader WebGL)** | 시뮬레이션 코어·충돌 수학·건설/확장/저장은 단위 테스트(252건), 실제 3D·UI·터치·복원은 실제 브라우저 검증(Phase 4: 95건)으로 이원화. |
 
 ### 비밀값 원칙
 - 이 프로젝트는 **어떤 API 키·비밀값도 사용하지 않는다.** `.env.local`·키 파일을 만들지 않으며 `.gitignore`가 모든 `.env*`를 차단한다.
@@ -31,46 +67,52 @@ factory-empire/
 ├─ ARCHITECTURE.md / README.md
 ├─ next.config.ts · tsconfig.json · postcss.config.mjs · package.json
 ├─ scripts/
-│  ├─ sim-core-test.ts          # 시뮬레이션 코어 단위 테스트 (npx tsx)
-│  └─ verify_phase1_3.py        # Playwright 실제 브라우저 검증 (PC+모바일+사운드)
-├─ screenshots/v1-3/            # 검증 스크린샷 6종 + verify-report.json
+│  ├─ sim-core-test.ts          # 시뮬레이션 코어 + Phase 4 단위 테스트 (npx tsx, 252개 단언)
+│  ├─ verify_phase1_3.py        # (이전 단계) PC+모바일+사운드 브라우저 검증
+│  └─ verify_phase4_mobile.py   # Phase 4 모바일 우선·터치 배치·부지 확장 Playwright 검증 (95개 단언)
+├─ screenshots/
+│  ├─ v1-3/                     # Phase 1~3 검증 스크린샷
+│  └─ v4-mobile/                # Phase 4 스크린샷 6종 + verify-report.json
 └─ src/
    ├─ app/
    │  ├─ layout.tsx · page.tsx · globals.css
    ├─ components/
-   │  ├─ GameShell.tsx          # React ↔ 시뮬레이션 루프 ↔ SceneManager ↔ UI 오케스트레이션
+   │  ├─ GameShell.tsx          # React ↔ 시뮬레이션 루프 ↔ SceneManager ↔ UI 오케스트레이션, 레이아웃 모드, 배치 모드
    │  └─ ui/
-   │     ├─ TopBar.tsx          # 날짜·시간·배속(정지/1x/4x/10x)·자금·매출·순이익
-   │     ├─ CameraSwitcher.tsx  # 1인칭/3인칭/관리 전환
-   │     ├─ LeftMenu.tsx        # 좌측 레일(건설·기계·생산·직원·연구) + 카테고리 패널/모바일 드로어
-   │     ├─ DetailPanel.tsx     # 시설 상세 패널(PC 우측 / 모바일 하단 시트)
+   │     ├─ TopBar.tsx          # 날짜·시간·배속·자금·매출·순이익 (데스크톱/가로 슬림 1줄/세로 2줄)
+   │     ├─ CameraSwitcher.tsx  # 1인칭/3인칭/관리 전환 (레이아웃별 위치)
+   │     ├─ LeftMenu.tsx        # 좌측 레일 + 카테고리 패널/모바일 드로어 + 건설(Phase 4) UI
+   │     ├─ DetailPanel.tsx     # 시설 상세(PC 우측 / 가로 우측 슬림 시트 / 세로 하단 시트) + 철거(50% 환급)
+   │     ├─ BuildBar.tsx        # 터치 배치 컨트롤 바 (90° 회전 · 취소 · 이 위치에 설치 · 유효성/사유)
    │     ├─ BottomBar.tsx       # 기업 관리·재무·거래처·물류·통계·설정
-   │     ├─ Modals.tsx          # 6개 모달(기업/재무/거래처/물류/통계/설정+저장 슬롯)
-   │     ├─ Joystick.tsx        # 모바일 가상 조이스틱 + 달리기 토글
+   │     ├─ Modals.tsx          # 6개 모달 (설정: 카메라·저장·그래픽 프리셋·소리)
+   │     ├─ Joystick.tsx        # 포인터 ID 분리 가상 조이스틱 + 달리기 토글
    │     └─ Icons.tsx           # 인라인 SVG 아이콘
    ├─ game/                     # Three.js 씬 (명령형, DOM 비의존 로직은 sim에 위임)
-   │  ├─ SceneManager.ts        # 렌더러·조명(낮/노을/밤)·카메라 3종·입력·픽킹·선택 하이라이트
-   │  ├─ factory.ts             # 공장 건물 내부(바닥·벽·지붕·트러스·기계·구역·사무실·휴게실·셔터)
+   │  ├─ SceneManager.ts        # 렌더러·조명·카메라 3종·입력(멀티터치/핀치)·픽킹·고스트 프리뷰·그래픽 프리셋·백그라운드 일시중지
+   │  ├─ factory.ts             # 동적 건물 셸(확장 시 재구축) + 기본 설비 + Phase 4 설치물 3D 모델
    │  ├─ exterior.ts            # 도로·상하차 도크·트럭·주차장·차량·담장·가로등·수목·구릉·하늘·별
    │  ├─ player.ts              # 작업복·안전모 관절형 캐릭터 + 절차적 걷기/달리기 애니메이션
-   │  ├─ textures.ts            # 절차적 CanvasTexture(재질·간판·도로 표지·빛)
+   │  ├─ textures.ts            # 절차적 CanvasTexture
    │  ├─ materials.ts           # 공용 PBR 머티리얼 세트
    │  └─ sound.ts               # Web Audio 사운드 매니저
    └─ lib/
       ├─ sim/                   # ★ 순수 시뮬레이션 코어 (React/Three 비의존)
-      │  ├─ types.ts            # 상태·시설·이벤트 타입 (JSON 직렬화 가능)
-      │  ├─ constants.ts        # 경제 상수·기계 정의·14단계 로드맵·공장 배치·시설 카탈로그·메뉴 정의
+      │  ├─ types.ts            # 상태·시설·설치물·확장·이벤트 타입 (JSON 직렬화 가능)
+      │  ├─ constants.ts        # 경제 상수·기계 정의·로드맵·배치·시설 카탈로그·PLACEABLES·EXPANSIONS·그래픽 프리셋
+      │  ├─ layout.ts           # (Phase 4) 건물·부지 경계 계산 (확장 반영)
       │  ├─ initialState.ts     # 「한빛정밀 제1공장」 초기 상태
       │  ├─ engine.ts           # 결정적 틱 엔진 (advance / advanceTicks / cloneState / 불변식 헬퍼)
       │  ├─ actions.ts          # 시설 조작 액션 (셔터 개폐, 기계 가동/정지)
-      │  ├─ selectors.ts        # 시계·재무·기계 상태·시설 상세(실시간+스펙) 계산
-      │  ├─ daylight.ts         # 게임 시각 → 낮/노을/밤 조명 파라미터 (순수 함수)
+      │  ├─ construction.ts     # (Phase 4) 배치 검증·설치·철거·부지 확장·동적 FacilityDef
+      │  ├─ selectors.ts        # 시계·재무·기계 상태·시설 상세(실시간+스펙, 설치물 포함)
+      │  ├─ daylight.ts         # 게임 시각 → 낮/노을/밤 조명 파라미터
       │  ├─ collision.ts        # 원-AABB 스윕 이동, Ray-AABB, 3인칭 붐, 오빗 카메라 수학
-      │  ├─ world.ts            # 배치 상수 → 플레이어 충돌체·카메라 박스·보행 가능 판정
+      │  ├─ world.ts            # 확장·설치물 반영 충돌체·카메라 박스·보행 가능 판정
       │  └─ index.ts
       └─ save/
-         ├─ storage.ts          # StorageAdapter (localStorage / 메모리)
-         └─ saveManager.ts      # 슬롯 3개·자동 저장·JSON 내보내기/불러오기·검증·정규화
+         ├─ storage.ts          # StorageAdapter (localStorage / 메모리·용량제한 테스트 어댑터)
+         └─ saveManager.ts      # 슬롯 3개·자동 저장(실패 안전)·JSON 내보내기/불러오기·검증·마이그레이션
 ```
 
 ---
@@ -78,55 +120,66 @@ factory-empire/
 ## 3. 데이터 흐름 (단방향)
 
 ```
-[사용자 입력] ──▶ GameShell(React) ──▶ commit(updater) ──▶ stateRef.current (FactoryEmpireState)
+[사용자 입력(터치/마우스/키보드)] ──▶ GameShell(React) ──▶ commit(updater) ──▶ stateRef.current (FactoryEmpireState)
                     │                                              │
                     │  rAF 루프: dtReal × speed × 1.0게임분/초        │
-                    └──────────── advance(state, gameMinutes) ─────┘  (결정적 틱 엔진)
+                    └──────────── advance(state, gameMinutes) ─────┘  (결정적 틱 엔진, 백그라운드 탭에서는 중지)
                                    │ 0.12초마다 setSnap(스냅샷) → React UI 갱신 (약 8Hz)
                                    ▼
-           SceneManager(Three.js rAF, 매 프레임) ── getState() 참조 읽기
-             ├─ updatePlayer(state, dt)   : 키보드/조이스틱/자동이동 + AABB 스윕 충돌
+           SceneManager(Three.js rAF, 프리셋 프레임 상한) ── getState() 참조 읽기
+             ├─ updatePlayer(state, dt)   : 키보드/조이스틱/자동이동 + AABB 스윕 충돌(확장·설치물 반영)
              ├─ updateCamera(state, dt)   : 1인칭 / 3인칭(붐 충돌 보정) / 관리(오빗·컷어웨이)
+             ├─ syncExpansion(state)      : 확장 상태가 바뀌면 건물 셸(바닥·벽·지붕·트러스·조명·기둥) 재구축 + 실내등 재배치
              ├─ getDaylight(tickOfDay/4)  : 태양·하늘·안개·실내등·가로등·별
-             ├─ factory.update(state, dt) : 셔터 개폐, 절단기 갠트리·스파크, 조립 로봇암, 컨베이어, 비컨
+             ├─ factory.update(state, dt) : 셔터, 절단기·조립기 애니메이션, 설치물 3D 모델 동기화·비컨
              └─ exterior.update(daylight) : 하늘 셰이더·별·가로등 발광
-         클릭/탭 raycast(픽커블 루트 userData.selectableId) ──▶ onSelect(id) ──▶ React selectedId
-         바닥 클릭 raycast ──▶ 이동 목표(moveTarget) + 바닥 링 마커
+         클릭/탭 raycast(pickables: 기본 시설 + 설치물 userData.selectableId) ──▶ onSelect(id) ──▶ React selectedId
+         바닥 클릭 raycast ──▶ 이동 목표 (배치 모드에서는 고스트 위치 = 0.25m 스냅) ──▶ onGhostChange(ghost)
+         BuildBar [이 위치에 설치] ──▶ placeStructure(state, kind, x, z, rot) ──▶ commit
 ```
 
 핵심 원칙:
 - **시뮬레이션 상태의 단일 소유자는 `GameShell.stateRef`.** React는 `snap` 스냅샷으로 렌더, Three.js는 `getState()` 참조로 읽는다.
-- 3D 씬은 시뮬레이션 상태를 **바꾸지 않는다.** 선택·이동 목표 콜백만 React로 올려보낸다.
-- 카메라/선택/그림자/FOV 등 설정은 `state.settings`에 저장되어 슬롯·자동 저장과 함께 복원된다.
+- 3D 씬은 시뮬레이션 상태를 **바꾸지 않는다.** 선택·이동 목표·고스트 콜백만 React로 올려보낸다. 설치·철거·확장은 반드시 `construction.ts`의 순수 함수로 계산해 `commit`한다.
+- 카메라/선택/그래픽 프리셋 등 설정은 `state.settings`에 저장되어 슬롯·자동 저장과 함께 복원된다.
 
 ---
 
 ## 4. 데이터 일관성 원칙
 
-1. **결정적 고정 틱**: `1틱 = 0.25 게임 분`. 기계 사이클(절단 8틱=2분, 조립 12틱=3분)은 정수 틱 카운터로만 진행한다. `advance(state, gameMinutes)`는 `clock.carry`에 이월분을 쌓아 틱 수를 정수로 소화하므로, 같은 총 게임 시간을 1x/4x/10x/불규칙 프레임 중 어떤 분할로 진행해도 **최종 상태가 완전히 동일**하다(단위 테스트로 검증).
+1. **결정적 고정 틱**: `1틱 = 0.25 게임 분`. 기계 사이클(절단 8틱=2분, 조립 12틱=3분, 프레스 10틱, CNC 6틱, 포장기 9틱)은 정수 틱 카운터로만 진행한다. 같은 총 게임 시간을 어떤 분할로 진행해도 최종 상태가 완전히 동일하다.
 2. **경제 불변식** (단위 테스트 + 검증에서 확인):
    - `현금 = 초기자금 + 누적매출 − 누적비용`
-   - `누적비용 = 원자재비 + 가공비 + 조립비 + 관리·전기료 + 임대료`
+   - `누적비용 = 원자재비 + 가공비 + 조립비 + 관리·전기료 + 임대료 + 시설·기계 투자(capital)`
    - `누적매출 = 출하량 × ₩15,000`, 출하량은 5개 배치 단위
-   - 수지: `초기자재 + 입고×100 − 절단생산 = 현재 자재`, `초기 반제품 + 절단 − 조립 = 반제품`, `초기 완제품 + 조립 − 출하 = 완제품`
-3. **단일 계산 원천**: 기계 상태 라벨·시설 상세·재무 요약은 `selectors.ts`가 상태에서 계산한다. 3D 비컨 색과 UI 배지가 같은 `getMachineStatus`를 사용해 서로 어긋나지 않는다.
-4. **이벤트 로그**: 최신순 최대 40건, 재무 이벤트는 부호 있는 금액(수입 +, 지출 −)을 보존.
-5. **저장 검증(`validateStateObject`)**: schema/version, 모든 수치 유한성, 재고 음수 금지, 배속·카메라·그림자 enum, 틱 범위, 기계 진행 범위, 이벤트 로그 형식 검사. 설정 값은 범위로 정규화(FOV 45~75, 감도 0.5~2). 손상·변조·상위 버전 파일은 한국어 오류 메시지로 거부.
-6. **버전 관리**: 상태 `version: 1` / 저장 파일 `format: "factory-empire-save", version: 1`. 스키마가 바뀌면 마이그레이션을 추가한다.
-7. **모든 수치 유한성**: `isStateFinite(state)`로 저장 전 확인. 모든 계산은 유한한 정수/실수 범위에서 닫힌다.
+   - 수지: `초기자재 + 입고×100 − 절단계 생산 = 현재 자재`, `초기 반제품 + 절단계 − 조립계 = 반제품`, `초기 완제품 + 조립계 − 출하 = 완제품` (절단계 = cutter/press/cnc, 조립계 = assembler/packager)
+   - 설치 시 `capital`·`totalExpenses` 증가 + 현금 차감, 철거 시 구매가의 50%를 `capital`·`totalExpenses`에서 차감하며 현금 증가 → 불변식 유지.
+3. **Phase 4 건설 규칙 (`construction.ts`)**:
+   - `validatePlacement`: 건물 내부 경계(외벽 안쪽 0.35m 여유)·기존 설비/파티션/파렛트/기둥/셔터 앞/안전 보행 통로/이미 설치한 시설과의 AABB 충돌(0.12m 여유) 검사, 90° 회전 시 점유 크기 치환.
+   - `placeStructure`: 검증 → 자금 확인 → 차감 → `built` 등록(+기계면 `machines`에 상태 추가, 시설 id 연결) → 이벤트 로그. 기계 이름은 같은 종류의 다음 번호(`CNC 절단기 #2` 등).
+   - `demolishStructure`: 기본 지급 기계는 철거 불가. 설치물만 50% 환급 후 `built`·`machines`에서 제거.
+   - `purchaseExpansion`: 동쪽 ₩12,000,000 (가로 24→32m, maxX 12→20) / 북쪽 ₩15,000,000 (세로 16→22m, minZ −8→−14). 부지(lot) 경계·충돌체·카메라 박스·3D 셸·조명이 즉시 확장된다.
+4. **단일 계산 원천**: 기계 상태 라벨·시설 상세·재무 요약은 `selectors.ts`가 상태에서 계산한다. 3D 비컨 색과 UI 배지가 같은 `getMachineStatus`를 사용한다. 설치물의 상세는 `getFacilityDef(state, id)`가 동적으로 생성한다.
+5. **이벤트 로그**: 최신순 최대 40건, 재무 이벤트는 부호 있는 금액(수입 +, 지출 −)을 보존.
+6. **저장 검증(`validateStateObject`)**: schema/version, 모든 수치 유한성, 재고 음수 금지, 배속·카메라·그림자·그래픽 프리셋 enum, 기계 종류, `built`(id 유일·kind·rot 0~3·유한 좌표·구매가), `expansion` 불리언, 틱 범위, 사이클 진행 범위, 이벤트 로그 형식 검사. 설정 값은 범위로 정규화(FOV 45~75, 감도 0.5~2). 손상·변조·상위 버전 파일은 한국어 오류 메시지로 거부.
+7. **버전 관리·마이그레이션**: 상태 `version: 1` / 저장 파일 `format: "factory-empire-save", version: 1`.
+   - **v0.3.0 세이브 호환**: `built` 없음 → `[]`, `expansion` 없음 → `{ east:false, north:false }`, `settings.graphics` 없음 → `"balanced"`, `expenseBreakdown.capital` 없음 → `0`으로 채워 기존 데이터를 그대로 보존하며 마이그레이션한다(단위 테스트 + 브라우저 DPR 단계에서 검증).
+8. **모든 수치 유한성**: `isStateFinite(state)`로 저장 전 확인(설치물 좌표·회전·구매가 포함).
 
 ---
 
 ## 5. 성능 원칙
 
-- **지오메트리·머티리얼·텍스처 공유**: `materials.ts`의 공용 세트와 `textures.ts`의 캐시(키 = 문구+옵션). 반복 박스(자재 상자·완제품 박스·펜스 기둥·수목·차량 바퀴)는 `InstancedMesh`로 드로우콜을 합친다(전체 약 600 드로우콜 · 약 1.9만 삼각형 · 18개 셰이더 프로그램, 씬 전체 기준).
-- **라이트 예산**: Hemisphere + Directional(그림자 1개) + PointLight 3개(실내 2 + 가로등 1). 야드·도로 조명은 발광 재질 + 가산 혼합 빛 웅덩이 평면으로 대체.
-- **해상도**: `pixelRatio = min(devicePixelRatio, 1.5)`, `antialias: true`, ACESFilmic 톤매핑, SRGB 출력.
-- **그림자 품질 3단계**: 낮음 512 / 보통 1024 / 높음 2048 (설정에서 즉시 적용, 렌더 타깃 재생성).
-- **관리 카메라 컷어웨이**: 지붕·트러스·천장 조명·남벽·셔터를 숨겨 오빗 조감 시 내부 전체를 본다. 컷어웨이로 숨은 메시는 선택 하이라이트 바운딩 계산에서도 제외.
-- **저비용 셰이더 사용**: 선택 하이라이트/마커/이동 링은 기존에 이미 컴파일된 표준 재질 계열의 `clone()`을 사용해 새 셰이더 프로그램을 만들지 않는다(GL Line 미사용 — 소프트웨어 WebGL에서 안전·빠름).
-- **저프레임 대응**: 시뮬레이션 `dt` 클램프 0.25초(이동은 스윕 충돌, 자동 이동은 남은 거리만큼 정확히 스텝) → 4fps 저사양 기기에서도 게임 시간·이동이 실시간에 가깝게 유지.
-- **React 갱신 주기 분리**: 시뮬레이션 루프는 매 프레임 진행하되 UI 스냅샷은 0.12초마다. 3D는 React 렌더와 무관하게 자체 rAF에서 매 프레임 갱신.
+- **지오메트리·머티리얼·텍스처 공유**: `materials.ts`의 공용 세트와 `textures.ts`의 캐시. 반복 박스는 `InstancedMesh`로 드로우콜을 합친다.
+- **라이트 예산**: Hemisphere + Directional(그림자 1개) + PointLight(실내 2 + 가로등 1 + 증축 구역 확장 시에만 켜지는 2개). 야드 조명은 발광 재질 + 가산 빛 웅덩이 평면.
+- **그래픽 프리셋**: 절전(1.0×/그림자 끔/30fps) · 균형(1.5×/1024/60fps, 기본) · 고품질(2.0×/2048/60fps). `SceneManager.applyGraphics`가 `renderer.setPixelRatio`·`sun.castShadow`·`shadow.mapSize`·프레임 상한을 즉시 적용한다. 그림자 토글 시 머티리얼 재컴파일을 예약한다.
+- **프레임 상한**: tick에서 `now - lastRenderTime < 1000/maxFps`이면 렌더를 건너뛴다(절전 30fps).
+- **백그라운드 일시중지**: `document.hidden` → rAF 취소, 복귀 시 `lastTime` 리셋 후 재개. 시뮬레이션 루프도 hidden 동안 진행을 멈춘다.
+- **관리 카메라 컷어웨이**: 지붕·트러스·천장 조명·남벽·셔터를 숨겨 내부 전체를 본다. 확장 후 재구축된 셸에도 컷어웨이 상태를 즉시 반영.
+- **동적 건물 셸**: 확장 시에만 `factory.setExpansion`이 셸 그룹을 재구축(이전 지오메트리 dispose). 평상시 프레임에는 비용 0.
+- **저비용 셰이더**: 선택 하이라이트/마커/이동 링/건설 고스트는 기존 표준 재질의 `clone()`을 사용.
+- **저프레임 대응**: 시뮬레이션 `dt` 클램프 0.25초(이동은 스윕 충돌) → 저사양 기기에서도 게임 시간·이동 유지.
+- **React 갱신 주기 분리**: 시뮬레이션 루프는 매 프레임 진행하되 UI 스냅샷은 0.12초마다.
 
 ---
 
@@ -136,9 +189,9 @@ factory-empire/
 |---|---|---|---|
 | 1 | 프로젝트 구조 및 기술 검토 | ✅ 완료 | 이 문서, 스택, 디렉토리, 저장·엔진 골격 |
 | 2 | 현실형 3D 공장 & 플레이어 이동 | ✅ 완료 | `factory.ts`, `exterior.ts`, `player.ts`, `collision.ts`, `world.ts`, WASD·Shift·클릭 이동·조이스틱 |
-| 3 | 카메라 3종 & 현대 산업용 UI | ✅ 완료 | `SceneManager.ts` 카메라 3종, `components/ui/*`, 저장 슬롯·JSON, 설정(그림자·소리·FOV·감도) |
-| 4 | 건설 · 부지 확장 | ⏳ 예정 | `constants.FACTORY_LAYOUT` 확장, 배치 편집기, 건설 모달 → 현재는 건설 메뉴에서 시설 조회만 가능(Phase 4 배지) |
-| 5 | 기계 설비 투자 · 업그레이드 | ⏳ 예정 | `MACHINE_DEFS` 확장, 구매/배치 UI, 사이클·정밀도 업그레이드 |
+| 3 | 카메라 3종 & 현대 산업용 UI | ✅ 완료 | `SceneManager.ts` 카메라 3종, `components/ui/*`, 저장 슬롯·JSON, 설정 |
+| 4 | 건설 · 부지 확장 | ✅ 완료 | 모바일 우선 가로 UI, 멀티터치 조이스틱·핀치, 그래픽 프리셋, `construction.ts` 터치 배치(고스트·회전·설치·가동/중지·철거 50% 환급), 동·북 증축 실시간 3D 확장, v0.3.0 마이그레이션 |
+| 5 | 기계 설비 투자 · 업그레이드 | ⏳ 예정 | 기계별 사이클·정밀도 업그레이드, 전력·정비 관리 (신규 기계 구매·배치는 Phase 4에서 부분 구현) |
 | 6 | 생산 라인 · 제품 · 품질 | ⏳ 예정 | 다품종 제품 정의, 공정 밸런스, 불량률·품질 등급 |
 | 7 | 직원 채용 · 교육 · 근태 | ⏳ 예정 | 직원 엔티티, 급여·숙련도, 교대 |
 | 8 | 연구개발 · 기술 트리 | ⏳ 예정 | 연구 포인트, 기술 해금 |
@@ -150,22 +203,27 @@ factory-empire/
 | 14 | 다중 공장 · 기업 그룹 · 승급 | ⏳ 예정 | 2호 공장, 지주회사, 최종 목표 |
 
 ### 가짜 버튼 금지 원칙
-- 아직 구현되지 않은 기능(Phase 4~14)은 **눌러도 아무 일도 없는 버튼으로 만들지 않는다.**
-  - 좌측 메뉴의 각 카테고리는 3단계에서 실제로 쓸 수 있는 내용(현재 시설 목록·기계 2대 실시간 상태·제품/생산 흐름·현재 인원·기술 트리 미리보기)을 보여주고, 이후 기능은 `Phase N 예정` 배지와 자물쇠 아이콘의 **비활성 목록**으로 안내한다.
-  - 하단 메뉴의 거래처·물류 모달은 현재의 실제 데이터(기본 판로 정산, 재고·도크 상태)와 `Phase 10/11 예정` 안내 배너를 함께 보여준다.
-  - 설정 모달의 모든 항목(카메라 3종·FOV·감도·자동 저장·3슬롯 저장/불러오기/삭제·JSON 내보내기/불러오기·그림자 품질·소리·새 게임)은 실제 동작한다.
+- 아직 구현되지 않은 기능(Phase 5~14)은 **눌러도 아무 일도 없는 버튼으로 만들지 않는다.**
+  - 좌측 `건설`(Phase 4)은 실제로 동작하는 배치·확장·철거 버튼만 제공한다.
+  - `기계`(Phase 5)는 설치된 모든 기계의 실시간 상태 목록 + Phase 5 예정 안내, `생산`·`직원`·`연구`는 현재 데이터(제품·흐름·인원·기술 트리 미리보기)와 `Phase 6/7/8 예정` 배지의 비활성 목록.
+  - 하단 `거래처`·`물류` 모달은 현재의 실제 데이터와 `Phase 10/11 예정` 안내 배너.
+  - 설정 모달의 모든 항목(카메라 3종·FOV·감도·자동 저장·3슬롯 저장/불러오기/삭제·JSON 내보내기/불러오기·그래픽 프리셋 3종·소리·새 게임)은 실제 동작한다.
 - 새 게임 초기화·슬롯 삭제는 2단계 확인(한 번 더 누르기)으로 실수를 막는다.
 
 ---
 
 ## 7. 입력 · 카메라 사양
 
-- **PC**: `WASD`/방향키 이동, `Shift` 달리기, 좌클릭 드래그 회전, 휠 줌, 우클릭(관리) 팬, 바닥 좌클릭 자동 이동, 시설 좌클릭 선택, `Esc` 닫기.
-- **모바일**: 좌하단 가상 조이스틱(터치 드래그), 달리기 토글 버튼, 한 손가락 드래그 회전, 두 손가락 핀치 줌·(관리) 팬, 탭 선택.
+- **PC**: `WASD`/방향키 이동, `Shift` 달리기, 좌클릭 드래그 회전, 휠 줌, 우클릭(관리) 팬, 바닥 좌클릭 자동 이동, 시설 좌클릭 선택, `Esc` 닫기(배치 모드 → 모달 → 메뉴 → 선택 순).
+- **모바일 터치**:
+  - 좌하단 가상 조이스틱(포인터 ID 분리, 터치 드래그) + 달리기 토글 버튼.
+  - 한 손가락 캔버스 드래그 회전, 두 손가락 핀치 줌(1인칭 FOV −14~+6°, 3인칭 거리 2.1~12m, 관리 거리 12~95m)·(관리) 팬.
+  - 짧은 탭만 선택·이동, 드래그는 회전.
+  - **배치 모드**: 탭·드래그로 고스트 이동(0.25m 스냅) → `90° 회전` → `이 위치에 설치` / `취소`. 배치 모드에서는 카메라 회전 대신 고스트 이동, 조이스틱은 숨김. 배치 모드 진입 시 관리(조감) 카메라로 자동 전환.
 - **카메라 3종**
-  1. `1인칭` — 눈높이 1.66m, 드래그 시점 회전(피치 ±), 캐릭터 숨김, 조준점 표시, FOV +6°.
-  2. `3인칭` — 캐릭터 뒤 오빗(기본 5.4m, 줌 2.1~12m, 피치 3°~56°), `computeThirdPersonBoom`으로 벽·기계·트럭 등 3D 박스와의 붐 충돌 보정(닿으면 즉시 당기고 벗어나면 부드럽게 복귀), 실내에서는 카메라 높이 5.7m 제한.
-  3. `관리` — 공장 전체 오빗 조감(거리 12~95m, 피치 19°~84°, 타깃 팬 범위 제한), 컷어웨이(지붕·트러스·남벽 숨김).
+  1. `1인칭` — 눈높이 1.66m, 드래그 시점 회전(피치 ±), 캐릭터 숨김, 조준점, FOV +6°(핀치로 보정).
+  2. `3인칭` — 캐릭터 뒤 오빗(기본 5.4m, 줌 2.1~12m, 피치 3°~56°), `computeThirdPersonBoom`으로 확장 외벽·설치물 포함 3D 박스와의 붐 충돌 보정. 실내에서는 카메라 높이 5.7m 제한.
+  3. `관리` — 공장 전체 오빗 조감(거리 12~95m, 피치 19°~84°, 타깃 팬 확장 범위 −16..22 / −15..20), 컷어웨이(지붕·트러스·남벽·천장 조명 숨김).
 
 ---
 
@@ -173,10 +231,19 @@ factory-empire/
 
 | 구분 | 스크립트 | 검증 내용 |
 |---|---|---|
-| 시뮬레이션 코어 | `npx tsx scripts/sim-core-test.ts` (npm run test:sim) | 초기 데이터 일관성 · 배속(정지/1x/4x/10x/불규칙 프레임) 결정성 · 3일 장기 운영 불변식 · 원-AABB 스윕/슬라이드/틈/셔터 · Ray-AABB/붐/오빗 수학 · 낮/노을/밤 모델 · 슬롯/자동 저장/JSON 왕복과 변조 거부 (148개 단언) |
-| 실제 브라우저 | `python3 scripts/verify_phase1_3.py` (npm run verify) | 프로덕션 서버를 직접 띄워 PC 1280×800 / 모바일 390×844(터치 CDP) / 사운드 단계를 검증. 카메라 3종, 이동·달리기·충돌, 배속 4단계, 메뉴 5종·모달 6종·설정, 3D 클릭 픽킹 4종, 슬롯 저장→브라우저 재시작 복원→불러오기, 조이스틱·달리기 토글·드로어·시트, pageerror/console.error 0, 스크린샷 6종 저장 후 서버 종료 확인 (97개 단언) |
+| 시뮬레이션 코어 | `npx tsx scripts/sim-core-test.ts` (npm run test:sim) | 초기 데이터 · 배속 결정성 · 3일 장기 운영 불변식 · 원-AABB/붐/오빗 수학 · 낮/노을/밤 · 슬롯/자동 저장/JSON·변조 거부 (Phase 1~3 회귀) + **Phase 4: 설치 단가·배치 검증(경계/충돌/통로/회전)·설치(자금·충돌체·기계 상태·생산 수지)·철거 50% 환급·부지 확장(동/북, 3D 경계·충돌·카메라 박스)·저장 왕복·v0.3.0 마이그레이션·그래픽 프리셋·저장소 용량 초과 안전 처리** (252개 단언) |
+| 실제 브라우저 (Phase 4) | `python3 scripts/verify_phase4_mobile.py` (npm run verify:phase4) | 프로덕션 서버를 직접 띄워 **모바일 가로 844×390(1순위)**: 슬림 상단/하단 바·안전 배치, 조이스틱 단독·캔버스 드래그 단독·**멀티터치 동시 조작(이동+회전, 포인터 ID 분리)**, 핀치 줌 3모드, 드로어 건설 패널, **터치 배치(고스트→빨강/초록→드래그→회전→설치→자금 차감→3D 클릭 상세→가동/중지→철거 환급)**, **부지 확장(3D 셸 32×22m 실시간 확장) 후 증축 구역 CNC 설치**, 그래픽 프리셋(절전 30fps·그림자 끔 / 균형 / 고품질), 백그라운드 렌더 일시중지+즉시 저장, pagehide 저장 → **새 브라우저 프로세스로 새로고침 복원** → **모바일 세로 390×844**(가로 권장 칩·닫기·정상 플레이) → **PC 1280×800 반응형** → **DPR 3에서 프리셋별 pixelRatio 상한(1.0/1.5/2.0) + v0.3.0 세이브 브라우저 마이그레이션**. pageerror/console.error 0, 스크린샷 6종 `screenshots/v4-mobile/` 저장 후 서버 종료 확인 (95개 단언) |
+| 실제 브라우저 (이전) | `python3 scripts/verify_phase1_3.py` | Phase 1~3 시점의 검증 스크립트(당시 UI 기준, 참고 보관) |
 
-검증 환경 참고: 헤드리스 컨테이너의 SwiftShader는 (a) `AudioContext`가 생기거나 (b) 같은 브라우저 프로세스에서 페이지를 다시 불러오면 프레임률이 25→2fps로 떨어진다(실기기 무관). 따라서 검증 스크립트는 소리 끔 설정의 자동 저장을 시드해 검증 중 오디오를 만들지 않고, 단계마다 새 브라우저 프로세스를 띄워 localStorage를 `storage_state`로 전달하며, 사운드는 마지막 별도 단계에서 검증한다.
+검증 환경 참고: 헤드리스 컨테이너의 SwiftShader는 (a) `AudioContext`가 생기거나 (b) 같은 브라우저 프로세스에서 페이지를 다시 불러오면 프레임률이 급격히 떨어진다. 따라서 검증 스크립트는 소리 끔 자동 저장을 시드하고, 단계마다 새 브라우저 프로세스를 띄워 localStorage를 `storage_state`로 전달한다. 터치·멀티터치는 Chrome DevTools Protocol `Input.dispatchTouchEvent`로 실제 접점을 주입해 검증한다.
+
+스크린샷(`screenshots/v4-mobile/`):
+- `mobile-landscape-overview.png` (844×390 가로 관리 뷰)
+- `mobile-landscape-build-ghost.png` (844×390 터치 배치 모드 고스트 프리뷰)
+- `mobile-landscape-expanded.png` (844×390 부지 확장 + 새 CNC 설치 완료)
+- `mobile-landscape-thirdperson.png` (844×390 3인칭 + 조이스틱)
+- `mobile-portrait-hint.png` (390×844 세로 + 가로 권장 칩)
+- `desktop-responsive.png` (1280×800 PC 반응형 유지)
 
 ---
 
@@ -185,17 +252,37 @@ factory-empire/
 ```
 FactoryEmpireState (schema: "factory-empire-state", version: 1)
 ├─ company  { name, factoryName, tier, foundedDate, cash, totalRevenue, totalExpenses,
-│             expenseBreakdown: { material, processing, assembly, utilities, rent } }
+│             expenseBreakdown: { material, processing, assembly, utilities, rent, capital } }
 ├─ clock    { day(1~), tickOfDay(0~5759), elapsedTicks, carry(<0.25), speed: 0|1|4|10 }
-├─ machines [{ id, facilityId, kind: cutter|assembler, name, enabled, progressTicks, cycleTicks, unitsDone, runtimeTicks }]
+├─ machines [{ id, facilityId, kind: cutter|assembler|press|cnc|packager, name, enabled,
+│              progressTicks, cycleTicks, unitsDone, runtimeTicks }]
 ├─ inventory{ rawMaterial, cutParts, finishedGoods }
 ├─ production{ productId, unitsProduced, unitsShipped, batchesShipped, deliveriesReceived, lastBatchRevenue }
 ├─ facilities{ shutterOpen }
 ├─ eventLog [ { id, tick, type, message, amount? } ]   # 최신순, 최대 40
 ├─ nextEventId
-└─ settings { cameraMode: first|third|manage, autosave, shadows: low|medium|high, sound, lookSensitivity, fov }
+├─ settings { cameraMode: first|third|manage, graphics: saver|balanced|quality,
+│             autosave, shadows: low|medium|high, sound, lookSensitivity, fov }
+├─ built    [{ id: "built-N", kind: PlaceableKind, x, z, rot: 0|1|2|3, enabled,
+│              installedDay, purchasePrice, machineId? }]        # Phase 4 (없으면 [])
+└─ expansion{ east, north }                                      # Phase 4 (없으면 false/false)
 
 SaveFile (format: "factory-empire-save", version: 1)
 └─ { format, version, savedAt(ms), state }
 키: factory-empire:v1:slot1 | slot2 | slot3 | autosave
 ```
+
+### Phase 4 설치 항목 (`PLACEABLES`)
+| 분류 | 항목 | 단가 | 점유(m) | 역할 |
+|---|---|---|---|---|
+| 기계 | 절단기 추가 | ₩4,500,000 | 3.0×2.0 | 1공정 · 8틱(2.0분) |
+| 기계 | 프레스 | ₩3,800,000 | 2.2×2.0 | 1공정 · 10틱(2.5분) |
+| 기계 | CNC 가공기 | ₩6,500,000 | 2.6×2.2 | 1공정 · 6틱(1.5분) |
+| 기계 | 조립기 추가 | ₩5,200,000 | 3.0×2.0 | 2공정 · 12틱(3.0분) |
+| 기계 | 포장기 | ₩2,800,000 | 2.4×1.8 | 2공정 · 9틱(2.25분) |
+| 시설 | 원자재 보관 랙 | ₩1,200,000 | 2.4×0.9 | 보관 랙 |
+| 시설 | 작업대 | ₩600,000 | 2.4×0.85 | 수작업대 |
+| 시설 | 휴게 자판기 | ₩800,000 | 0.95×0.7 | 휴게 비품 |
+
+- 철거 환급률: 구매가의 **50%**.
+- 부지 확장: **동쪽 ₩12,000,000 (가로 24→32m)** · **북쪽 ₩15,000,000 (세로 16→22m)** — 동시 확장 시 32×22m(704㎡).

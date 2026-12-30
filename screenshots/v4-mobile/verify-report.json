@@ -1,0 +1,561 @@
+{
+  "base": "http://127.0.0.1:3100",
+  "startedAt": "2026-12-31 00:55:16",
+  "checks": [
+    {
+      "name": "[가로] 레이아웃 모드 = landscape (844×390)",
+      "pass": true,
+      "detail": "layout=landscape"
+    },
+    {
+      "name": "[가로] 소리 끔 시드 상태 로드 (자금 ₩50,000,000 · 1일차)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] v0.4 상태 필드 기본값 (built 0 · expansion 미확장 · graphics balanced)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 상단 바 슬림 1줄 (높이 ≤ 40px)",
+      "pass": true,
+      "detail": "h=36"
+    },
+    {
+      "name": "[가로] 하단 바 슬림 (높이 ≤ 42px, 화면 하단 고정)",
+      "pass": true,
+      "detail": "h=40"
+    },
+    {
+      "name": "[가로] 카메라 토글: 상단 바 바로 아래·중앙, 상단 바와 겹치지 않음",
+      "pass": true,
+      "detail": "y=38.0"
+    },
+    {
+      "name": "[가로] 좌측 접이식 메뉴 버튼: 44px급 터치 영역(≥40) · 카메라 토글과 안 겹침",
+      "pass": true,
+      "detail": "h=40 menuRight=77 camLeft=322"
+    },
+    {
+      "name": "[가로] 가상 조이스틱: 터치 영역 44px+ (≥100px)",
+      "pass": true,
+      "detail": "100×100"
+    },
+    {
+      "name": "[가로] 3D 뷰 중앙이 UI에 가리지 않음 (elementFromPoint = game-canvas)",
+      "pass": true,
+      "detail": "hit=game-canvas"
+    },
+    {
+      "name": "[가로] 상단 바에 자금·매출·순이익 칩 표시",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 관리 카메라 컷어웨이 + 3D 렌더 (그래픽 balanced)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 조이스틱 단독: 터치 드래그 → 전진 입력 + 플레이어 이동",
+      "pass": true,
+      "detail": "joyY=0.66 moved=2.66m"
+    },
+    {
+      "name": "[가로] 조이스틱 손을 떼면 입력 0으로 복귀",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 한 손가락 캔버스 드래그 → 관리 카메라 회전 (yaw 변화)",
+      "pass": true,
+      "detail": "yaw 0.520 → 0.808"
+    },
+    {
+      "name": "[가로] 멀티터치 동시 조작: 조이스틱 이동 + 다른 손가락 카메라 회전이 같은 순간에 모두 동작",
+      "pass": true,
+      "detail": "joyY=0.66 Δyaw=0.202 moved=2.01m"
+    },
+    {
+      "name": "[가로] 멀티터치 포인터 ID 분리: 카메라 손가락을 떼도 조이스틱 입력 유지",
+      "pass": true,
+      "detail": "joyY=0.66"
+    },
+    {
+      "name": "[가로] 모든 손가락을 떼면 입력·회전 종료",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 핀치 줌(관리): 두 손가락 벌리면 거리 감소",
+      "pass": true,
+      "detail": "dist 46.0 → 24.8"
+    },
+    {
+      "name": "[가로] 핀치 줌(3인칭): 두 손가락 벌리면 추적 거리 감소",
+      "pass": true,
+      "detail": "thirdDist 5.40 → 2.91"
+    },
+    {
+      "name": "[가로] 3인칭 화면에 조이스틱·상단·하단 바 모두 표시",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 핀치 줌(1인칭): 두 손가락 핀치로 시야각(FOV) 부드럽게 조절",
+      "pass": true,
+      "detail": "fpZoom 0.00 → -8.44"
+    },
+    {
+      "name": "[가로] 좌측 접이식 메뉴(드로어) 열림 · 폭 ≤ 300px (3D 뷰 가림 최소)",
+      "pass": true,
+      "detail": "w=300"
+    },
+    {
+      "name": "[가로] 건설 패널: 기계 5종·시설 3종·부지 확장 2종 실제 버튼 표시",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 건설 패널에 'Phase 4 예정' 가짜 잠금 안내 없음 · 실제 단가 표기",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 배치 모드 진입: 드로어 닫힘 + 고스트 프리뷰 표시 + 컨트롤 바",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 배치 모드에서는 조이스틱 숨김 (오조작 방지)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 배치 모드 진입 시 관리(조감) 카메라 + 컷어웨이로 자동 전환 (터치 배치 최적)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 배치 목표 지점(7,-1)이 화면에서 UI에 가리지 않음",
+      "pass": true,
+      "detail": "(459.522241924179, 187.47251440664436)"
+    },
+    {
+      "name": "[가로] 바닥 터치 → 고스트 위치 이동 + 배치 가능(초록/valid)",
+      "pass": true,
+      "detail": "ghost=(7,-1) valid=True reason=None"
+    },
+    {
+      "name": "[가로] 배치 컨트롤 바: 초록 상태 표시 · 설치 버튼 활성",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 기존 설비 위 터치 → 고스트 빨강(invalid) + 사유 표시 + 설치 버튼 비활성",
+      "pass": true,
+      "detail": "reason=기존 절단기과(와) 겹칩니다"
+    },
+    {
+      "name": "[가로] 손가락 드래그로 고스트 이동 (탭·드래그 모두 배치 위치 지정)",
+      "pass": true,
+      "detail": "ghost=(7,-1) valid=True"
+    },
+    {
+      "name": "[가로] 90° 회전 버튼 → 점유 크기 치환 (w↔d) + 유효성 재검사",
+      "pass": true,
+      "detail": "3×2 → 2×3 rot=1"
+    },
+    {
+      "name": "[가로] 설치 확정: 자금 ₩4,500,000 차감",
+      "pass": true,
+      "detail": "cash=45500000"
+    },
+    {
+      "name": "[가로] 설치 확정: 충돌체·기계 상태 등록 (기계 +1, built +1, 3D 모델 +1)",
+      "pass": true,
+      "detail": "machines=3 rot=1"
+    },
+    {
+      "name": "[가로] 설치 후 배치 모드 종료 + 고스트 숨김 + 설치 시설 자동 선택",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 우측 슬림 상세 시트 표시 (폭 ≤ 260px, 화면 우측 고정, 하단 바와 겹치지 않음)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 우측 슬림 상세 시트: 폭 ≤ 260px · 우측 고정 · 하단 바 위",
+      "pass": true,
+      "detail": "w=248 right=844 bottom=348 barTop=350"
+    },
+    {
+      "name": "[가로] 상세 패널 이름 = CNC 절단기 #2 · 자금 차감 반영",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 3D 씬에서 새 기계를 터치 → 클릭 선택 + 상세 패널",
+      "pass": true,
+      "detail": "selected=built-1"
+    },
+    {
+      "name": "[가로] 상세 패널: 실시간 현황·제원 스펙 표시",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 상세 패널 가동/중지 버튼 → 새 기계 enabled 토글",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 철거 버튼에 50% 환급액 표기 (₩2,250,000)",
+      "pass": true,
+      "detail": "철거 · 50% 환급 ₩2,250,000"
+    },
+    {
+      "name": "[가로] 철거 실행: 50% 환급(₩2,250,000) + 기계·3D 모델 제거 + 상세 닫힘",
+      "pass": true,
+      "detail": "cash=47750000 machines=2"
+    },
+    {
+      "name": "[가로] 철거 후 투자비 잔액 = ₩2,250,000 (환급분 차감)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 확장 전 3D 셸 크기 24×16m",
+      "pass": true,
+      "detail": "{'width': 24, 'depth': 16, 'minX': -12, 'maxX': 12, 'minZ': -8, 'maxZ': 8}"
+    },
+    {
+      "name": "[가로] 동쪽 구역 확장: 자금 ₩12,000,000 차감 + expansion.east",
+      "pass": true,
+      "detail": "cash=35750000"
+    },
+    {
+      "name": "[가로] 동쪽 확장: 3D 건물 셸 실시간 확장 (가로 32m · maxX 20)",
+      "pass": true,
+      "detail": "{'width': 32, 'depth': 16, 'minX': -12, 'maxX': 20, 'minZ': -8, 'maxZ': 8}"
+    },
+    {
+      "name": "[가로] 동쪽 확장 후 버튼 완료 상태 + 북쪽 확장 버튼 활성",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 북쪽 구역 확장: 자금 ₩15,000,000 차감 + expansion.north",
+      "pass": true,
+      "detail": "cash=20750000"
+    },
+    {
+      "name": "[가로] 북쪽 확장: 3D 건물 셸 실시간 확장 (세로 22m · minZ −14 · 32×22m)",
+      "pass": true,
+      "detail": "{'width': 32, 'depth': 22, 'minX': -12, 'maxX': 20, 'minZ': -14, 'maxZ': 8}"
+    },
+    {
+      "name": "[가로] 확장 후 카메라 컷어웨이 유지",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 증축 후 CNC 배치 모드: 고스트 자동 위치가 확장 구역/유효 위치",
+      "pass": true,
+      "detail": "ghost=(10,-5)"
+    },
+    {
+      "name": "[가로] 확장 구역(동+북) 안에 CNC 고스트 배치 가능",
+      "pass": true,
+      "detail": "ghost=(17,-10.5)"
+    },
+    {
+      "name": "[가로] 증축 구역에 CNC 가공기 설치 완료 (₩6,500,000 차감 · 기계 3대)",
+      "pass": true,
+      "detail": "cash=14250000 kind=cnc"
+    },
+    {
+      "name": "[가로] CNC 기계 사이클 6틱 (1.5분) · 가동 중",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 확장된 건물 모서리(19.5,−13.5)가 관리 카메라 화면 안에 투영됨",
+      "pass": true,
+      "detail": "{'x': 457.9123918804182, 'y': 124.4405661217705, 'visible': True, 'inViewport': True}"
+    },
+    {
+      "name": "[가로] 그래픽 프리셋 절전: 30fps · 그림자 끔 · pixelRatio ≤ 1.0",
+      "pass": true,
+      "detail": "fps=30 shadows=False dpr=1"
+    },
+    {
+      "name": "[가로] 그래픽 프리셋 고품질: 60fps · 그림자 2048 · pixelRatio ≤ 2.0",
+      "pass": true,
+      "detail": "fps=60 shadow=2048 dpr=1"
+    },
+    {
+      "name": "[가로] 그래픽 프리셋 균형: 60fps · 그림자 1024 · pixelRatio ≤ 1.5",
+      "pass": true,
+      "detail": "fps=60 shadow=1024 dpr=1"
+    },
+    {
+      "name": "[가로] 절전 프리셋 실제 프레임 상한 ≤ 30fps 근사 (측정값)",
+      "pass": true,
+      "detail": "{'frames': 17, 'seconds': 2.21, 'fps': 7.7}"
+    },
+    {
+      "name": "[가로] 백그라운드 진입 시 렌더 루프 일시중지 (bgPaused + 프레임 증가 정지)",
+      "pass": true,
+      "detail": "frames 588→588"
+    },
+    {
+      "name": "[가로] 백그라운드 진입 즉시 자동 저장 실행 (savedAt 갱신)",
+      "pass": true,
+      "detail": "savedAt 1798646184439 → 1798646185804"
+    },
+    {
+      "name": "[가로] 탭 복귀 시 렌더 루프 재개",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] pagehide 즉시 저장: 확장(동·북)·설치 CNC·프리셋이 자동 저장에 기록",
+      "pass": true,
+      "detail": "{'savedAt': 1798646187668, 'east': True, 'north': True, 'built': 1, 'kind': 'cnc', 'graphics': 'balanced'}"
+    },
+    {
+      "name": "[가로] pageerror 0 · console.error 0",
+      "pass": true,
+      "detail": "console=0 page=0"
+    },
+    {
+      "name": "[복원] 새로고침 후 확장 상태 유지 (동·북 확장)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[복원] 새로고침 후 설치 CNC 가공기 유지 (built 1 · 기계 3대)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[복원] 새로고침 후 3D 셸·설치 모델 재구축 (32×22m · built3d 1)",
+      "pass": true,
+      "detail": "shell=32×22 built3d=1"
+    },
+    {
+      "name": "[복원] 새로고침 후 그래픽 프리셋 균형 유지",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[복원] 복원된 설치물을 3D에서 터치 선택 가능",
+      "pass": true,
+      "detail": "selected=built-1"
+    },
+    {
+      "name": "[복원] pageerror 0 · console.error 0",
+      "pass": true,
+      "detail": "console=0 page=0"
+    },
+    {
+      "name": "[세로] 레이아웃 모드 = portrait",
+      "pass": true,
+      "detail": "layout=portrait"
+    },
+    {
+      "name": "[세로] '가로 화면을 권장합니다' 안내 칩 표시 (닫기 버튼 포함)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[세로] 권장 칩이 카메라 토글 아래에 겹치지 않게 배치",
+      "pass": true,
+      "detail": "camBottom=120 hintTop=122"
+    },
+    {
+      "name": "[세로] 안내 칩 닫기 동작 (비강제 · 닫으면 사라짐)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[세로] 상단 2줄 바 · 하단 56px 바 · 조이스틱 정상 배치",
+      "pass": true,
+      "detail": "top=82 bottom=58"
+    },
+    {
+      "name": "[세로] 정상 플레이: 조이스틱으로 플레이어 이동",
+      "pass": true,
+      "detail": "moved=3.01m"
+    },
+    {
+      "name": "[세로] 드로어 건설 패널: 배치 항목·부지 확장 버튼 표시",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[세로] 드로어 닫기",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[세로] pageerror 0 · console.error 0",
+      "pass": true,
+      "detail": "console=0 page=0"
+    },
+    {
+      "name": "[PC] 레이아웃 모드 = desktop · 좌측 레일 표시 · 모바일 조이스틱 없음",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[PC] 상단 56px급(테두리 포함 ≤60) · 하단 58px 바 유지",
+      "pass": true,
+      "detail": "top=58 bottom=58"
+    },
+    {
+      "name": "[PC] 가로 오버플로 없음 (1280px 반응형)",
+      "pass": true,
+      "detail": "overflow=0"
+    },
+    {
+      "name": "[PC] 확장·설치물 상태 3D 반영 (32×22m · built3d 1)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[PC] 좌측 레일 → 건설 카테고리 패널 열림 (데스크톱 패널 폭 336)",
+      "pass": true,
+      "detail": "{'x': 84, 'y': 68, 'width': 336, 'height': 664}"
+    },
+    {
+      "name": "[PC] PC 건설 패널: 확장 완료 상태 표시 (동·북 완료)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[PC] 3D 시설 클릭 → 상세 패널 표시",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[PC] pageerror 0 · console.error 0",
+      "pass": true,
+      "detail": "console=0 page=0"
+    },
+    {
+      "name": "[DPR] v0.3.0 세이브 브라우저 마이그레이션: graphics=balanced · expansion 미확장 · built 0",
+      "pass": true,
+      "detail": "graphics=balanced cash=50000000"
+    },
+    {
+      "name": "[DPR] 기본(균형) pixelRatio = min(dpr 3, 1.5) = 1.5",
+      "pass": true,
+      "detail": "pr=1.5"
+    },
+    {
+      "name": "[DPR] 절전 pixelRatio = min(3, 1.0) = 1.0 · 30fps · 그림자 끔",
+      "pass": true,
+      "detail": "pr=1"
+    },
+    {
+      "name": "[DPR] 고품질 pixelRatio = min(3, 2.0) = 2.0 · 그림자 2048 · 60fps",
+      "pass": true,
+      "detail": "pr=2"
+    },
+    {
+      "name": "[DPR] pageerror 0 · console.error 0",
+      "pass": true,
+      "detail": "console=0 page=0"
+    },
+    {
+      "name": "프로덕션 서버 종료 확인 (포트 3100 닫힘)",
+      "pass": true,
+      "detail": "port_open=False"
+    }
+  ],
+  "steps": [
+    "프로덕션 서버 시작 (next start -p 3100)…",
+    "서버 준비 완료: http://127.0.0.1:3100",
+    "═══ [1] 모바일 가로 844×390 (1순위) 검증 시작 ═══",
+    "topbar={'x': 0, 'y': 0, 'width': 844, 'height': 36} bottombar={'x': 0, 'y': 350, 'width': 844, 'height': 40} camera={'x': 322.5, 'y': 38, 'width': 199, 'height': 36} joystick={'x': 10, 'y': 246, 'width': 100, 'height': 100} menu={'x': 8, 'y': 38, 'width': 69, 'height': 40}",
+    "스크린샷 저장: screenshots/v4-mobile/mobile-landscape-overview.png",
+    "스크린샷 저장: screenshots/v4-mobile/mobile-landscape-thirdperson.png",
+    "잘못된 위치 테스트 좌표: (372.9825518188351, 201.89296526710564)",
+    "스크린샷 저장: screenshots/v4-mobile/mobile-landscape-build-ghost.png",
+    "설치된 절단기 화면 좌표: {'x': 448.581803404705, 'y': 167.9859429660496, 'visible': True, 'inViewport': True}",
+    "스크린샷 저장: screenshots/v4-mobile/mobile-landscape-expanded.png",
+    "═══ [2] 새로고침(새 브라우저 프로세스) 복원 검증 ═══",
+    "═══ [3] 모바일 세로 390×844 검증 ═══",
+    "스크린샷 저장: screenshots/v4-mobile/mobile-portrait-hint.png",
+    "═══ [4] PC 1280×800 반응형 유지 검증 ═══",
+    "스크린샷 저장: screenshots/v4-mobile/desktop-responsive.png",
+    "═══ [5] devicePixelRatio=3 · 그래픽 프리셋별 pixelRatio 상한 검증 ═══"
+  ],
+  "console_errors": [],
+  "page_errors": [],
+  "screenshots": [
+    "screenshots/v4-mobile/mobile-landscape-overview.png",
+    "screenshots/v4-mobile/mobile-landscape-thirdperson.png",
+    "screenshots/v4-mobile/mobile-landscape-build-ghost.png",
+    "screenshots/v4-mobile/mobile-landscape-expanded.png",
+    "screenshots/v4-mobile/mobile-portrait-hint.png",
+    "screenshots/v4-mobile/desktop-responsive.png"
+  ],
+  "metrics": {
+    "simultaneous": {
+      "joystickY_during": 0.6590909090909091,
+      "yaw_delta": 0.20160000000000033,
+      "moved": 2.0091041527603677,
+      "joystickY_after_finger2_up": 0.6590909090909091
+    },
+    "ghost_bad": {
+      "pt": [
+        372.9825518188351,
+        201.89296526710564
+      ],
+      "ghost": {
+        "active": true,
+        "kind": "cutter",
+        "x": -3.75,
+        "z": -4.25,
+        "rot": 0,
+        "valid": false,
+        "reason": "기존 절단기과(와) 겹칩니다",
+        "w": 3,
+        "d": 2,
+        "h": 2.75,
+        "price": 4500000
+      }
+    },
+    "expanded_corner_projection": {
+      "x": 457.9123918804182,
+      "y": 124.4405661217705,
+      "visible": true,
+      "inViewport": true
+    },
+    "fps_saver": {
+      "frames": 17,
+      "seconds": 2.21,
+      "fps": 7.7
+    },
+    "landscape_saved": {
+      "savedAt": 1798646187668,
+      "east": true,
+      "north": true,
+      "built": 1,
+      "kind": "cnc",
+      "graphics": "balanced"
+    }
+  },
+  "ok": true,
+  "summary": {
+    "passed": 95,
+    "failed": 0,
+    "total": 95
+  }
+}

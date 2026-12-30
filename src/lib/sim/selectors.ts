@@ -1,18 +1,22 @@
 import {
   COMPANY_INITIAL,
+  DEMOLISH_REFUND_RATE,
   ECONOMY,
-  FACILITY_BY_ID,
   FACILITIES,
+  getMachineStage,
   MACHINE_DEFS,
+  PLACEABLES,
   PRODUCT,
   START_DATE,
   TICKS_PER_HOUR,
   TICKS_PER_MINUTE,
   WEEKDAYS_KR,
 } from "./constants";
+import { getFacilityDef } from "./construction";
 import { evaluateMachine } from "./engine";
 import { formatDurationMinutes, formatNumber, formatPercent, formatWon } from "./format";
 import type {
+  FacilityDef,
   FacilityDetail,
   FactoryEmpireState,
   MachineState,
@@ -94,13 +98,13 @@ export function getMachineStatus(
     case "starved":
       return {
         status: "starved",
-        label: m.kind === "cutter" ? "자재 부족" : "반제품 대기",
+        label: getMachineStage(m.kind) === "cut" ? "자재 부족" : "반제품 대기",
         tone: "warn",
       };
     case "blocked":
       return {
         status: "blocked",
-        label: m.kind === "cutter" ? "반제품 적재 초과" : "출하 대기",
+        label: getMachineStage(m.kind) === "cut" ? "반제품 적재 초과" : "출하 대기",
         tone: "warn",
       };
     default:
@@ -133,9 +137,67 @@ function statusChip(label: string, tone: Tone): { label: string; tone: Tone } {
   return { label, tone };
 }
 
+function getPlacedDetail(s: FactoryEmpireState, builtId: string, def: FacilityDef): FacilityDetail | null {
+  const obj = s.built.find((b) => b.id === builtId);
+  if (!obj) return null;
+  const pd = PLACEABLES[obj.kind];
+  const refund = Math.floor(obj.purchasePrice * DEMOLISH_REFUND_RATE);
+  const base = { def, placed: true };
+  const demolish = {
+    id: "demolish" as const,
+    label: `철거 · 50% 환급 ${formatWon(refund)}`,
+    targetId: obj.id,
+    refund,
+  };
+  if (obj.machineId) {
+    const m = s.machines.find((x) => x.id === obj.machineId);
+    if (!m) return null;
+    const mood = getMachineStatus(s, m);
+    const progress = getMachineProgress(m);
+    const isCut = getMachineStage(m.kind) === "cut";
+    const runtime: RuntimeItem[] = [
+      { label: "현재 사이클", value: `${m.progressTicks} / ${m.cycleTicks} 틱 (${formatPercent(progress)})` },
+      { label: "누적 생산", value: `${formatNumber(m.unitsDone)}개` },
+      { label: "누적 가동", value: formatDurationMinutes(m.runtimeTicks / TICKS_PER_MINUTE) },
+      {
+        label: isCut ? "투입 자재 / 산출 반제품" : "투입 반제품 / 산출 완제품",
+        value: isCut
+          ? `자재 ${formatNumber(s.inventory.rawMaterial)}개 → 반제품 ${formatNumber(s.inventory.cutParts)}개`
+          : `반제품 ${formatNumber(s.inventory.cutParts)}개 → 완제품 ${formatNumber(s.inventory.finishedGoods)}개`,
+      },
+      { label: "사이클 타임", value: `${(m.cycleTicks / TICKS_PER_MINUTE).toFixed(2)}분 / 개` },
+      { label: "설치 위치", value: `X ${obj.x.toFixed(1)}m · Z ${obj.z.toFixed(1)}m · ${obj.rot * 90}°` },
+      { label: "구매가 · 예상 환급", value: `${formatWon(obj.purchasePrice)} · ${formatWon(refund)}` },
+    ];
+    return {
+      ...base,
+      statusLabel: mood.label,
+      statusTone: mood.tone,
+      runtime,
+      progress: { value: progress, label: `${Math.round(progress * 100)}%` },
+      action: { id: "toggle-machine", label: m.enabled ? "가동 중지" : "가동 재개", targetId: m.id },
+      demolish,
+    };
+  }
+  return {
+    ...base,
+    statusLabel: "정상",
+    statusTone: "good",
+    runtime: [
+      { label: "설치 항목", value: pd.name },
+      { label: "설치 위치", value: `X ${obj.x.toFixed(1)}m · Z ${obj.z.toFixed(1)}m · ${obj.rot * 90}°` },
+      { label: "설치일", value: `${obj.installedDay}일차` },
+      { label: "구매가", value: formatWon(obj.purchasePrice) },
+      { label: "철거 환급 (50%)", value: formatWon(refund) },
+    ],
+    demolish,
+  };
+}
+
 export function getFacilityDetail(s: FactoryEmpireState, id: string): FacilityDetail | null {
-  const def = FACILITY_BY_ID[id];
+  const def = getFacilityDef(s, id);
   if (!def) return null;
+  if (s.built.some((b) => b.id === id)) return getPlacedDetail(s, id, def);
 
   const base = { def };
   switch (id) {
@@ -144,7 +206,7 @@ export function getFacilityDetail(s: FactoryEmpireState, id: string): FacilityDe
       const m = s.machines.find((x) => x.facilityId === id);
       if (!m) return null;
       const mood = getMachineStatus(s, m);
-      const def2 = MACHINE_DEFS[m.kind];
+      const def2 = MACHINE_DEFS[m.kind as "cutter" | "assembler"];
       const progress = getMachineProgress(m);
       const runtime: RuntimeItem[] = [
         { label: "현재 사이클", value: `${m.progressTicks} / ${m.cycleTicks} 틱 (${formatPercent(progress)})` },
@@ -296,10 +358,12 @@ export function getFacilityDetail(s: FactoryEmpireState, id: string): FacilityDe
 
 /* ────────────────────────── 목록 · 요약 ────────────────────────── */
 export function getMachinesByFacility(s: FactoryEmpireState) {
-  return FACILITIES.filter((f) => f.category === "machine").map((f) => {
-    const m = getMachineByFacility(s, f.id);
-    return { def: f, machine: m, status: m ? getMachineStatus(s, m) : null };
-  });
+  return s.machines
+    .map((m) => {
+      const def = getFacilityDef(s, m.facilityId);
+      return def ? { def, machine: m, status: getMachineStatus(s, m) } : null;
+    })
+    .filter((x): x is { def: FacilityDef; machine: MachineState; status: ReturnType<typeof getMachineStatus> } => !!x);
 }
 
 export function getFinanceSummary(s: FactoryEmpireState) {
@@ -313,6 +377,7 @@ export function getFinanceSummary(s: FactoryEmpireState) {
     { key: "assembly", label: "조립비 (직무·공압)", amount: b.assembly },
     { key: "utilities", label: "관리·전기료", amount: b.utilities },
     { key: "rent", label: "임대료", amount: b.rent },
+    { key: "capital", label: "시설·기계 투자", amount: b.capital ?? 0 },
   ];
   return { revenue, expenses, profit, rows, margin: revenue > 0 ? profit / revenue : 0 };
 }

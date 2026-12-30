@@ -1,4 +1,4 @@
-import type { FacilityDef, MachineKind, GameSpeed, CameraMode, ShadowQuality } from "./types";
+import type { FacilityDef, MachineKind, GameSpeed, CameraMode, ShadowQuality, GraphicsPreset, ExpansionSide, PlaceableKind } from "./types";
 
 /* ────────────────────────── 시간 ────────────────────────── */
 export const TICKS_PER_MINUTE = 4; // 1틱 = 0.25 게임 분
@@ -85,7 +85,7 @@ export interface MachineDef {
   machineId: string;
 }
 
-export const MACHINE_DEFS: Record<MachineKind, MachineDef> = {
+export const MACHINE_DEFS: Record<"cutter" | "assembler", MachineDef> = {
   cutter: {
     kind: "cutter",
     name: "CNC 절단기 #1",
@@ -122,7 +122,7 @@ export const ROADMAP: RoadmapPhase[] = [
   { phase: 1, title: "프로젝트 구조 및 기술 검토", summary: "Next.js + Three.js + 결정적 시뮬레이션 코어 + 저장 아키텍처", status: "done" },
   { phase: 2, title: "현실형 3D 공장 & 플레이어 이동", summary: "한빛정밀 제1공장 내·외부, 관절형 캐릭터, WASD·조이스틱·AABB 충돌", status: "done" },
   { phase: 3, title: "카메라 3종 & 산업용 UI", summary: "1인칭·3인칭·관리 카메라, 상단·좌측·상세·하단 UI, 저장 슬롯", status: "done" },
-  { phase: 4, title: "건설 · 부지 확장", summary: "인접 부지 구매, 공장 증축, 구역 배치 편집", status: "planned" },
+  { phase: 4, title: "건설 · 부지 확장", summary: "터치 건설·배치 편집기, 동·북측 공장 증축, 모바일 우선 UI", status: "done" },
   { phase: 5, title: "기계 설비 투자 · 업그레이드", summary: "신규 기계 구매·배치, 속도·정밀도 업그레이드", status: "planned" },
   { phase: 6, title: "생산 라인 · 제품 · 품질", summary: "제품 언락, 공정 밸런스, 불량률·품질 등급", status: "planned" },
   { phase: 7, title: "직원 채용 · 교육 · 근태", summary: "작업자·기술자·관리자 채용, 급여와 숙련도", status: "planned" },
@@ -385,12 +385,12 @@ export const LEFT_MENUS: LeftMenuDef[] = [
   {
     id: "construct",
     label: "건설",
-    activePhase: 3,
-    phaseTitle: "Phase 4 예정 — 건설 · 부지 확장",
+    activePhase: 4,
+    phaseTitle: "Phase 4 구현 — 건설 · 부지 확장",
     phaseSummary: [
-      "인접 부지 구매 및 공장 증축",
-      "구역(입고·출하·사무실) 배치 편집",
-      "셔터·파티션 등 구조물 추가 설치",
+      "기계·시설 추가 설치 (터치 배치 모드)",
+      "동쪽·북쪽 구역 공장 증축",
+      "철거(50% 환급) 및 가동/중지 관리",
     ],
   },
   {
@@ -459,6 +459,7 @@ export const BOTTOM_MENUS: BottomMenuDef[] = [
 
 export const DEFAULT_SETTINGS = {
   cameraMode: "third" as CameraMode,
+  graphics: "balanced" as GraphicsPreset,
   autosave: true,
   shadows: "medium" as ShadowQuality,
   sound: true,
@@ -467,3 +468,328 @@ export const DEFAULT_SETTINGS = {
 };
 
 export const DEFAULT_SELECTED_FACILITY = "machine-cutter-1";
+
+
+/* ────────────────────────── Phase 4: 그래픽 프리셋 (모바일 GPU·발열·배터리) ────────────────────────── */
+export interface GraphicsProfile {
+  preset: GraphicsPreset;
+  label: string;
+  sub: string;
+  /** devicePixelRatio 상한 */
+  pixelRatioCap: number;
+  /** 그림자 사용 여부 */
+  shadows: boolean;
+  /** 그림자 해상도 (shadows=false면 0) */
+  shadowMapSize: number;
+  /** 렌더 프레임 상한 (FPS) */
+  maxFps: number;
+}
+
+export const GRAPHICS_PROFILES: Record<GraphicsPreset, GraphicsProfile> = {
+  saver: {
+    preset: "saver",
+    label: "절전",
+    sub: "30fps · 해상도 1.0x · 그림자 끔",
+    pixelRatioCap: 1.0,
+    shadows: false,
+    shadowMapSize: 0,
+    maxFps: 30,
+  },
+  balanced: {
+    preset: "balanced",
+    label: "균형",
+    sub: "60fps · 해상도 1.5x · 그림자 1024",
+    pixelRatioCap: 1.5,
+    shadows: true,
+    shadowMapSize: 1024,
+    maxFps: 60,
+  },
+  quality: {
+    preset: "quality",
+    label: "고품질",
+    sub: "60fps · 해상도 2.0x · 그림자 2048",
+    pixelRatioCap: 2.0,
+    shadows: true,
+    shadowMapSize: 2048,
+    maxFps: 60,
+  },
+};
+
+export const GRAPHICS_PRESETS: GraphicsPreset[] = ["saver", "balanced", "quality"];
+
+export function getGraphicsProfile(preset: GraphicsPreset | undefined | null): GraphicsProfile {
+  return GRAPHICS_PROFILES[preset ?? "balanced"] ?? GRAPHICS_PROFILES.balanced;
+}
+
+/* ────────────────────────── Phase 4: 부지 확장 (공장 증축) ────────────────────────── */
+export interface ExpansionDef {
+  side: ExpansionSide;
+  name: string;
+  description: string;
+  cost: number;
+  /** 가로(width, X축) / 세로(depth, Z축) 중 늘어나는 치수 */
+  axis: "width" | "depth";
+  before: number;
+  after: number;
+  direction: string;
+}
+
+export const BASE_BUILDING = {
+  minX: -12,
+  maxX: 12,
+  minZ: -8,
+  maxZ: 8,
+  width: 24,
+  depth: 16,
+  wallHeight: 7.0,
+  roofY: 7.35,
+  area: 384,
+} as const;
+
+export const BASE_LOT = { minX: -14.2, maxX: 14.2, minZ: -9.6, maxZ: 27.5 } as const;
+
+export const EXPANSIONS: Record<ExpansionSide, ExpansionDef> = {
+  east: {
+    side: "east",
+    name: "동쪽 구역 확장",
+    description: "동쪽 외벽을 8m 밀어내 바닥·벽·지붕·조명·충돌 경계를 확장합니다. 생산 설비를 추가로 배치할 수 있습니다.",
+    cost: 12_000_000,
+    axis: "width",
+    before: 24,
+    after: 32,
+    direction: "동측 (+X) 8m",
+  },
+  north: {
+    side: "north",
+    name: "북쪽 구역 확장",
+    description: "북쪽 외벽을 6m 밀어내 공장 세로 길이를 늘립니다. 바닥·벽·지붕·조명·충돌 경계가 함께 확장됩니다.",
+    cost: 15_000_000,
+    axis: "depth",
+    before: 16,
+    after: 22,
+    direction: "북측 (−Z) 6m",
+  },
+};
+
+export const EXPANSION_FIELDS: Record<ExpansionSide, { dx: number; dz: number }> = {
+  east: { dx: 8, dz: 0 },
+  north: { dx: 0, dz: -6 },
+};
+
+/* ────────────────────────── Phase 4: 설치 가능 항목 카탈로그 ────────────────────────── */
+export interface PlaceableDef {
+  kind: PlaceableKind;
+  name: string;
+  /** 여러 개 설치 시 뒤에 붙는 기본 이름 (예: "CNC 절단기 추가" → "CNC 절단기 #2") */
+  baseName: string;
+  category: "machine" | "facility";
+  categoryLabel: string;
+  price: number;
+  /** 회전 0 기준 바닥 점유 크기 (w: X축, d: Z축, h: 높이) */
+  w: number;
+  d: number;
+  h: number;
+  description: string;
+  /** 기계인 경우 생산 역할: cut = 자재→반제품, assemble = 반제품→완제품 */
+  stage?: "cut" | "assemble";
+  cycleTicks?: number;
+  powerKw?: number;
+  model?: string;
+  specs: { label: string; value: string }[];
+}
+
+const MACHINE_SPEC_COMMON = "1틱 = 0.25 게임 분";
+
+export const PLACEABLES: Record<PlaceableKind, PlaceableDef> = {
+  cutter: {
+    kind: "cutter",
+    name: "절단기 추가",
+    baseName: "CNC 절단기 추가",
+    category: "machine",
+    categoryLabel: "기계",
+    price: 4_500_000,
+    w: 3.0,
+    d: 2.0,
+    h: 2.75,
+    description:
+      "탄소강 판재를 CNC로 절단해 반제품(절단 부품)을 생산하는 절단 설비. 기존 절단기와 같은 1공정을 병렬로 담당합니다.",
+    stage: "cut",
+    cycleTicks: 8,
+    powerKw: 15,
+    model: "HC-3015",
+    specs: [
+      { label: "제조사 / 모델", value: "한빛머시닝 · HC-3015" },
+      { label: "정격 출력", value: "15 kW (380V 3상)" },
+      { label: "사이클 타임", value: `2.0분 / 개 (${MACHINE_SPEC_COMMON})` },
+      { label: "역할", value: "1공정 · 원자재 → 반제품" },
+    ],
+  },
+  press: {
+    kind: "press",
+    name: "프레스",
+    baseName: "유압 프레스",
+    category: "machine",
+    categoryLabel: "기계",
+    price: 3_800_000,
+    w: 2.2,
+    d: 2.0,
+    h: 2.9,
+    description:
+      "판재를 금형으로 눌러 절단·성형하는 유압 프레스. 원자재를 반제품(성형 부품)으로 가공하는 1공정 설비입니다.",
+    stage: "cut",
+    cycleTicks: 10,
+    powerKw: 11,
+    model: "HP-220",
+    specs: [
+      { label: "제조사 / 모델", value: "한빛머시닝 · HP-220" },
+      { label: "정격 출력", value: "11 kW (유압 210 bar)" },
+      { label: "사이클 타임", value: `2.5분 / 개 (${MACHINE_SPEC_COMMON})` },
+      { label: "역할", value: "1공정 · 원자재 → 반제품" },
+    ],
+  },
+  cnc: {
+    kind: "cnc",
+    name: "CNC 가공기",
+    baseName: "CNC 정밀 가공기",
+    category: "machine",
+    categoryLabel: "기계",
+    price: 6_500_000,
+    w: 2.6,
+    d: 2.2,
+    h: 2.8,
+    description:
+      "고속 5축 CNC로 판재를 정밀 가공하는 설비. 원자재를 빠르게 반제품으로 생산합니다.",
+    stage: "cut",
+    cycleTicks: 6,
+    powerKw: 18,
+    model: "HV-500",
+    specs: [
+      { label: "제조사 / 모델", value: "한빛머시닝 · HV-500" },
+      { label: "정격 출력", value: "18 kW (5축)" },
+      { label: "사이클 타임", value: `1.5분 / 개 (${MACHINE_SPEC_COMMON})` },
+      { label: "역할", value: "1공정 · 원자재 → 반제품" },
+    ],
+  },
+  assembler: {
+    kind: "assembler",
+    name: "조립기 추가",
+    baseName: "자동 조립기 추가",
+    category: "machine",
+    categoryLabel: "기계",
+    price: 5_200_000,
+    w: 3.0,
+    d: 2.0,
+    h: 2.85,
+    description:
+      "절단 부품에 리벳·부싱을 체결하고 규격을 검사하는 2공정 설비. 반제품을 완제품으로 생산합니다.",
+    stage: "assemble",
+    cycleTicks: 12,
+    powerKw: 9,
+    model: "HA-200",
+    specs: [
+      { label: "제조사 / 모델", value: "한빛머시닝 · HA-200" },
+      { label: "정격 출력", value: "9 kW (공압 6 bar)" },
+      { label: "사이클 타임", value: `3.0분 / 개 (${MACHINE_SPEC_COMMON})` },
+      { label: "역할", value: "2공정 · 반제품 → 완제품" },
+    ],
+  },
+  packager: {
+    kind: "packager",
+    name: "포장기",
+    baseName: "자동 포장기",
+    category: "machine",
+    categoryLabel: "기계",
+    price: 2_800_000,
+    w: 2.4,
+    d: 1.8,
+    h: 2.1,
+    description:
+      "후공정 통합 설비. 반제품을 조립·포장·검사해 완제품으로 마무리하며, 조립기와 같은 2공정을 담당합니다.",
+    stage: "assemble",
+    cycleTicks: 9,
+    powerKw: 6,
+    model: "PK-180",
+    specs: [
+      { label: "제조사 / 모델", value: "한빛머시닝 · PK-180" },
+      { label: "정격 출력", value: "6 kW (공압 6 bar)" },
+      { label: "사이클 타임", value: `2.25분 / 개 (${MACHINE_SPEC_COMMON})` },
+      { label: "역할", value: "2공정 · 반제품 → 완제품" },
+    ],
+  },
+  rack: {
+    kind: "rack",
+    name: "원자재 보관 랙",
+    baseName: "원자재 보관 랙",
+    category: "facility",
+    categoryLabel: "시설",
+    price: 1_200_000,
+    w: 2.4,
+    d: 0.9,
+    h: 2.1,
+    description: "탄소강 블랭크와 포장 자재를 적재하는 3단 철제 보관 랙. 원자재 입고 존 옆에 두면 동선이 짧아집니다.",
+    specs: [
+      { label: "규격", value: "2.4 × 0.9 m · 높이 2.1 m" },
+      { label: "적재 정원", value: "3단 · 파렛트 6박스" },
+      { label: "재질", value: "강철 프레임 · 목재 선반" },
+    ],
+  },
+  workbench: {
+    kind: "workbench",
+    name: "작업대",
+    baseName: "작업대",
+    category: "facility",
+    categoryLabel: "시설",
+    price: 600_000,
+    w: 2.4,
+    d: 0.85,
+    h: 0.95,
+    description: "수공구와 게이지를 두고 소형 부품을 다듬는 철제 작업대. 바이스와 공구함이 함께 설치됩니다.",
+    specs: [
+      { label: "규격", value: "2.4 × 0.85 m · 높이 0.95 m" },
+      { label: "상판", value: "적층 목재 40T · 강철 프레임" },
+      { label: "비치 공구", value: "바이스 · 공구함" },
+    ],
+  },
+  vending: {
+    kind: "vending",
+    name: "휴게 자판기",
+    baseName: "휴게 자판기",
+    category: "facility",
+    categoryLabel: "시설",
+    price: 800_000,
+    w: 0.95,
+    d: 0.7,
+    h: 1.9,
+    description: "현장 작업자를 위한 음료 자판기. 휴게 공간이나 생산 라인 옆에 설치할 수 있습니다.",
+    specs: [
+      { label: "규격", value: "0.95 × 0.7 m · 높이 1.9 m" },
+      { label: "수용", value: "음료 24종 · 냉장" },
+      { label: "전원", value: "220V · 0.4 kW" },
+    ],
+  },
+};
+
+export const PLACEABLE_KINDS: PlaceableKind[] = [
+  "cutter",
+  "press",
+  "cnc",
+  "assembler",
+  "packager",
+  "rack",
+  "workbench",
+  "vending",
+];
+
+export const PLACEABLE_MACHINE_KINDS: MachineKind[] = ["cutter", "press", "cnc", "assembler", "packager"];
+
+/** 기계 종류 → 생산 단계 (cut: 원자재→반제품, assemble: 반제품→완제품) */
+export function getMachineStage(kind: MachineKind): "cut" | "assemble" {
+  return kind === "cutter" || kind === "press" || kind === "cnc" ? "cut" : "assemble";
+}
+
+/** 철거 환급률 (구매가의 50%) */
+export const DEMOLISH_REFUND_RATE = 0.5;
+
+export function getExpansionCost(side: ExpansionSide): number {
+  return EXPANSIONS[side].cost;
+}

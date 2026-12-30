@@ -10,7 +10,7 @@ import {
 import { formatWon } from "./format";
 import type { EventLogEntry, FactoryEmpireState, MachineKind, MachineState } from "./types";
 
-function createMachine(kind: MachineKind): MachineState {
+function createMachine(kind: "cutter" | "assembler"): MachineState {
   const def = MACHINE_DEFS[kind];
   return {
     id: def.machineId,
@@ -65,6 +65,7 @@ export function createInitialState(): FactoryEmpireState {
         assembly: 0,
         utilities: 0,
         rent: 0,
+        capital: 0,
       },
     },
     clock: {
@@ -94,5 +95,7 @@ export function createInitialState(): FactoryEmpireState {
     eventLog: initialLogs.reverse(), // 최신 이벤트가 앞
     nextEventId: 4,
     settings: { ...DEFAULT_SETTINGS },
+    built: [],
+    expansion: { east: false, north: false },
   };
 }

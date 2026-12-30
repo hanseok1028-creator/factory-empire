@@ -1,4 +1,4 @@
-import { ECONOMY, PRODUCT, TICKS_PER_DAY, TICKS_PER_HOUR, TICKS_PER_MINUTE } from "./constants";
+import { ECONOMY, getMachineStage, PRODUCT, TICKS_PER_DAY, TICKS_PER_HOUR, TICKS_PER_MINUTE } from "./constants";
 import { formatWon } from "./format";
 import type { EventType, FactoryEmpireState, MachineState } from "./types";
 
@@ -19,6 +19,8 @@ export function cloneState(s: FactoryEmpireState): FactoryEmpireState {
     facilities: { ...s.facilities },
     eventLog: s.eventLog.slice(),
     settings: { ...s.settings },
+    built: s.built.map((b) => ({ ...b })),
+    expansion: { ...s.expansion },
   };
 }
 
@@ -55,12 +57,12 @@ export function evaluateMachine(
   m: MachineState,
 ): { status: "running" | "starved" | "blocked" | "off"; canRun: boolean } {
   if (!m.enabled) return { status: "off", canRun: false };
-  if (m.kind === "cutter") {
+  if (getMachineStage(m.kind) === "cut") {
     if (s.inventory.rawMaterial <= 0) return { status: "starved", canRun: false };
     if (s.inventory.cutParts >= ECONOMY.cutPartsCapacity) return { status: "blocked", canRun: false };
     return { status: "running", canRun: true };
   }
-  // assembler
+  // 조립·포장 (2공정)
   if (s.inventory.cutParts <= 0) return { status: "starved", canRun: false };
   if (s.inventory.finishedGoods >= ECONOMY.finishedCapacity) return { status: "blocked", canRun: false };
   return { status: "running", canRun: true };
@@ -112,7 +114,7 @@ function tickOnce(s: FactoryEmpireState): void {
     m.progressTicks = 0;
     m.unitsDone += 1;
 
-    if (m.kind === "cutter") {
+    if (getMachineStage(m.kind) === "cut") {
       s.inventory.rawMaterial -= 1;
       s.inventory.cutParts += 1;
       charge(s, "processing", PRODUCT.processingCost);
@@ -184,6 +186,7 @@ export function isStateFinite(s: FactoryEmpireState): boolean {
     s.company.expenseBreakdown.assembly,
     s.company.expenseBreakdown.utilities,
     s.company.expenseBreakdown.rent,
+    s.company.expenseBreakdown.capital,
     s.clock.day,
     s.clock.tickOfDay,
     s.clock.elapsedTicks,
@@ -198,6 +201,7 @@ export function isStateFinite(s: FactoryEmpireState): boolean {
     s.production.deliveriesReceived,
     s.production.lastBatchRevenue,
     ...s.machines.flatMap((m) => [m.progressTicks, m.cycleTicks, m.unitsDone, m.runtimeTicks]),
+    ...s.built.flatMap((b) => [b.x, b.z, b.rot, b.purchasePrice, b.installedDay]),
   ];
   return nums.every((n) => Number.isFinite(n));
 }

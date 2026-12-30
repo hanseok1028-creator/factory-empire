@@ -1,23 +1,34 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { SceneManager } from "@/game/SceneManager";
+import { SceneManager, type GhostInfo } from "@/game/SceneManager";
 import { SoundManager } from "@/game/sound";
 import { toggleMachine, toggleShutter } from "@/lib/sim/actions";
-import { GAME_MINUTES_PER_REAL_SECOND } from "@/lib/sim/constants";
+import { demolishStructure, placeStructure, purchaseExpansion } from "@/lib/sim/construction";
+import { GAME_MINUTES_PER_REAL_SECOND, PLACEABLES } from "@/lib/sim/constants";
 import { advance } from "@/lib/sim/engine";
+import { formatWon } from "@/lib/sim/format";
 import { createInitialState } from "@/lib/sim/initialState";
 import { getFacilityDetail, getMachineStatus } from "@/lib/sim/selectors";
-import type { CameraMode, FacilityDetail, FactoryEmpireState, GameSpeed, SettingsState } from "@/lib/sim/types";
+import type {
+  CameraMode,
+  ExpansionSide,
+  FacilityDetail,
+  FactoryEmpireState,
+  GameSpeed,
+  PlaceableKind,
+  SettingsState,
+} from "@/lib/sim/types";
 import { LocalStorageAdapter, SaveManager, type SlotMeta } from "@/lib/save/index";
 import BottomBar, { type BottomMenuId } from "./ui/BottomBar";
+import BuildBar from "./ui/BuildBar";
 import CameraSwitcher from "./ui/CameraSwitcher";
 import DetailPanel from "./ui/DetailPanel";
 import { Icon } from "./ui/Icons";
 import Joystick from "./ui/Joystick";
 import CategoryPanel, { LeftRail, MobileMenuButton, type LeftMenuId } from "./ui/LeftMenu";
 import ModalHost from "./ui/Modals";
-import TopBar from "./ui/TopBar";
+import TopBar, { type LayoutMode } from "./ui/TopBar";
 
 type ToastTone = "info" | "good" | "warn" | "bad";
 
@@ -34,6 +45,17 @@ const TOAST_STYLE: Record<ToastTone, string> = {
   bad: "border-[var(--bad)]/50 text-[var(--bad)]",
 };
 
+/**
+ * 반응형 레이아웃 모드
+ * - landscape: 모바일 가로(844×390 등, 높이 < 520) — 최우선 최적화
+ * - portrait: 모바일 세로(390×844 등)
+ * - desktop: PC(1280×800 등)
+ */
+function computeLayout(w: number, h: number): LayoutMode {
+  if (w >= 768 && h >= 520) return "desktop";
+  return w > h ? "landscape" : "portrait";
+}
+
 export default function GameShell() {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const stateRef = useRef<FactoryEmpireState | null>(null);
@@ -47,6 +69,9 @@ export default function GameShell() {
   const readyRef = useRef(false);
   const modalRef = useRef<BottomMenuId | null>(null);
   const menuRef = useRef<LeftMenuId | null>(null);
+  const lastSaveAtRef = useRef(0);
+  const saveWarnAtRef = useRef(0);
+  const buildKindRef = useRef<PlaceableKind | null>(null);
 
   const [hydrated, setHydrated] = useState(false);
   const [snap, setSnap] = useState<FactoryEmpireState | null>(null);
@@ -55,10 +80,15 @@ export default function GameShell() {
   const [activeMenu, setActiveMenu] = useState<LeftMenuId | null>(null);
   const [activeModal, setActiveModal] = useState<BottomMenuId | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
-  const [isMobile, setIsMobile] = useState(false);
+  const [layout, setLayout] = useState<LayoutMode>("desktop");
   const [runToggle, setRunToggle] = useState(false);
   const [slots, setSlots] = useState<SlotMeta[]>([]);
   const [sceneError, setSceneError] = useState<string | null>(null);
+  const [hintDismissed, setHintDismissed] = useState(false);
+  const [buildMode, setBuildMode] = useState<{ kind: PlaceableKind; rot: number } | null>(null);
+  const [ghost, setGhost] = useState<GhostInfo | null>(null);
+
+  const isMobile = layout !== "desktop";
 
   const getSound = useCallback((): SoundManager => {
     if (!soundRef.current) soundRef.current = new SoundManager();
@@ -71,15 +101,38 @@ export default function GameShell() {
     toastTimer.current = window.setTimeout(() => setToast(null), 3000);
   }, []);
 
+  /* ─────────────── 자동 저장 (스로틀 + 화면 이탈 즉시 저장 + 실패 안전처리) ─────────────── */
+  const doSave = useCallback((force = false) => {
+    const st = stateRef.current;
+    const mgr = saveRef.current;
+    if (!st || !mgr || !st.settings.autosave) return null;
+    const now = typeof performance !== "undefined" ? performance.now() : Date.now();
+    if (!force && now - lastSaveAtRef.current < 800) return null;
+    lastSaveAtRef.current = now;
+    const file = mgr.saveAutosave(st);
+    if (!file) {
+      const t = Date.now();
+      if (t - saveWarnAtRef.current > 20000) {
+        saveWarnAtRef.current = t;
+        showToast("자동 저장 실패 — 브라우저 저장 공간을 확인하세요", "warn");
+      }
+    }
+    return file;
+  }, [showToast]);
+
   const replaceState = useCallback(
     (st: FactoryEmpireState) => {
       stateRef.current = st;
       setSnap(st);
       selectedIdRef.current = null;
       setSelectedId(null);
+      buildKindRef.current = null;
+      setBuildMode(null);
+      setGhost(null);
       sceneRef.current?.onStateReplaced();
       try {
         setSlots(saveRef.current?.listSlots() ?? []);
+        lastSaveAtRef.current = 0;
         if (st.settings.autosave) saveRef.current?.saveAutosave(st);
       } catch {
         // ignore
@@ -108,16 +161,22 @@ export default function GameShell() {
     setHydrated(true);
   }, []);
 
-  /* ─────────────── 2. 모바일 감지 ─────────────── */
+  /* ─────────────── 2. 반응형 레이아웃 감지 (가로 우선 · 세로 · PC) ─────────────── */
   useEffect(() => {
-    const mq = window.matchMedia("(max-width: 767px)");
     const apply = () => {
-      isMobileRef.current = mq.matches;
-      setIsMobile(mq.matches);
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      const m = computeLayout(w, h);
+      isMobileRef.current = m !== "desktop";
+      setLayout(m);
     };
     apply();
-    mq.addEventListener("change", apply);
-    return () => mq.removeEventListener("change", apply);
+    window.addEventListener("resize", apply);
+    window.addEventListener("orientationchange", apply);
+    return () => {
+      window.removeEventListener("resize", apply);
+      window.removeEventListener("orientationchange", apply);
+    };
   }, []);
 
   useEffect(() => {
@@ -143,6 +202,8 @@ export default function GameShell() {
       raf = requestAnimationFrame(loop);
       const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
       last = now;
+      // 백그라운드 탭에서는 시뮬레이션도 멈춰 배터리를 아낀다 (복귀 시 이어서 진행)
+      if (document.hidden) return;
       const st = stateRef.current;
       if (!st) return;
       const speed = st.clock.speed;
@@ -176,7 +237,6 @@ export default function GameShell() {
     if (!el || !stateRef.current) return;
     let cancelled = false;
     const sound = getSound();
-    // 사운드가 꺼진 설정이면 AudioContext를 만들지 않는다 (첫 제스처에서도 no-op)
     if (!stateRef.current.settings.sound) sound.setEnabled(false);
 
     const sm = new SceneManager(el, {
@@ -188,6 +248,9 @@ export default function GameShell() {
       },
       onUserGesture: () => {
         getSound().ensureStarted();
+      },
+      onGhostChange: (g) => {
+        setGhost(g);
       },
     });
     sceneRef.current = sm;
@@ -227,32 +290,38 @@ export default function GameShell() {
     sceneRef.current?.setRunToggle(runToggle);
   }, [runToggle]);
 
-  /* ─────────────── 6. 자동 저장 (8초 주기 + 화면 이탈) ─────────────── */
+  /* ─────────────── 6. 자동 저장 (8초 주기 + 화면 이탈·백그라운드 즉시 저장 + 복귀 복원) ─────────────── */
   useEffect(() => {
     if (!hydrated) return;
-    const doSave = () => {
-      const st = stateRef.current;
-      if (st && st.settings.autosave && saveRef.current) {
-        try {
-          saveRef.current.saveAutosave(st);
-        } catch {
-          // 저장 공간 부족 등은 조용히 무시
+    const id = window.setInterval(() => doSave(false), 8000);
+    const onVis = () => {
+      if (document.visibilityState === "hidden" || document.hidden) {
+        doSave(true); // 백그라운드 진입 즉시 저장
+      } else {
+        // 탭 복귀: 상태 스냅샷을 최신으로 맞추고 씬 확장/배치 동기화
+        if (stateRef.current) {
+          setSnap(stateRef.current);
+          sceneRef.current?.onStateReplaced();
         }
       }
     };
-    const id = window.setInterval(doSave, 8000);
-    const onVis = () => {
-      if (document.visibilityState === "hidden") doSave();
+    const onPageHide = () => doSave(true);
+    const onBeforeUnload = () => doSave(true);
+    const onPageShow = () => {
+      if (stateRef.current) setSnap(stateRef.current);
     };
-    const onPageHide = () => doSave();
     document.addEventListener("visibilitychange", onVis);
     window.addEventListener("pagehide", onPageHide);
+    window.addEventListener("beforeunload", onBeforeUnload);
+    window.addEventListener("pageshow", onPageShow);
     return () => {
       window.clearInterval(id);
       document.removeEventListener("visibilitychange", onVis);
       window.removeEventListener("pagehide", onPageHide);
+      window.removeEventListener("beforeunload", onBeforeUnload);
+      window.removeEventListener("pageshow", onPageShow);
     };
-  }, [hydrated]);
+  }, [hydrated, doSave]);
 
   /* ─────────────── 7. 첫 사용자 제스처에 오디오 시작 ─────────────── */
   useEffect(() => {
@@ -272,28 +341,38 @@ export default function GameShell() {
   useEffect(() => {
     const w = window as unknown as { __FACTORY_EMPIRE__?: Record<string, unknown> };
     w.__FACTORY_EMPIRE__ = {
-      version: "0.3.0",
+      version: "0.4.0",
       getState: () => stateRef.current,
       getScene: () => sceneRef.current?.getDebug() ?? null,
       getSound: () => soundRef.current?.getDebug() ?? null,
       projectFacility: (id: string) => sceneRef.current?.projectFacility(id) ?? null,
+      projectPoint: (x: number, y: number, z: number) => sceneRef.current?.projectPoint(x, y, z) ?? null,
       debugSetManage: (yaw: number, pitch: number, dist: number, tx: number, tz: number) =>
         sceneRef.current?.debugSetManage(yaw, pitch, dist, tx, tz),
       debugPauseRender: (paused: boolean) => sceneRef.current?.debugPauseRender(paused),
+      debugSetGhost: (x: number, z: number) => sceneRef.current?.debugSetGhost(x, z),
+      flushSave: () => {
+        const f = doSave(true);
+        return { saved: !!f, status: saveRef.current?.getStatus() ?? null };
+      },
+      getSave: () => saveRef.current?.getStatus() ?? null,
       getUi: () => ({
         hydrated: hydratedRef.current,
         ready: readyRef.current,
         selectedId: selectedIdRef.current,
         isMobile: isMobileRef.current,
+        layout,
         modal: modalRef.current,
         menu: menuRef.current,
         runToggle,
+        hintDismissed,
+        buildMode: buildKindRef.current ? { kind: buildKindRef.current } : null,
       }),
     };
     return () => {
       delete w.__FACTORY_EMPIRE__;
     };
-  }, [runToggle]);
+  }, [runToggle, layout, hintDismissed, doSave]);
 
   /* ─────────────── 9. 핸들러 ─────────────── */
   const commit = useCallback((updater: (s: FactoryEmpireState) => FactoryEmpireState): FactoryEmpireState | null => {
@@ -341,7 +420,6 @@ export default function GameShell() {
       selectedIdRef.current = id;
       setSelectedId(id);
       getSound().playSelect();
-      // 모바일에서는 시설을 고르면 드로어를 닫아 상세 시트가 보이게 한다
       if (isMobileRef.current) setActiveMenu(null);
     },
     [getSound],
@@ -350,6 +428,27 @@ export default function GameShell() {
   const handleFacilityAction = useCallback(
     (detail: FacilityDetail) => {
       const act = detail.action;
+      if (detail.demolish && act === undefined) {
+        // 철거 (50% 환급)
+        const targetId = detail.demolish.targetId;
+        const cur = stateRef.current;
+        if (!cur) return;
+        const res = demolishStructure(cur, targetId);
+        if (!res.ok) {
+          showToast(res.reason ?? "철거에 실패했습니다", "bad");
+          getSound().playError();
+          return;
+        }
+        commit(() => res.state);
+        if (selectedIdRef.current === targetId) {
+          selectedIdRef.current = null;
+          setSelectedId(null);
+        }
+        sceneRef.current?.onStateReplaced();
+        showToast(`${res.name ?? "시설"} 철거 완료 — 50% 환급 ${formatWon(Math.abs(res.cost ?? 0))}`, "info");
+        getSound().playSuccess();
+        return;
+      }
       if (!act) return;
       if (act.id === "toggle-shutter") {
         const next = commit(toggleShutter);
@@ -369,11 +468,102 @@ export default function GameShell() {
     [commit, getSound, showToast],
   );
 
+  /* ─────────────── Phase 4: 건설·배치·부지 확장 핸들러 ─────────────── */
+  const handleStartBuild = useCallback(
+    (kind: PlaceableKind) => {
+      const cur = stateRef.current;
+      if (!cur) return;
+      const def = PLACEABLES[kind];
+      if (cur.company.cash < def.price) {
+        showToast(`자금이 부족합니다 (필요 ${formatWon(def.price)})`, "warn");
+        getSound().playError();
+        return;
+      }
+      // 배치 모드에서는 조감(관리) 카메라로 전환해 바닥 전체를 보며 터치 배치하도록 한다
+      if (cur.settings.cameraMode !== "manage") {
+        sceneRef.current?.setCameraMode("manage");
+        commit((s) => ({ ...s, settings: { ...s.settings, cameraMode: "manage" } }));
+      }
+      buildKindRef.current = kind;
+      setBuildMode({ kind, rot: 0 });
+      setActiveMenu(null);
+      selectedIdRef.current = null;
+      setSelectedId(null);
+      sceneRef.current?.setBuildMode(kind, 0);
+      showToast(`${def.name} 배치 모드 — 바닥을 터치/드래그해 위치를 정하세요`, "info");
+      getSound().playClick();
+    },
+    [commit, getSound, showToast],
+  );
+
+  const handleRotateBuild = useCallback(() => {
+    if (!buildMode) return;
+    const nextRot = (buildMode.rot + 1) % 4;
+    setBuildMode({ ...buildMode, rot: nextRot });
+    sceneRef.current?.setBuildRotation(nextRot);
+    getSound().playClick();
+  }, [buildMode, getSound]);
+
+  const handleCancelBuild = useCallback(() => {
+    buildKindRef.current = null;
+    setBuildMode(null);
+    setGhost(null);
+    sceneRef.current?.setBuildMode(null);
+    getSound().playClick();
+  }, [getSound]);
+
+  const handleConfirmBuild = useCallback(() => {
+    const cur = stateRef.current;
+    const bm = buildMode;
+    if (!cur || !bm) return;
+    const g = sceneRef.current?.getGhostInfo() ?? ghost;
+    if (!g || !g.active) {
+      showToast("배치 위치를 먼저 지정하세요", "warn");
+      return;
+    }
+    const res = placeStructure(cur, bm.kind, g.x, g.z, g.rot);
+    if (!res.ok) {
+      showToast(res.reason ?? "설치할 수 없는 위치입니다", "bad");
+      getSound().playError();
+      return;
+    }
+    commit(() => res.state);
+    buildKindRef.current = null;
+    setBuildMode(null);
+    setGhost(null);
+    sceneRef.current?.setBuildMode(null);
+    // 설치한 시설을 바로 선택해 상세 패널 표시
+    if (res.builtId) {
+      selectedIdRef.current = res.builtId;
+      setSelectedId(res.builtId);
+      sceneRef.current?.setSelected(res.builtId);
+    }
+    showToast(`${res.name ?? "시설"} 설치 완료 — ${formatWon(res.cost ?? 0)}`, "good");
+    getSound().playSuccess();
+  }, [buildMode, commit, getSound, ghost, showToast]);
+
+  const handlePurchaseExpansion = useCallback(
+    (side: ExpansionSide) => {
+      const cur = stateRef.current;
+      if (!cur) return;
+      const res = purchaseExpansion(cur, side);
+      if (!res.ok) {
+        showToast(res.reason ?? "부지 확장에 실패했습니다", "warn");
+        getSound().playError();
+        return;
+      }
+      commit(() => res.state);
+      showToast("부지 확장 완료 — 공장 외벽·바닥·지붕·조명이 실시간으로 확장되었습니다", "good");
+      getSound().playSuccess();
+    },
+    [commit, getSound, showToast],
+  );
+
   const handleSettingChange = useCallback(
     (partial: Partial<SettingsState>) => {
       const next = commit((s) => ({ ...s, settings: { ...s.settings, ...partial } }));
       if (!next) return;
-      if ("shadows" in partial || "fov" in partial || "lookSensitivity" in partial) {
+      if ("graphics" in partial || "shadows" in partial || "fov" in partial || "lookSensitivity" in partial) {
         sceneRef.current?.applySettings(next.settings);
       }
       if ("sound" in partial) {
@@ -388,6 +578,9 @@ export default function GameShell() {
       }
       if ("autosave" in partial) {
         showToast(next.settings.autosave ? "자동 저장을 켰습니다 (8초 주기 + 화면 이탈 시)" : "자동 저장을 껐습니다", "info");
+      }
+      if ("graphics" in partial) {
+        showToast(`그래픽 프리셋: ${partial.graphics === "saver" ? "절전 (30fps · 그림자 끔)" : partial.graphics === "quality" ? "고품질 (60fps · 그림자 2048)" : "균형 (60fps · 그림자 1024)"}`, "info");
       }
     },
     [commit, getSound, showToast],
@@ -491,9 +684,13 @@ export default function GameShell() {
     setSnap(st);
     selectedIdRef.current = null;
     setSelectedId(null);
+    buildKindRef.current = null;
+    setBuildMode(null);
+    setGhost(null);
     sceneRef.current?.onStateReplaced();
     try {
       saveRef.current?.clearAutosave();
+      lastSaveAtRef.current = 0;
       saveRef.current?.saveAutosave(st);
       setSlots(saveRef.current?.listSlots() ?? []);
     } catch {
@@ -532,7 +729,12 @@ export default function GameShell() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.code !== "Escape") return;
-      if (modalRef.current) setActiveModal(null);
+      if (buildKindRef.current) {
+        buildKindRef.current = null;
+        setBuildMode(null);
+        setGhost(null);
+        sceneRef.current?.setBuildMode(null);
+      } else if (modalRef.current) setActiveModal(null);
       else if (menuRef.current) setActiveMenu(null);
       else if (selectedIdRef.current) {
         selectedIdRef.current = null;
@@ -544,9 +746,11 @@ export default function GameShell() {
   }, []);
 
   const detail = snap && selectedId ? getFacilityDetail(snap, selectedId) : null;
+  const landscape = layout === "landscape";
+  const portrait = layout === "portrait";
 
   return (
-    <div className="fixed inset-0 h-full w-full overflow-hidden bg-[#0b1017]" data-testid="game-root">
+    <div className="fixed inset-0 h-full w-full overflow-hidden bg-[#0b1017]" data-testid="game-root" data-layout={layout}>
       {/* 3D 캔버스 컨테이너 */}
       <div ref={containerRef} className="absolute inset-0 z-0" />
 
@@ -576,12 +780,32 @@ export default function GameShell() {
       {/* UI 오버레이 */}
       {snap && (
         <div className="pointer-events-none absolute inset-0 z-10">
-          <TopBar state={snap} isMobile={isMobile} onSpeed={handleSpeed} />
+          <TopBar state={snap} layout={layout} onSpeed={handleSpeed} />
 
-          <CameraSwitcher mode={snap.settings.cameraMode} onChange={handleCameraChange} />
+          {!buildMode && <CameraSwitcher mode={snap.settings.cameraMode} onChange={handleCameraChange} layout={layout} />}
+
+          {/* 세로 화면: 가볍고 비강제적인 가로 화면 권장 칩 (닫기 가능) */}
+          {portrait && !hintDismissed && (
+            <div
+              data-testid="portrait-hint"
+              className="glass pointer-events-auto absolute left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-full px-3 py-1.5 text-[11px] font-semibold text-[var(--text)]"
+              style={{ top: "calc(122px + env(safe-area-inset-top))" }}
+            >
+              <span className="text-[13px] leading-none">📱</span>
+              <span className="whitespace-nowrap">가로 화면을 권장합니다</span>
+              <button
+                data-testid="portrait-hint-close"
+                onClick={() => setHintDismissed(true)}
+                aria-label="가로 화면 권장 안내 닫기"
+                className="hud-btn grid h-7 w-7 place-items-center rounded-full bg-white/10 text-[var(--muted)] hover:text-white"
+              >
+                <Icon name="close" size={13} />
+              </button>
+            </div>
+          )}
 
           {/* 1인칭 조준점 */}
-          {ready && snap.settings.cameraMode === "first" && (
+          {ready && snap.settings.cameraMode === "first" && !buildMode && (
             <div className="pointer-events-none absolute left-1/2 top-1/2 z-10 -translate-x-1/2 -translate-y-1/2" data-testid="crosshair">
               <div className="h-5 w-5 rounded-full border border-white/55 shadow-[0_0_6px_rgba(0,0,0,0.6)]">
                 <div className="absolute left-1/2 top-1/2 h-1 w-1 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white/90" />
@@ -591,17 +815,19 @@ export default function GameShell() {
 
           {isMobile ? (
             <>
-              {!activeMenu && <MobileMenuButton onOpen={() => setActiveMenu((m) => m ?? "machine")} />}
-              <BottomBar isMobile activeModal={activeModal} onOpen={openModal} />
-              {ready && !activeMenu && !activeModal && (
-                <Joystick onChange={handleJoystick} runToggle={runToggle} onToggleRun={handleToggleRun} />
+              {!activeMenu && !buildMode && (
+                <MobileMenuButton layout={layout} onOpen={() => setActiveMenu((m) => m ?? "machine")} />
+              )}
+              {!buildMode && <BottomBar isMobile layout={layout} activeModal={activeModal} onOpen={openModal} />}
+              {ready && !activeMenu && !activeModal && !buildMode && (
+                <Joystick layout={layout} onChange={handleJoystick} runToggle={runToggle} onToggleRun={handleToggleRun} />
               )}
             </>
           ) : (
             <>
               <LeftRail activeMenu={activeMenu} onSelectMenu={setActiveMenu} />
-              <BottomBar isMobile={false} activeModal={activeModal} onOpen={openModal} />
-              {!detail && activeMenu === null && (
+              <BottomBar isMobile={false} layout="desktop" activeModal={activeModal} onOpen={openModal} />
+              {!detail && activeMenu === null && !buildMode && (
                 <div className="glass pointer-events-none absolute right-3 top-[68px] z-10 flex max-w-[230px] items-center gap-2 rounded-xl px-3 py-2 text-[11px] leading-snug text-[var(--muted)]">
                   <Icon name="target" size={15} className="shrink-0 text-[var(--amber)]" />
                   <span>
@@ -616,21 +842,53 @@ export default function GameShell() {
             <CategoryPanel
               state={snap}
               isMobile={isMobile}
+              layout={layout}
               menu={activeMenu}
               selectedId={selectedId}
               onSelectMenu={setActiveMenu}
               onClose={() => setActiveMenu(null)}
               onSelectFacility={handleSelectFromPanel}
+              onStartBuild={handleStartBuild}
+              onPurchaseExpansion={handlePurchaseExpansion}
             />
           )}
 
-          {detail && (
-            <DetailPanel state={snap} detail={detail} isMobile={isMobile} onClose={() => handleSelectFacility(null)} onAction={handleFacilityAction} />
+          {detail && !buildMode && (
+            <DetailPanel
+              state={snap}
+              detail={detail}
+              isMobile={isMobile}
+              layout={layout}
+              onClose={() => handleSelectFacility(null)}
+              onAction={handleFacilityAction}
+            />
+          )}
+
+          {buildMode && (
+            <BuildBar
+              buildKind={buildMode.kind}
+              rot={buildMode.rot}
+              ghost={ghost}
+              layout={layout}
+              onRotate={handleRotateBuild}
+              onConfirm={handleConfirmBuild}
+              onCancel={handleCancelBuild}
+            />
           )}
 
           {/* 토스트 */}
           {toast && (
-            <div key={toast.key} className="pointer-events-none absolute inset-x-0 bottom-[124px] z-[60] flex justify-center px-4 md:bottom-[76px]">
+            <div
+              key={toast.key}
+              className="pointer-events-none absolute inset-x-0 z-[60] flex justify-center px-4"
+              style={{
+                bottom: landscape
+                  ? "calc(96px + env(safe-area-inset-bottom))"
+                  : portrait
+                    ? "calc(190px + env(safe-area-inset-bottom))"
+                    : "76px",
+              }}
+            >
               <div
                 data-testid="toast"
                 className={`glass animate-toast flex items-center gap-2 rounded-full border px-4 py-2 text-[12px] font-semibold ${TOAST_STYLE[toast.tone]}`}
@@ -647,6 +905,7 @@ export default function GameShell() {
               modal={activeModal}
               state={snap}
               isMobile={isMobile}
+              layout={layout}
               slots={slots}
               onClose={closeModal}
               onSaveSlot={handleSaveSlot}

@@ -3,7 +3,10 @@ import type {
   EventLogEntry,
   FactoryEmpireState,
   GameSpeed,
+  GraphicsPreset,
   MachineState,
+  PlaceableKind,
+  PlacedObject,
   SettingsState,
   ShadowQuality,
 } from "../sim/types";
@@ -51,7 +54,9 @@ function isFiniteNum(v: unknown): v is number {
 const VALID_SPEEDS: GameSpeed[] = [0, 1, 4, 10];
 const VALID_CAMERAS: CameraMode[] = ["first", "third", "manage"];
 const VALID_SHADOWS: ShadowQuality[] = ["low", "medium", "high"];
-const VALID_KINDS = ["cutter", "assembler"] as const;
+const VALID_KINDS = ["cutter", "assembler", "press", "cnc", "packager"] as const;
+const VALID_PLACEABLES: PlaceableKind[] = ["cutter", "press", "cnc", "assembler", "packager", "rack", "workbench", "vending"];
+const VALID_GRAPHICS: GraphicsPreset[] = ["saver", "balanced", "quality"];
 
 /**
  * 저장 데이터 1차 검증·정규화. 형식이 어긋나면 사람이 읽을 수 있는 한국어 오류를 던진다.
@@ -79,6 +84,9 @@ export function validateStateObject(raw: unknown): FactoryEmpireState {
   for (const k of ["material", "processing", "assembly", "utilities", "rent"]) {
     if (!isFiniteNum(eb[k])) return fail(`expenseBreakdown.${k} 오류`);
   }
+  // v0.3.0 세이브에는 capital 이 없다 → 0으로 마이그레이션
+  if (eb.capital !== undefined && !isFiniteNum(eb.capital)) return fail("expenseBreakdown.capital 오류");
+  const capital = (eb.capital as number | undefined) ?? 0;
   if (typeof c.foundedDate !== "string") return fail("foundedDate 누락");
 
   // clock
@@ -137,15 +145,60 @@ export function validateStateObject(raw: unknown): FactoryEmpireState {
   if (typeof st.autosave !== "boolean" || typeof st.sound !== "boolean") return fail("settings 토글 오류");
   if (!VALID_SHADOWS.includes(st.shadows as ShadowQuality)) return fail("settings.shadows 오류");
   if (!isFiniteNum(st.lookSensitivity) || !isFiniteNum(st.fov)) return fail("settings 수치 오류");
+  // v0.3.0 세이브에는 graphics 프리셋이 없다 → 균형(balanced) 기본값으로 마이그레이션
+  let graphics: GraphicsPreset = "balanced";
+  if (st.graphics !== undefined) {
+    if (!VALID_GRAPHICS.includes(st.graphics as GraphicsPreset)) return fail("settings.graphics 오류");
+    graphics = st.graphics as GraphicsPreset;
+  }
 
   const settings: SettingsState = {
     cameraMode: st.cameraMode as CameraMode,
+    graphics,
     autosave: st.autosave,
     shadows: st.shadows as ShadowQuality,
     sound: st.sound,
     lookSensitivity: Math.min(2, Math.max(0.5, st.lookSensitivity)),
     fov: Math.min(75, Math.max(45, st.fov)),
   };
+
+  // Phase 4: 설치물(built) — v0.3.0 세이브에는 없다 → 빈 배열로 마이그레이션
+  let built: PlacedObject[] = [];
+  if (raw.built !== undefined) {
+    if (!Array.isArray(raw.built)) return fail("built 형식 오류");
+    const seen = new Set<string>();
+    built = raw.built.map((b, i) => {
+      if (!isObj(b)) return fail(`built[${i}] 오류`);
+      if (typeof b.id !== "string" || b.id.length === 0 || seen.has(b.id)) return fail(`built[${i}].id 오류`);
+      seen.add(b.id);
+      if (!VALID_PLACEABLES.includes(b.kind as PlaceableKind)) return fail(`built[${i}].kind 오류`);
+      if (!isFiniteNum(b.x) || !isFiniteNum(b.z)) return fail(`built[${i}] 좌표 오류`);
+      if (!isFiniteNum(b.rot) || !Number.isInteger(b.rot) || b.rot < 0 || b.rot > 3) return fail(`built[${i}].rot 오류`);
+      if (typeof b.enabled !== "boolean") return fail(`built[${i}].enabled 오류`);
+      if (!isFiniteNum(b.installedDay) || b.installedDay < 1) return fail(`built[${i}].installedDay 오류`);
+      if (!isFiniteNum(b.purchasePrice) || b.purchasePrice < 0) return fail(`built[${i}].purchasePrice 오류`);
+      if (b.machineId !== undefined && typeof b.machineId !== "string") return fail(`built[${i}].machineId 오류`);
+      return {
+        id: b.id,
+        kind: b.kind as PlaceableKind,
+        x: b.x,
+        z: b.z,
+        rot: b.rot as 0 | 1 | 2 | 3,
+        enabled: b.enabled,
+        installedDay: b.installedDay,
+        purchasePrice: b.purchasePrice,
+        ...(b.machineId !== undefined ? { machineId: b.machineId as string } : {}),
+      };
+    });
+  }
+
+  // Phase 4: 부지 확장(expansion) — v0.3.0 세이브에는 없다 → 미확장 기본값으로 마이그레이션
+  let expansion = { east: false, north: false };
+  if (raw.expansion !== undefined) {
+    if (!isObj(raw.expansion)) return fail("expansion 형식 오류");
+    if (typeof raw.expansion.east !== "boolean" || typeof raw.expansion.north !== "boolean") return fail("expansion 값 오류");
+    expansion = { east: raw.expansion.east, north: raw.expansion.north };
+  }
 
   const machines: MachineState[] = (raw.machines as MachineState[]).map((m) => ({ ...m }));
   const eventLog: EventLogEntry[] = (raw.eventLog as EventLogEntry[]).slice(0, 40).map((e) => ({ ...e }));
@@ -167,6 +220,7 @@ export function validateStateObject(raw: unknown): FactoryEmpireState {
         assembly: eb.assembly as number,
         utilities: eb.utilities as number,
         rent: eb.rent as number,
+        capital,
       },
     },
     clock: {
@@ -194,6 +248,8 @@ export function validateStateObject(raw: unknown): FactoryEmpireState {
     eventLog,
     nextEventId: raw.nextEventId,
     settings,
+    built,
+    expansion,
   };
 }
 
@@ -242,11 +298,26 @@ function parseSaveFile(text: string): SaveFile {
  * 슬롯 3개 + 자동 저장 + JSON 내보내기/불러오기 관리자.
  * StorageAdapter만 바꾸면 IndexedDB·서버 DB로 확장할 수 있다.
  */
+export interface SaveStatus {
+  lastSavedAt: number | null;
+  lastError: string | null;
+  failCount: number;
+}
+
 export class SaveManager {
+  private lastSavedAt: number | null = null;
+  private lastError: string | null = null;
+  private failCount = 0;
+
   constructor(
     private readonly storage: StorageAdapter,
     private readonly now: () => number = () => Date.now(),
   ) {}
+
+  /** 자동 저장 상태 (모바일 저장소 오류 추적용) */
+  getStatus(): SaveStatus {
+    return { lastSavedAt: this.lastSavedAt, lastError: this.lastError, failCount: this.failCount };
+  }
 
   static slotKey(slot: number): string {
     if (![1, 2, 3].includes(slot)) throw new Error("저장 슬롯은 1~3만 사용할 수 있습니다");
@@ -282,10 +353,31 @@ export class SaveManager {
     });
   }
 
-  saveAutosave(state: FactoryEmpireState): SaveFile {
+  /**
+   * 자동 저장 — localStorage 실패/용량 초과에도 앱이 죽지 않도록 안전 처리.
+   * 실패 시 기존 자동 저장을 지우고 한 번 더 시도하며, 그래도 실패하면 null 을 반환한다.
+   */
+  saveAutosave(state: FactoryEmpireState): SaveFile | null {
     const file = makeSaveFile(state, this.now());
-    this.storage.setItem(AUTOSAVE_KEY, JSON.stringify(file));
-    return file;
+    const text = JSON.stringify(file);
+    try {
+      this.storage.setItem(AUTOSAVE_KEY, text);
+      this.lastSavedAt = file.savedAt;
+      this.lastError = null;
+      return file;
+    } catch (e1) {
+      try {
+        this.storage.removeItem(AUTOSAVE_KEY);
+        this.storage.setItem(AUTOSAVE_KEY, text);
+        this.lastSavedAt = file.savedAt;
+        this.lastError = null;
+        return file;
+      } catch (e2) {
+        this.failCount += 1;
+        this.lastError = e2 instanceof Error ? e2.message : "저장에 실패했습니다";
+        return null;
+      }
+    }
   }
 
   loadAutosave(): FactoryEmpireState | null {
