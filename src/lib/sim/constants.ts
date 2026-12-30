@@ -337,7 +337,7 @@ export const ROADMAP: RoadmapPhase[] = [
   { phase: 6, title: "직원 채용 · 교육 · 승진 · 3D 작업자", summary: "개별 직원 데이터·성장, 채용·교육·승진·부서/기계 배치·급여 협상·해고, 기계별 인력 효과, 일일 급여 정산, 3D 작업자 NPC", status: "done" },
   { phase: 7, title: "제품 판매 · 품질 등급 · 경제 심화", summary: "다품종 3종 전환, 품질 등급(S/A/B) 단가 보너스, 원자재 시세·경기 사이클, 은행 대출·신용도·이자, 주간 법인세, 현금 흐름표, 파산 위험 경고", status: "done" },
   { phase: 8, title: "거래처 · 계약 · 수주", summary: "B2B 거래처 5곳, 결정적 수주 제안, 최대 3건 진행 계약, 수동 납품, 신뢰도·장기 거래처 보너스, 기한 초과 위약금", status: "done" },
-  { phase: 9, title: "AI 경영 비서", summary: "시장 분석·생산 조언·자동 보고 (AI 연동)", status: "planned" },
+  { phase: 9, title: "AI 경영 비서", summary: "실제 게임 상태 기반 결정적 업무 보고·제안 카드(수리·발주·교육·급여 협상·납품·생산품 전환) 승인 실행, 선택형 Gemini 직원 대화(미연결 시 정직 안내)", status: "done" },
   { phase: 10, title: "연구개발 · 기술 트리", summary: "자동화·소재·공정 기술 연구와 설비 해금", status: "planned" },
   { phase: 11, title: "물류 · 창고 · 운송", summary: "창고 확장, 배송 스케줄, 트럭 운송 관리", status: "planned" },
   { phase: 12, title: "재무 · 회계 · 대출 · 투자", summary: "손익계산서, 현금흐름표, 대출과 설비 투자", status: "planned" },
@@ -649,9 +649,9 @@ export const LEFT_MENUS: LeftMenuDef[] = [
   },
 ];
 
-/** 하단 바 (기업 관리 · 재무 · 거래처 · 물류 · 통계 · 설정) */
+/** 하단 바 (기업 관리 · 재무 · 거래처 · AI 보고 · 물류 · 통계 · 설정) */
 export interface BottomMenuDef {
-  id: "company" | "finance" | "contacts" | "logistics" | "stats" | "settings";
+  id: "company" | "finance" | "contacts" | "ai" | "logistics" | "stats" | "settings";
   label: string;
   /** 이 메뉴가 실제 동작하는 단계. settings는 3단계부터 완전 동작 */
   activePhase: number;
@@ -662,6 +662,7 @@ export const BOTTOM_MENUS: BottomMenuDef[] = [
   { id: "company", label: "기업 관리", activePhase: 3 },
   { id: "finance", label: "재무", activePhase: 3 },
   { id: "contacts", label: "거래처", activePhase: 8 },
+  { id: "ai", label: "AI 보고", activePhase: 9 },
   { id: "logistics", label: "물류", activePhase: 3, plannedPhase: 11 },
   { id: "stats", label: "통계", activePhase: 3 },
   { id: "settings", label: "설정", activePhase: 3 },

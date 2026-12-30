@@ -32,6 +32,8 @@ export function cloneState(s: FactoryEmpireState): FactoryEmpireState {
       offerSeq: s.contracts.offerSeq,
       contractSeq: s.contracts.contractSeq,
     },
+    aiLogs: s.aiLogs.map((l) => ({ ...l })),
+    dismissedProposals: s.dismissedProposals.slice(),
   };
 }
 

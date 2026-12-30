@@ -6,6 +6,7 @@ import { SoundManager } from "@/game/sound";
 import { buyRawMaterial, repairMachine, setAutoOrder, toggleMachine, toggleShutter, upgradeMachine } from "@/lib/sim/actions";
 import { applyFinanceOp, isBankruptcyRisk, switchProduct } from "@/lib/sim/economy";
 import { applyContractsOp, getDueSoonContracts } from "@/lib/sim/clients";
+import { approveProposal, dismissProposal, getPendingProposalCount } from "@/lib/sim/aiBriefing";
 import { demolishStructure, placeStructure, purchaseExpansion } from "@/lib/sim/construction";
 import { GAME_MINUTES_PER_REAL_SECOND, PLACEABLES } from "@/lib/sim/constants";
 import { applyStaffOp, getEmployeeDetail } from "@/lib/sim/employees";
@@ -36,6 +37,7 @@ import { Icon } from "./ui/Icons";
 import Joystick from "./ui/Joystick";
 import CategoryPanel, { LeftRail, MobileMenuButton, type LeftMenuId } from "./ui/LeftMenu";
 import ModalHost, { type ContactsTab, type FinanceTab } from "./ui/Modals";
+import type { AiTab } from "./ui/AiBriefingPanel";
 import TopBar, { type LayoutMode } from "./ui/TopBar";
 
 type ToastTone = "info" | "good" | "warn" | "bad";
@@ -77,6 +79,7 @@ export default function GameShell() {
   const hydratedRef = useRef(false);
   const readyRef = useRef(false);
   const modalRef = useRef<BottomMenuId | null>(null);
+  const aiTabRef = useRef<AiTab>("proposals");
   const menuRef = useRef<LeftMenuId | null>(null);
   const lastSaveAtRef = useRef(0);
   const saveWarnAtRef = useRef(0);
@@ -91,6 +94,7 @@ export default function GameShell() {
   const [activeModal, setActiveModal] = useState<BottomMenuId | null>(null);
   const [financeTab, setFinanceTab] = useState<FinanceTab>("summary");
   const [contactsTab, setContactsTab] = useState<ContactsTab>("offers");
+  const [aiTab, setAiTab] = useState<AiTab>("proposals");
   const [toast, setToast] = useState<ToastState | null>(null);
   const [layout, setLayout] = useState<LayoutMode>("desktop");
   const [runToggle, setRunToggle] = useState(false);
@@ -202,6 +206,9 @@ export default function GameShell() {
   useEffect(() => {
     modalRef.current = activeModal;
   }, [activeModal]);
+  useEffect(() => {
+    aiTabRef.current = aiTab;
+  }, [aiTab]);
   useEffect(() => {
     menuRef.current = activeMenu;
   }, [activeMenu]);
@@ -366,7 +373,7 @@ export default function GameShell() {
   useEffect(() => {
     const w = window as unknown as { __FACTORY_EMPIRE__?: Record<string, unknown> };
     w.__FACTORY_EMPIRE__ = {
-      version: "0.8.0",
+      version: "0.9.0",
       getState: () => stateRef.current,
       getScene: () => sceneRef.current?.getDebug() ?? null,
       getSound: () => soundRef.current?.getDebug() ?? null,
@@ -389,6 +396,7 @@ export default function GameShell() {
         isMobile: isMobileRef.current,
         layout,
         modal: modalRef.current,
+        aiTab: aiTabRef.current,
         menu: menuRef.current,
         runToggle,
         hintDismissed,
@@ -585,6 +593,41 @@ export default function GameShell() {
       commit(() => res.state);
       showToast(res.message ?? "완료", "good");
       getSound().playSuccess();
+    },
+    [commit, getSound, showToast],
+  );
+
+  /* ─────────────── Phase 9: AI 제안 승인·보류 핸들러 ─────────────── */
+  const handleAiApprove = useCallback(
+    (proposalId: string) => {
+      const cur = stateRef.current;
+      if (!cur) return;
+      const res = approveProposal(cur, proposalId);
+      if (!res.ok) {
+        showToast(res.reason ?? "제안을 실행할 수 없습니다", "warn");
+        getSound().playError();
+        return;
+      }
+      commit(() => res.state);
+      showToast(res.message ?? "제안 승인 실행 완료", "good");
+      getSound().playSuccess();
+    },
+    [commit, getSound, showToast],
+  );
+
+  const handleAiDismiss = useCallback(
+    (proposalId: string) => {
+      const cur = stateRef.current;
+      if (!cur) return;
+      const res = dismissProposal(cur, proposalId);
+      if (!res.ok) {
+        showToast(res.reason ?? "제안을 보류할 수 없습니다", "warn");
+        getSound().playError();
+        return;
+      }
+      commit(() => res.state);
+      showToast(res.message ?? "제안을 보류했습니다", "info");
+      getSound().playClick();
     },
     [commit, getSound, showToast],
   );
@@ -877,6 +920,7 @@ export default function GameShell() {
     (id: BottomMenuId) => {
       setActiveModal((prev) => (prev === id ? null : id));
       if (id === "finance") setFinanceTab("summary");
+      if (id === "ai") setAiTab("proposals");
       if (id === "settings" && saveRef.current) setSlots(saveRef.current.listSlots());
       getSound().playClick();
     },
@@ -916,6 +960,7 @@ export default function GameShell() {
   const brokenMachines = snap ? getBrokenMachines(snap) : [];
   const bankruptcyRisk = snap ? isBankruptcyRisk(snap) : false;
   const dueSoonContracts = snap ? getDueSoonContracts(snap) : [];
+  const pendingProposalCount = snap ? getPendingProposalCount(snap) : 0;
   const landscape = layout === "landscape";
   const portrait = layout === "portrait";
 
@@ -1066,7 +1111,7 @@ export default function GameShell() {
                 <MobileMenuButton layout={layout} onOpen={() => setActiveMenu((m) => m ?? "machine")} />
               )}
               {!buildMode && (
-                <BottomBar isMobile layout={layout} activeModal={activeModal} contactsAlert={dueSoonContracts.length > 0} onOpen={openModal} />
+                <BottomBar isMobile layout={layout} activeModal={activeModal} contactsAlert={dueSoonContracts.length > 0} aiProposalCount={pendingProposalCount} onOpen={openModal} />
               )}
               {ready && !activeMenu && !activeModal && !buildMode && (
                 <Joystick layout={layout} onChange={handleJoystick} runToggle={runToggle} onToggleRun={handleToggleRun} />
@@ -1080,6 +1125,7 @@ export default function GameShell() {
                 layout="desktop"
                 activeModal={activeModal}
                 contactsAlert={dueSoonContracts.length > 0}
+                aiProposalCount={pendingProposalCount}
                 onOpen={openModal}
               />
               {!detail && activeMenu === null && !buildMode && (
@@ -1191,6 +1237,10 @@ export default function GameShell() {
               contactsTab={contactsTab}
               onContactsTab={setContactsTab}
               onContractsOp={handleContractsOp}
+              aiTab={aiTab}
+              onAiTab={setAiTab}
+              onAiApprove={handleAiApprove}
+              onAiDismiss={handleAiDismiss}
             />
           )}
         </div>

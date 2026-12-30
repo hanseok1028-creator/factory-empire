@@ -178,6 +178,17 @@ import {
   getContractDaysLeft,
   getDueSoonContracts,
   getContractsSummary,
+  // Phase 9
+  AI_BRIEFING,
+  AI_PROPOSAL_KINDS,
+  generateProposals,
+  getPendingProposalCount,
+  buildAiBriefing,
+  buildAiStateSummary,
+  approveProposal,
+  dismissProposal,
+  isValidProposalId,
+  aiTimeLabel,
   type FactoryEmpireState,
   type PlaceableKind,
   type Vec3,
@@ -277,7 +288,7 @@ section("1. 초기 기업 데이터 일관성");
   check(md.action?.id === "toggle-machine" && md.statusLabel === "가동 중", "절단기 상세: 상태 '가동 중' + 가동 토글 액션");
   const sh = getFacilityDetail(s, "door-shutter")!;
   check(sh.action?.id === "toggle-shutter" && sh.statusLabel === "닫힘", "셔터 상세: 상태 '닫힘' + 열기 액션");
-  check(ROADMAP.length === 14 && ROADMAP.filter((p) => p.status === "done").length === 8 && ROADMAP[7].phase === 8 && ROADMAP[7].title.includes("거래처") && ROADMAP[7].status === "done", "14단계 로드맵 · 1~8단계 완료 표기 (Phase 8 거래처·계약·수주 완료)");
+  check(ROADMAP.length === 14 && ROADMAP.filter((p) => p.status === "done").length === 9 && ROADMAP[7].phase === 8 && ROADMAP[7].title.includes("거래처") && ROADMAP[7].status === "done" && ROADMAP[8].phase === 9 && ROADMAP[8].title.includes("AI") && ROADMAP[8].status === "done", "14단계 로드맵 · 1~9단계 완료 표기 (Phase 9 AI 경영 비서 완료)");
   check(CAMERA_MODES.length === 3, "카메라 모드 3종 정의");
   const mapStartId = s.machines[0].facilityId;
   check(FACILITIES.some((f) => f.id === mapStartId), "기계 ↔ 시설 카탈로그 연결");
@@ -2283,6 +2294,351 @@ section("8. Phase 6 — 직원 채용·교육·승진·배치·기계 효과·�
   const det8A = advanceTicks(acc1.state, 480);
   const det8B = advanceTicks(acc1.state, 480);
   check(JSON.stringify(det8A) === JSON.stringify(det8B) && isStateFinite(det8A), "결정적 시뮬레이션: 거래처·계약 포함 480틱 완전 동일");
+}
+
+/* ────────────────────────── 11. Phase 9 — AI 경영 비서 (결정적 보고·제안 승인 실행·마이그레이션) ────────────────────────── */
+{
+  const s0 = createInitialState();
+  const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
+  section("11. Phase 9 — AI 경영 비서: 실제 상태 기반 보고·제안 · 승인 실행 · 거절/중복 방지 · 마이그레이션");
+
+  const cashInvariant = (s: FactoryEmpireState) =>
+    s.company.cash === INITIAL_CASH + s.company.totalRevenue - s.company.totalExpenses + s.finance.totalBorrowed - s.finance.totalRepaid;
+
+  // 11-1. 초기 상태 — 실제 숙련도(42·50 < 55)에 근거한 교육 제안 2건만
+  const initProps = generateProposals(s0);
+  check(
+    initProps.length === 2 && getPendingProposalCount(s0) === 2 && initProps.every((p) => p.kind === "train_employee") &&
+      initProps.map((p) => p.id).join(",") === "train_employee:emp-1:d1,train_employee:emp-2:d1",
+    "초기 상태 제안: 저숙련 직원 2명(숙련도 42·50 < 55) 교육 제안만 생성 · 대기 2건",
+  );
+  check(
+    JSON.stringify(generateProposals(s0)) === JSON.stringify(initProps) && JSON.stringify(generateProposals(clone(s0))) === JSON.stringify(initProps),
+    "제안 생성은 결정적 — 같은 상태 → 항상 같은 순서·같은 내용",
+  );
+  const p0 = initProps[0];
+  check(
+    p0.employeeId === "emp-1" && p0.employeeName === "김민수" && p0.employeeRank === "사원" && p0.employeeDept === "생산부" && p0.employeeRole === "생산직" &&
+      p0.cost === EMPLOYEE_ECONOMY.trainingCost && p0.evidence.includes("숙련도 42") && p0.impact.includes("54") && p0.impact.includes("₩150,000"),
+    "교육 제안 근거: 담당 김민수 사원·생산부 · 실제 숙련도 42 → 54 · 실제 비용 ₩150,000",
+  );
+  check(
+    initProps.every((p) => isValidProposalId(p.id) && p.evidence.length > 0 && p.impact.length > 0 && p.employeeName.length > 0 && AI_PROPOSAL_KINDS.includes(p.kind)) &&
+      !isValidProposalId("bad-id") && !isValidProposalId("unknown:raw:d1"),
+    "모든 제안: 유효한 id · 근거·효과 문장 · 담당 직원 · 알려진 종류 6종",
+  );
+  check(s0.aiLogs.length === 0 && s0.dismissedProposals.length === 0, "초기 상태: aiLogs 0 · dismissedProposals 0");
+
+  // 11-2. 실제 상태 기반 생성 — 고장·저내구·원자재 부족·납품 가능·생산품 전환·만족도 낮음·저숙련
+  const makeScenario = (): FactoryEmpireState => {
+    const sc = clone(s0);
+    const cutter = sc.machines.find((m) => m.id === "cutter-1")!;
+    cutter.broken = true;
+    cutter.durability = 20;
+    const asm = sc.machines.find((m) => m.id === "assembler-1")!;
+    asm.durability = 35;
+    sc.machines.push({
+      id: "m-built-1", facilityId: "built-1", kind: "press", name: "유압 프레스 #1", enabled: true, progressTicks: 0, cycleTicks: 10, baseCycleTicks: 10,
+      unitsDone: 0, runtimeTicks: 0, durability: 100, broken: false, level: 1, powerKw: 11,
+    });
+    sc.built.push({ id: "built-1", kind: "press", x: 4.5, z: -1.5, rot: 0, enabled: true, installedDay: 1, purchasePrice: 3_800_000, machineId: "m-built-1" });
+    const e1 = sc.employees.find((e) => e.id === "emp-1")!;
+    e1.satisfaction = 30;
+    e1.assignedMachineId = "cutter-1";
+    e1.status = "working";
+    e1.efficiency = computeEfficiency(e1);
+    sc.employees.push({
+      id: "emp-3", name: "이서준", age: 36, role: "maintenance", rank: "사원", department: "maintenance", salary: 135_000, payType: "daily",
+      experience: 30, skill: 64, efficiency: computeEfficiency({ skill: 64, rank: "사원", satisfaction: 75, fatigue: 5, personality: "신중" }),
+      personality: "신중", satisfaction: 75, fatigue: 5, shift: "day", assignedMachineId: null, status: "idle", onBreak: false, dangerHours: 0, hiredDay: 1,
+    });
+    sc.inventory.rawMaterial = 8;
+    sc.inventory.finishedGoods = 12;
+    sc.inventory.cutParts = 4;
+    sc.inventory.autoOrder = false;
+    sc.economy.materialPrice = 4200;
+    sc.clock.day = 2;
+    sc.clock.tickOfDay = 1920;
+    sc.clock.elapsedTicks = 2880;
+    sc.contracts.active = [
+      { id: "contract-1", offerId: "offer-2", clientId: "next", productId: "hb-100", quantity: 8, requiredQuality: "B", amount: 122_000, penalty: 24_000, acceptedDay: 1, dueDay: 3 },
+      { id: "contract-2", offerId: "offer-1", clientId: "sejin", productId: "hp-200", quantity: 10, requiredQuality: "A", amount: 360_000, penalty: 72_000, acceptedDay: 1, dueDay: 5 },
+    ];
+    sc.contracts.contractSeq = 3;
+    return sc;
+  };
+  const sc = makeScenario();
+  const scBefore = JSON.stringify(sc);
+  const sp = generateProposals(sc);
+  const ids = sp.map((p) => p.id);
+  check(cashInvariant(sc) && scBefore === JSON.stringify(sc), "시나리오 상태 현금 불변식 유지 · 제안 생성은 상태를 변경하지 않음(순수)");
+  check(ids.includes("repair_machine:cutter-1:d2") && ids.includes("repair_machine:assembler-1:d2"), "고장(절단기) + 저내구(조립기 35% < 45%) → 수리·정비 제안 2건");
+  const repC = sp.find((p) => p.id === "repair_machine:cutter-1:d2")!;
+  const repA = sp.find((p) => p.id === "repair_machine:assembler-1:d2")!;
+  const cutterM = sc.machines.find((m) => m.id === "cutter-1")!;
+  const asmM = sc.machines.find((m) => m.id === "assembler-1")!;
+  check(
+    repC.kind === "repair_machine" && repC.employeeName === "이서준" && repC.employeeDept === "설비보전" && repC.cost === getRepairCost(cutterM) &&
+      repC.evidence.includes("내구도 20%") && repC.evidence.includes("고장") && repC.tone === "bad",
+    "절단기 수리 제안: 설비보전 이서준 담당 · 실제 수리비 · 내구도 20% · 고장 근거",
+  );
+  check(repA.cost === getRepairCost(asmM) && repA.evidence.includes("내구도 35%") && repA.tone === "warn" && repA.priority > repC.priority, "조립기 정비 제안: 실제 정비비 · 내구도 35% 근거 · 고장보다 후순위");
+  check(
+    ids.includes("deliver_contract:contract-1:d2") && ids.includes("switch_product:hp-200:d2") && ids.includes("buy_raw:raw:d2") &&
+      ids.includes("negotiate_salary:emp-1:d2") && ids.includes("train_employee:emp-1:d2") && ids.includes("train_employee:emp-2:d2"),
+    "5종 제안 모두 실제 상태에서 생성 (납품·생산품 전환·원자재 발주·급여 협상·교육)",
+  );
+  const delP = sp.find((p) => p.id === "deliver_contract:contract-1:d2")!;
+  check(
+    delP.employeeName === "박지훈" && delP.employeeDept === "품질관리부" && delP.amount === 122_000 && delP.evidence.includes("12/8개") &&
+      delP.evidence.includes("D-1") && delP.cost === 0 && delP.tone === "bad",
+    "납품 제안: 품질관리부 박지훈 담당 · 재고 12/8개 · D-1 임박 · 계약금 ₩122,000 · 즉시 비용 0",
+  );
+  const swP = sp.find((p) => p.id === "switch_product:hp-200:d2")!;
+  check(
+    swP.employeeName === "김민수" && swP.targetId === "hp-200" && swP.evidence.includes("HB-100") && swP.evidence.includes("HP-200") &&
+      swP.evidence.includes("10개") && swP.evidence.includes("프레스") && swP.cost === 0,
+    "생산품 전환 제안: 생산부 김민수 담당 · 현재 HB-100 vs 계약 HP-200 10개 · 프레스 설치(해금) 확인",
+  );
+  const buyP = sp.find((p) => p.id === "buy_raw:raw:d2")!;
+  check(
+    buyP.cost === 100 * 4200 && buyP.evidence.includes("8개") && buyP.evidence.includes("20개") && buyP.impact.includes("108") &&
+      buyP.impact.includes("₩420,000") && buyP.employeeName === "김민수",
+    "원자재 발주 제안: 재고 8개 ≤ 20 · 100개 × 오늘 시세 ₩4,200 = ₩420,000 · 재고 8→108 · 생산부 담당",
+  );
+  const salP = sp.find((p) => p.id === "negotiate_salary:emp-1:d2")!;
+  check(
+    salP.cost === 0 && salP.evidence.includes("만족도 30") && salP.impact.includes("₩120,000 → ₩132,000") && salP.amount === 12_000 &&
+      salP.impact.includes("₩12,000"),
+    "급여 협상 제안: 만족도 30 < 50 · ₩120,000 → ₩132,000 (+10%) · 일 급여 부담 +₩12,000",
+  );
+  const train1 = sp.find((p) => p.id === "train_employee:emp-1:d2")!;
+  check(
+    train1.employeeId === "emp-1" && train1.cost === 150_000 && ids.includes("train_employee:emp-2:d2") && !ids.includes("train_employee:emp-3:d2"),
+    "교육 제안: 숙련도 42·50 대상 2명만 (숙련도 64 이서준 제외)",
+  );
+  const salIdx = ids.indexOf("deliver_contract:contract-1:d2");
+  const repairIdx = ids.indexOf("repair_machine:cutter-1:d2");
+  check(salIdx < repairIdx && sp.length === 8, "제안 정렬: 임박 납품(우선순위 5) → 고장 수리(10) → … · 총 8건 (상한 12 이내)");
+
+  // 11-3. 승인 실행 — 실제 시뮬레이션 함수 호출 · 자금/재고/수리/교육/납품 반영 · 현금 불변식
+  const appC = approveProposal(sc, "repair_machine:cutter-1:d2");
+  const aCutter = appC.state.machines.find((m) => m.id === "cutter-1")!;
+  check(
+    appC.ok && aCutter.broken === false && aCutter.durability === 100 && appC.state.company.cash === sc.company.cash - repC.cost &&
+      appC.state.company.expenseBreakdown.maintenance === sc.company.expenseBreakdown.maintenance + repC.cost &&
+      appC.state.company.totalExpenses === sc.company.totalExpenses + repC.cost && cashInvariant(appC.state),
+    "승인 실행(수리): 절단기 고장 해제·내구도 100% · 자금·정비비·총비용 실제 차감 · 현금 불변식 유지",
+  );
+  check(
+    appC.state.aiLogs.length === 1 && appC.state.aiLogs[0].status === "approved" && appC.state.aiLogs[0].proposalId === "repair_machine:cutter-1:d2" &&
+      appC.state.aiLogs[0].cost === repC.cost && appC.state.aiLogs[0].employeeName === "이서준" &&
+      appC.state.eventLog.some((e) => e.message.includes("AI 제안 승인")),
+    "승인 결과 aiLogs·이벤트 로그 기록 (담당 직원·비용 포함)",
+  );
+  check(
+    !generateProposals(appC.state).some((p) => p.id === "repair_machine:cutter-1:d2") && generateProposals(appC.state).some((p) => p.id === "repair_machine:assembler-1:d2"),
+    "승인 후 해당 제안은 사라지고 나머지 제안은 유지",
+  );
+  const appC2 = approveProposal(appC.state, "repair_machine:cutter-1:d2");
+  check(!appC2.ok && appC2.state === appC.state && appC.state.aiLogs.length === 1, "같은 제안 중복 승인 거부 · 상태 불변");
+
+  const appB = approveProposal(sc, "buy_raw:raw:d2");
+  check(
+    appB.ok && appB.state.inventory.rawMaterial === 108 && appB.state.company.cash === sc.company.cash - buyP.cost &&
+      appB.state.company.expenseBreakdown.material === sc.company.expenseBreakdown.material + buyP.cost &&
+      appB.state.production.manualOrders === sc.production.manualOrders + 1 && appB.state.production.deliveriesReceived === sc.production.deliveriesReceived + 1 &&
+      cashInvariant(appB.state),
+    "승인 실행(원자재 발주): 재고 8→108개 · 자재비·자금 ₩420,000 차감 · 수동 발주 +1 · 현금 불변식 유지",
+  );
+
+  const appT = approveProposal(sc, "train_employee:emp-1:d2");
+  const tEmp = appT.state.employees.find((e) => e.id === "emp-1")!;
+  check(
+    appT.ok && tEmp.skill === 54 && tEmp.satisfaction === 35 && appT.state.company.cash === sc.company.cash - 150_000 &&
+      appT.state.company.expenseBreakdown.payroll === sc.company.expenseBreakdown.payroll + 150_000 && cashInvariant(appT.state),
+    "승인 실행(교육): 김민수 숙련도 42→54 · 만족도 30→35 · 인건비·자금 ₩150,000 차감",
+  );
+  check(
+    !generateProposals(appT.state).some((p) => p.id === "train_employee:emp-1:d2") && appT.state.aiLogs.filter((l) => l.proposalId === "train_employee:emp-1:d2").length === 1 &&
+      !approveProposal(appT.state, "train_employee:emp-1:d2").ok,
+    "승인한 제안은 숙련도 54(<55)로 조건이 남아도 같은 날 재생성·재승인 차단",
+  );
+
+  const appS = approveProposal(sc, "negotiate_salary:emp-1:d2");
+  const sEmp = appS.state.employees.find((e) => e.id === "emp-1")!;
+  check(appS.ok && sEmp.salary === 132_000 && sEmp.satisfaction === 44 && appS.state.company.cash === sc.company.cash && cashInvariant(appS.state), "승인 실행(급여 협상): 일급 ₩120,000→₩132,000 · 만족도 30→44 · 즉시 자금 변동 없음");
+
+  const appD = approveProposal(sc, "deliver_contract:contract-1:d2");
+  check(
+    appD.ok && appD.state.inventory.finishedGoods === 4 && appD.state.company.cash === sc.company.cash + 122_000 &&
+      appD.state.company.totalRevenue === sc.company.totalRevenue + 122_000 && appD.state.clients.find((c) => c.id === "next")!.trust === 61 &&
+      appD.state.finance.creditScore === 70.5 && appD.state.contracts.active.length === 1 && appD.state.aiLogs[0].amount === 122_000 && cashInvariant(appD.state),
+    "승인 실행(납품): 완제품 12→4개 · 계약금 ₩122,000 입금 (매출·현금 +) · 신뢰도 50→61 (조기 +3) · 신용도 +0.5",
+  );
+
+  const appW = approveProposal(sc, "switch_product:hp-200:d2");
+  check(
+    appW.ok && appW.state.production.productId === "hp-200" && appW.state.inventory.finishedGoods === 0 &&
+      appW.state.productStock["hb-100"] === 12 && appW.state.productStock["hp-200"] === 0 && appW.state.company.cash === sc.company.cash && cashInvariant(appW.state),
+    "승인 실행(생산품 전환): 활성 HP-200 · HB-100 재고 12개 보관 전환 · 자금 변동 없음",
+  );
+
+  // 11-4. 거절(보류) · 중복 방지 · 다음 날 재제안
+  const dis = dismissProposal(sc, "buy_raw:raw:d2");
+  check(
+    dis.ok && dis.state.dismissedProposals.includes("buy_raw:raw:d2") && dis.state.aiLogs[0].status === "dismissed" &&
+      dis.state.company.cash === sc.company.cash && dis.state.inventory.rawMaterial === sc.inventory.rawMaterial && cashInvariant(dis.state),
+    "보류(무시): dismissedProposals·aiLogs 기록 · 자금·재고 변동 없음",
+  );
+  check(!generateProposals(dis.state).some((p) => p.id === "buy_raw:raw:d2") && generateProposals(dis.state).length === sp.length - 1, "보류한 제안은 같은 날 다시 표시되지 않음");
+  const disAgain = dismissProposal(dis.state, "buy_raw:raw:d2");
+  const appDis = approveProposal(dis.state, "buy_raw:raw:d2");
+  check(!disAgain.ok && !appDis.ok && appDis.state === dis.state, "보류한 제안 재보류·승인 거부 · 상태 불변");
+  const nextDay = clone(dis.state);
+  nextDay.clock.day = 3;
+  check(generateProposals(nextDay).some((p) => p.id === "buy_raw:raw:d3"), "다음 날(D+1)에는 같은 문제를 새 제안 id(d3)로 다시 제안");
+  check(!approveProposal(sc, "no_such:proposal:d2").ok, "존재하지 않는 제안 id 승인 거부 · 상태 불변");
+
+  // 11-5. 자금 부족 시 실행 불가 제안 미생성
+  const poor = clone(sc);
+  poor.company.cash = 100_000;
+  const poorIds = generateProposals(poor).map((p) => p.id);
+  check(
+    !poorIds.includes("repair_machine:cutter-1:d2") && !poorIds.includes("buy_raw:raw:d2") && !poorIds.includes("train_employee:emp-1:d2") &&
+      poorIds.includes("deliver_contract:contract-1:d2") && poorIds.includes("switch_product:hp-200:d2"),
+    "자금 부족(₩100,000): 실행 불가 제안(수리·발주·교육) 미생성 · 비용 0 제안(납품·전환)은 유지",
+  );
+  check(!approveProposal(poor, "repair_machine:cutter-1:d2").ok, "자금 부족 상태에서 수리 제안 승인 거부");
+
+  // 11-6. 결정적 경영 보고 · 직원별 역할 맞춤 보고
+  const br = buildAiBriefing(sc);
+  check(
+    br.day === 2 && br.timeLabel === "08:00" && aiTimeLabel(sc) === "08:00" && br.headline.includes("2일차 08:00") &&
+      br.headline.includes(formatWon(sc.company.cash)) && br.headline.includes("₩4,200/개") && br.headline.includes("품질 A") &&
+      br.headline.includes("HB-100") && br.headline.includes(`대기 제안 ${sp.length}건`),
+    "경영 보고 헤드라인: 실제 일차·시각·자금·시세·품질·활성 생산·대기 제안 수",
+  );
+  check(
+    br.alerts.some((a) => a.text.includes("설비 1대 고장")) && br.alerts.some((a) => a.text.includes("원자재 재고 8개")) &&
+      br.alerts.some((a) => a.text.includes("납품 기한 임박") && a.text.includes("1건")) && !br.alerts.some((a) => a.text.includes("퇴사 위험")),
+    "경고: 실제 상태의 고장 1대 · 원자재 8개 · 임박 1건만 표시 (없는 위험 지어내지 않음)",
+  );
+  const prodStaff = br.staff.find((r) => r.employeeId === "emp-1")!;
+  const qualStaff = br.staff.find((r) => r.employeeId === "emp-2")!;
+  const maintStaff = br.staff.find((r) => r.employeeId === "emp-3")!;
+  check(
+    prodStaff.department === "생산부" && prodStaff.headline.includes("CNC 절단기 #1 담당") && prodStaff.lines.some((l) => l.label === "활성 생산" && l.value.includes("HB-100")) &&
+      prodStaff.lines.some((l) => l.label === "재고" && l.value.includes("원자재 8개")) && prodStaff.proposalCount === 4,
+    "생산부 보고(김민수): 담당 절단기 · 활성 생산 HB-100 · 재고 8/4/12 · 담당 제안 4건",
+  );
+  check(
+    qualStaff.department === "품질관리부" && qualStaff.headline.includes("품질 등급 A") && qualStaff.lines.some((l) => l.label === "진행 계약 품질" && l.value.includes("2건 중 2건")) &&
+      qualStaff.proposalCount === 2,
+    "품질관리부 보고(박지훈): 품질 등급 A · 진행 계약 2건 품질 충족 · 담당 제안 2건",
+  );
+  check(
+    maintStaff.department === "설비보전" && maintStaff.headline.includes("설비 3대") && maintStaff.headline.includes("고장 1대") &&
+      maintStaff.lines.some((l) => l.label === "설비 상태" && l.value.includes("CNC 절단기 #1 20%(고장)")) && maintStaff.proposalCount === 2,
+    "설비보전 보고(이서준): 설비 3대 · 고장 1대 · 절단기 20%(고장) · 담당 제안 2건",
+  );
+  check(br.staff.reduce((n, r) => n + r.proposalCount, 0) === sp.length, "직원별 담당 제안 수 합계 = 전체 대기 제안 수");
+  check(
+    br.stats.find((s) => s.label === "보유 자금")!.value === formatWon(sc.company.cash) && br.stats.find((s) => s.label === "경기 · 원자재 시세")!.value.includes("안정") &&
+      br.stats.find((s) => s.label === "활성 생산")!.value.includes("HB-100") && br.stats.find((s) => s.label === "대기 제안")!.value === `${sp.length}건`,
+    "경영 요약 스탯: 보유 자금·경기·활성 생산·대기 제안이 실제 값과 일치",
+  );
+  const scOffice = clone(sc);
+  scOffice.employees.push({
+    id: "emp-4", name: "최유진", age: 38, role: "office", rank: "대리", department: "office", salary: 3_000_000, payType: "monthly", experience: 40, skill: 72,
+    efficiency: computeEfficiency({ skill: 72, rank: "대리", satisfaction: 70, fatigue: 8, personality: "활발" }), personality: "활발", satisfaction: 70, fatigue: 8, shift: "day",
+    assignedMachineId: null, status: "idle", onBreak: false, dangerHours: 0, hiredDay: 1,
+  });
+  const officeBr = buildAiBriefing(scOffice);
+  const officeReport = officeBr.staff.find((r) => r.employeeId === "emp-4")!;
+  check(
+    officeReport.department === "인사·사무" && officeReport.headline.includes("재직 4명") && officeReport.headline.includes(formatWon(getDailyPayrollTotal(scOffice))) &&
+      officeReport.lines.some((l) => l.label === "인원 현황") && officeBr.staff.every((r) => r.employeeId !== null),
+    "사무직 보고: 재직 4명 · 실제 일 급여 합계 · 인원 현황 (역할 4종 모두 보고 생성)",
+  );
+  const noEmp = clone(sc);
+  noEmp.employees = [];
+  const noEmpBr = buildAiBriefing(noEmp);
+  check(noEmpBr.staff.length === 1 && noEmpBr.staff[0].employeeId === null && noEmpBr.staff[0].name === "경영자 직접" && generateProposals(noEmp).every((p) => p.employeeId === null), "재직 직원 0명: '경영자 직접' 보고·제안 (없는 직원을 지어내지 않음)");
+  check(JSON.stringify(buildAiBriefing(sc)) === JSON.stringify(br), "경영 보고도 결정적 — 같은 상태 → 같은 보고");
+
+  // 11-7. LLM 상태 요약 — 실제 값만 1:1
+  const sum = buildAiStateSummary(sc);
+  check(
+    sum.day === 2 && sum.timeLabel === "08:00" && sum.company.cash === sc.company.cash && sum.inventory.rawMaterial === 8 && sum.employees.length === 3 &&
+      sum.employees.find((e) => e.id === "emp-1")!.skill === 42 && sum.employees.find((e) => e.id === "emp-1")!.personality === "성실" &&
+      sum.machines.length === 3 && sum.machines.find((m) => m.id === "cutter-1")!.broken === true && sum.machines.find((m) => m.id === "cutter-1")!.durability === 20 &&
+      sum.contracts.active.length === 2 && sum.contracts.active.find((c) => c.id === "contract-1")!.daysLeft === 1 &&
+      sum.contracts.active.find((c) => c.id === "contract-1")!.shortfall === 0 && sum.pendingProposals.length === sp.length &&
+      sum.economy.materialPrice === 4200 && sum.economy.qualityGrade === "A",
+    "LLM 상태 요약: 실제 값만 1:1 반영 (자금·재고·기계·직원 성격/숙련도·계약·경기)",
+  );
+  check(JSON.stringify(sum).length < 24_000 && JSON.stringify(buildAiStateSummary(clone(sc))) === JSON.stringify(sum), "상태 요약 결정적 · 24KB 이내");
+
+  // 11-8. v0.8.0 세이브 마이그레이션 · aiLogs 저장 라운드트립
+  const legacy9 = clone(s0) as Record<string, any>;
+  delete legacy9.aiLogs;
+  delete legacy9.dismissedProposals;
+  const mig9 = validateStateObject(legacy9);
+  check(
+    mig9.aiLogs.length === 0 && mig9.dismissedProposals.length === 0 && mig9.company.cash === s0.company.cash && mig9.contracts.offers.length === s0.contracts.offers.length &&
+      mig9.employees.length === s0.employees.length && mig9.clients.length === 5,
+    "v0.8.0 세이브(aiLogs·dismissedProposals 없음) → 빈 배열 기본값 보강 · 기존 상태 유지",
+  );
+  check(mig9.aiLogs.length === 0 && JSON.stringify(mig9) === JSON.stringify(s0), "v0.8.0 마이그레이션 결과 = Phase 9 초기 상태와 완전 동일");
+  const mig9Run = advanceTicks(mig9, 40);
+  check(isStateFinite(mig9Run) && mig9Run.aiLogs.length === 0 && mig9Run.company.cash === mig9.company.cash + (mig9Run.company.totalRevenue - mig9.company.totalRevenue) - (mig9Run.company.totalExpenses - mig9.company.totalExpenses), "마이그레이션된 상태에서 진행 정상 · 수치 유한 · 현금 변화 = 매출 − 비용");
+  const store9 = new MemoryStorageAdapter();
+  const mgr9 = new SaveManager(store9, () => 1_800_000_000_050);
+  mgr9.saveToSlot(2, appC.state);
+  const loaded9 = mgr9.loadFromSlot(2)!;
+  check(JSON.stringify(loaded9) === JSON.stringify(appC.state), "aiLogs 포함 저장 → 불러오기 JSON 완전 동일");
+  check(JSON.stringify(validateStateObject(clone(appC.state))) === JSON.stringify(appC.state), "aiLogs 포함 상태 저장 검증 → 키 순서까지 완전 동일");
+  const importLegacy9 = mgr9.importJSON(JSON.stringify({ format: SAVE_FORMAT, version: 1, savedAt: 1, state: legacy9 }));
+  check(importLegacy9.aiLogs.length === 0 && importLegacy9.dismissedProposals.length === 0, "v0.8.0 JSON 파일 불러오기도 Phase 9 마이그레이션");
+
+  // 11-9. 변조 거부 — Phase 9 필드
+  const tamper9 = (mut: (o: Record<string, any>) => void, name: string, base: FactoryEmpireState = appC.state) => {
+    const obj = clone(base) as Record<string, any>;
+    mut(obj);
+    let threw = false;
+    try {
+      validateStateObject(obj);
+    } catch {
+      threw = true;
+    }
+    check(threw, `Phase 9 변조 거부: ${name}`);
+  };
+  tamper9((o) => (o.aiLogs = "none"), "aiLogs 형식");
+  tamper9((o) => (o.aiLogs = {}), "aiLogs 객체");
+  tamper9((o) => { for (let i = 0; i < 61; i++) o.aiLogs.push({ ...o.aiLogs[0], proposalId: `buy_raw:raw:d${100 + i}` }); }, "aiLogs 62건 상한 초과");
+  tamper9((o) => (o.aiLogs[0].proposalId = "bad-id"), "aiLogs proposalId 형식");
+  tamper9((o) => (o.aiLogs[0].kind = "buy_raw"), "aiLogs proposalId ↔ kind 불일치");
+  tamper9((o) => (o.aiLogs[0].kind = "hack"), "aiLogs kind 값");
+  tamper9((o) => (o.aiLogs[0].status = "pending"), "aiLogs status 값");
+  tamper9((o) => (o.aiLogs[0].tick = -1), "aiLogs tick 음수");
+  tamper9((o) => (o.aiLogs[0].day = 0), "aiLogs day 0");
+  tamper9((o) => (o.aiLogs[0].cost = -1), "aiLogs cost 음수");
+  tamper9((o) => (o.aiLogs[0].amount = -1), "aiLogs amount 음수");
+  tamper9((o) => (o.aiLogs[0].message = ""), "aiLogs message 빈 문자열");
+  tamper9((o) => (o.aiLogs[0].employeeName = 123), "aiLogs employeeName 형식");
+  tamper9((o) => (o.aiLogs[0].employeeId = 123), "aiLogs employeeId 형식");
+  tamper9((o) => o.aiLogs.push({ ...o.aiLogs[0] }), "aiLogs proposalId 중복");
+  tamper9((o) => (o.dismissedProposals = "x"), "dismissedProposals 형식");
+  tamper9((o) => (o.dismissedProposals = [123]), "dismissedProposals 항목 형식");
+  tamper9((o) => (o.dismissedProposals = ["unknown:raw:d2"]), "dismissedProposals 알 수 없는 kind");
+  tamper9((o) => (o.dismissedProposals = ["buy_raw:raw:d2", "buy_raw:raw:d2"]), "dismissedProposals 중복");
+  tamper9((o) => { o.dismissedProposals = Array.from({ length: 201 }, (_, i) => `buy_raw:raw:d${i + 1}`); }, "dismissedProposals 201건 상한 초과");
+
+  // 11-10. 결정적 동작 (AI 상태 포함 240틱 완전 동일)
+  const det9A = advanceTicks(sc, 240);
+  const det9B = advanceTicks(sc, 240);
+  check(JSON.stringify(det9A) === JSON.stringify(det9B) && isStateFinite(det9A), "결정적 시뮬레이션: Phase 9 상태 포함 240틱 완전 동일");
 }
 
 /* ────────────────────────── 결과 ────────────────────────── */

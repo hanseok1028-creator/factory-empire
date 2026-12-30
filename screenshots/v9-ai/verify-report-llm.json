@@ -1,0 +1,67 @@
+{
+  "base": "http://127.0.0.1:3100",
+  "mode": "llm",
+  "startedAt": "2026-12-31 03:33:40",
+  "checks": [
+    {
+      "name": "[LLM] GET /api/ai/chat → configured true · model gemini-3.5-flash-lite",
+      "pass": true,
+      "detail": "{'ok': True, 'configured': True, 'provider': 'gemini', 'model': 'gemini-3.5-flash-lite'}"
+    },
+    {
+      "name": "[LLM] 빈 질문 POST → 400 bad_request (지어낸 답장 없음)",
+      "pass": true,
+      "detail": "http=400 code=bad_request"
+    },
+    {
+      "name": "[LLM] 상태 요약 없는 POST → 400 bad_request",
+      "pass": true,
+      "detail": "http=400 code=bad_request"
+    },
+    {
+      "name": "[LLM] 직원 대화 탭: 'LLM 연결됨 · Gemini (gemini-3.5-flash-lite)' · 미연결 배너 없음 · 입력 활성",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[LLM] 박지훈(품질관리부) 질문 → Gemini 실제 응답 수신 (2문장 내외 · 지어낸 값 없이 상태 인용)",
+      "pass": true,
+      "detail": "Gemini 응답 현재 공장의 품질 등급은 A등급(기준 단가)이며, 검사 창구 기준 총 40개 중 불량 1개가 발생했습니다. 재고 상태는 원자재 6개, 절단 부품 4개, 완제품 12개이며, 제품별 스톡은 HB-100, HP-200, HE-300 모두 0개입니다."
+    },
+    {
+      "name": "[LLM] 대화는 게임 데이터를 변경하지 않음 (자금·재고·계약·제안 수 불변)",
+      "pass": true,
+      "detail": "cash=39600000"
+    },
+    {
+      "name": "[LLM] pageerror 0 · console.error 0",
+      "pass": true,
+      "detail": "console=0 page=0"
+    },
+    {
+      "name": "프로덕션 서버 종료 확인 (포트 3100 닫힘)",
+      "pass": true,
+      "detail": "port_open=False"
+    }
+  ],
+  "steps": [
+    "프로덕션 서버 시작 (next start -p 3100 · LLM 연결 모드)…",
+    "서버 준비 완료: http://127.0.0.1:3100",
+    "═══ [LLM] Gemini 연결 상태 — 실제 직원 대화 응답 검증 (키는 서버 환경변수로만) ═══",
+    "스크린샷 저장: screenshots/v9-ai/mobile-landscape-ai-chat-live.png"
+  ],
+  "console_errors": [],
+  "page_errors": [],
+  "screenshots": [
+    "screenshots/v9-ai/mobile-landscape-ai-chat-live.png"
+  ],
+  "metrics": {
+    "llm_reply_excerpt": "Gemini 응답 현재 공장의 품질 등급은 A등급(기준 단가)이며, 검사 창구 기준 총 40개 중 불량 1개가 발생했습니다. 재고 상태는 원자재 6개, 절단 부품 4개, 완제품 12개이며, 제품별 스톡은 HB-100, HP-200, HE-300 모두 0개입니다."
+  },
+  "ok": true,
+  "summary": {
+    "passed": 8,
+    "failed": 0,
+    "total": 8
+  }
+}

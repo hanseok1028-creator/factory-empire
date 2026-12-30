@@ -320,6 +320,8 @@ export function isStateFinite(s: FactoryEmpireState): boolean {
     s.contracts.contractSeq,
     ...s.contracts.offers.flatMap((o) => [o.quantity, o.deadlineDays, o.baseAmount, o.penalty]),
     ...s.contracts.active.flatMap((a) => [a.quantity, a.amount, a.penalty, a.acceptedDay, a.dueDay]),
+    // Phase 9: AI 제안 이력
+    ...s.aiLogs.flatMap((l) => [l.tick, l.day, ...(l.cost !== undefined ? [l.cost] : []), ...(l.amount !== undefined ? [l.amount] : [])]),
   ];
   return nums.every((n) => Number.isFinite(n));
 }

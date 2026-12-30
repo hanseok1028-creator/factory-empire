@@ -4,12 +4,13 @@ import { BOTTOM_MENUS } from "@/lib/sim/constants";
 import { Icon, type IconName } from "./Icons";
 import type { LayoutMode } from "./TopBar";
 
-export type BottomMenuId = "company" | "finance" | "contacts" | "logistics" | "stats" | "settings";
+export type BottomMenuId = "company" | "finance" | "contacts" | "ai" | "logistics" | "stats" | "settings";
 
 const BOTTOM_ICONS: Record<BottomMenuId, IconName> = {
   company: "company",
   finance: "finance",
   contacts: "contacts",
+  ai: "ai",
   logistics: "logistics",
   stats: "stats",
   settings: "settings",
@@ -20,6 +21,7 @@ export default function BottomBar({
   layout,
   activeModal,
   contactsAlert = false,
+  aiProposalCount = 0,
   onOpen,
 }: {
   isMobile: boolean;
@@ -27,6 +29,8 @@ export default function BottomBar({
   activeModal: BottomMenuId | null;
   /** Phase 8: D-1 이하 납품 임박 계약이 있으면 거래처 버튼에 점 표시 */
   contactsAlert?: boolean;
+  /** Phase 9: 미확인 AI 제안 수 — 'AI 보고' 버튼에 점·숫자 배지 표시 */
+  aiProposalCount?: number;
   onOpen: (id: BottomMenuId) => void;
 }) {
   /* 모바일 가로(기본): 슬림 1줄 하단 바 + 하단 안전영역 */
@@ -68,6 +72,15 @@ export default function BottomBar({
                     className="animate-blink absolute right-1 top-1 h-2 w-2 rounded-full bg-[var(--bad)]"
                     title="납품 기한 임박 계약이 있습니다"
                   />
+                )}
+                {id === "ai" && aiProposalCount > 0 && (
+                  <span
+                    data-testid="bottom-ai-badge"
+                    className="font-num absolute right-[14%] top-0.5 grid h-[15px] min-w-[15px] place-items-center rounded-full bg-[var(--bad)] px-1 text-[9px] font-extrabold leading-none text-white"
+                    title={`미확인 AI 제안 ${aiProposalCount}건`}
+                  >
+                    {aiProposalCount}
+                  </span>
                 )}
               </button>
             );
@@ -111,6 +124,15 @@ export default function BottomBar({
                     className="animate-blink absolute right-1 top-1 h-2 w-2 rounded-full bg-[var(--bad)]"
                     title="납품 기한 임박 계약이 있습니다"
                   />
+                )}
+                {id === "ai" && aiProposalCount > 0 && (
+                  <span
+                    data-testid="bottom-ai-badge"
+                    className="font-num absolute right-[16%] top-1 grid h-[16px] min-w-[16px] place-items-center rounded-full bg-[var(--bad)] px-1 text-[9.5px] font-extrabold leading-none text-white"
+                    title={`미확인 AI 제안 ${aiProposalCount}건`}
+                  >
+                    {aiProposalCount}
+                  </span>
                 )}
               </button>
             );
@@ -163,13 +185,22 @@ export default function BottomBar({
                   title="납품 기한 임박 계약이 있습니다"
                 />
               )}
+              {id === "ai" && aiProposalCount > 0 && (
+                <span
+                  data-testid="bottom-ai-badge"
+                  className="font-num ml-0.5 grid h-[17px] min-w-[17px] place-items-center rounded-full bg-[var(--bad)] px-1 text-[10px] font-extrabold leading-none text-white"
+                  title={`미확인 AI 제안 ${aiProposalCount}건`}
+                >
+                  {aiProposalCount}
+                </span>
+              )}
             </button>
           );
         })}
       </div>
       <div className="absolute right-4 hidden items-center gap-2 text-[11px] text-[var(--dim)] xl:flex">
         <span className="h-2 w-2 animate-blink rounded-full bg-[var(--good)]" />
-        <span>Phase 1~8 구현 · v0.8.0</span>
+        <span>Phase 1~9 구현 · v0.9.0</span>
       </div>
     </nav>
   );

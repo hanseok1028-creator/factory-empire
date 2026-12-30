@@ -50,8 +50,9 @@ import type { CameraMode, ContractsOp, FactoryEmpireState, FinanceOp, GraphicsPr
 import type { SlotMeta } from "@/lib/save/saveManager";
 import { Icon, type IconName } from "./Icons";
 import { ToneChip } from "./LeftMenu";
+import AiBriefingPanel, { type AiTab } from "./AiBriefingPanel";
 
-export type ModalId = "company" | "finance" | "contacts" | "logistics" | "stats" | "settings";
+export type ModalId = "company" | "finance" | "contacts" | "ai" | "logistics" | "stats" | "settings";
 
 /** Phase 7: 재무 모달 탭 */
 export type FinanceTab = "summary" | "loan" | "market";
@@ -81,12 +82,18 @@ interface ModalHostProps {
   contactsTab?: ContactsTab;
   onContactsTab?: (tab: ContactsTab) => void;
   onContractsOp?: (op: ContractsOp) => void;
+  /** Phase 9: AI 보고 모달 탭 상태 · 제안 승인/보류 */
+  aiTab?: AiTab;
+  onAiTab?: (tab: AiTab) => void;
+  onAiApprove?: (proposalId: string) => void;
+  onAiDismiss?: (proposalId: string) => void;
 }
 
 const MODAL_META: Record<ModalId, { title: string; subtitle: string; icon: IconName }> = {
-  company: { title: "기업 관리", subtitle: "한빛정밀 · 기업 현황과 14단계 로드맵 (Phase 1~8 완료)", icon: "company" },
+  company: { title: "기업 관리", subtitle: "한빛정밀 · 기업 현황과 14단계 로드맵 (Phase 1~9 완료)", icon: "company" },
   finance: { title: "재무", subtitle: "손익·현금흐름 · 대출·신용 · 시장·경기 (3탭)", icon: "finance" },
   contacts: { title: "거래처", subtitle: "거래처 5곳 · 수주 제안 · 진행 계약 · 납품 (3탭)", icon: "contacts" },
+  ai: { title: "AI 보고", subtitle: "실제 상태 기반 결정적 업무 보고·제안 승인 · 직원 대화 (2탭)", icon: "ai" },
   logistics: { title: "물류", subtitle: "재고 · 도크 현황 + Phase 11 예정 안내", icon: "logistics" },
   stats: { title: "통계", subtitle: "생산 · 설비 · 이벤트 로그", icon: "stats" },
   settings: { title: "설정", subtitle: "카메라 · 저장 슬롯 · 자동 저장 · 그래픽 프리셋 · 소리", icon: "settings" },
@@ -261,6 +268,15 @@ export default function ModalHost(props: ModalHostProps) {
           onContractsOp={props.onContractsOp}
         />
       )}
+      {modal === "ai" && (
+        <AiBriefingPanel
+          state={state}
+          tab={props.aiTab ?? "proposals"}
+          onTab={props.onAiTab ?? (() => undefined)}
+          onApprove={props.onAiApprove ?? (() => undefined)}
+          onDismiss={props.onAiDismiss ?? (() => undefined)}
+        />
+      )}
       {modal === "logistics" && <LogisticsContent state={state} />}
       {modal === "stats" && <StatsContent state={state} />}
       {modal === "settings" && <SettingsContent {...props} />}
@@ -325,7 +341,7 @@ function CompanyContent({ state }: { state: FactoryEmpireState }) {
         </Card>
       </div>
 
-      <Card title="개발 로드맵 — 14단계 (Phase 1~8 구현 완료)">
+      <Card title="개발 로드맵 — 14단계 (Phase 1~9 구현 완료)">
         <div className="grid grid-cols-1 gap-1.5 md:grid-cols-2">
           {ROADMAP.map((p) => {
             const done = p.status === "done";
@@ -1595,7 +1611,7 @@ function SettingsContent({
       {/* 게임 정보 */}
       <section className="flex flex-col gap-2 rounded-xl border border-white/8 bg-white/[0.025] p-3.5 md:flex-row md:items-center">
         <div className="flex-1 text-[10.5px] leading-relaxed text-[var(--dim)]">
-          FACTORY EMPIRE v0.8.0 — Phase 1~8 구현 (모바일 우선 가로 UI · 터치 건설·배치 · 부지 확장 · 설비 내구도·고장·정비·업그레이드 · 생산라인·품질·수동 발주 · 직원 채용·교육·승진·배치·급여·해고 · 3D 작업자 NPC · 다품종 3종·품질 등급(S/A/B)·원자재 시세·경기 사이클·은행 대출·신용도·법인세·현금흐름표·파산 위험 경고 · 거래처 5곳·수주 계약·납품·신뢰도·장기 거래처·위약금).<br />
+          FACTORY EMPIRE v0.9.0 — Phase 1~9 구현 (모바일 우선 가로 UI · 터치 건설·배치 · 부지 확장 · 설비 내구도·고장·정비·업그레이드 · 생산라인·품질·수동 발주 · 직원 채용·교육·승진·배치·급여·해고 · 3D 작업자 NPC · 다품종 3종·품질 등급(S/A/B)·원자재 시세·경기 사이클·은행 대출·신용도·법인세·현금흐름표·파산 위험 경고 · 거래처 5곳·수주 계약·납품·신뢰도·장기 거래처·위약금 · AI 경영 비서(실제 상태 기반 결정적 보고·제안 승인 실행·선택형 Gemini 직원 대화)).<br />
           저장 스키마 v1 · 저장 데이터는 브라우저 localStorage에만 보관되며 외부로 전송되지 않습니다.
         </div>
         <button

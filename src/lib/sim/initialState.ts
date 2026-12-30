@@ -125,5 +125,7 @@ export function createInitialState(): FactoryEmpireState {
     productStock: createInitialProductStock(),
     clients: createInitialClients(),
     contracts: createInitialContracts(),
+    aiLogs: [],
+    dismissedProposals: [],
   };
 }

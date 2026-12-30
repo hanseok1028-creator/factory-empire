@@ -38,7 +38,8 @@ export type IconName =
   | "chevronRight"
   | "map"
   | "clock"
-  | "target";
+  | "target"
+  | "ai";
 
 const FILLED: IconName[] = ["play", "fast", "fastest"];
 
@@ -285,6 +286,12 @@ const PATHS: Record<IconName, ReactNode> = {
       <circle cx="12" cy="12" r="7.5" />
       <circle cx="12" cy="12" r="2.4" />
       <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
+    </>
+  ),
+  ai: (
+    <>
+      <path d="M12 3.2l1.9 4.6 4.6 1.9-4.6 1.9L12 16.2l-1.9-4.6-4.6-1.9 4.6-1.9z" />
+      <path d="M18.4 15.2l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z" />
     </>
   ),
 };

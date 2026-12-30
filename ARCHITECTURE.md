@@ -1,6 +1,6 @@
 # FACTORY EMPIRE — 아키텍처 문서
 
-> 현실형 3D 제조 공장 경영 시뮬레이션. **Phase 1~8 구현 완료** (v0.8.0).
+> 현실형 3D 제조 공장 경영 시뮬레이션. **Phase 1~9 구현 완료** (v0.9.0).
 > **모바일 최우선(mobile-first) · 가로 화면(Landscape) 기본** — PC(1280×800)와 세로(390×844)는 반응형으로 함께 지원한다.
 > 이 문서는 1단계(기술 검토) 산출물에서 출발했으며, 4단계 이후 확장의 기준점 역할을 한다.
 
@@ -55,8 +55,8 @@
 | 테스트 | **tsx 단위 테스트 + Playwright(Python, SwiftShader WebGL)** | 시뮬레이션 코어·충돌 수학·건설/확장/저장은 단위 테스트(252건), 실제 3D·UI·터치·복원은 실제 브라우저 검증(Phase 4: 95건)으로 이원화. |
 
 ### 비밀값 원칙
-- 이 프로젝트는 **어떤 API 키·비밀값도 사용하지 않는다.** `.env.local`·키 파일을 만들지 않으며 `.gitignore`가 모든 `.env*`를 차단한다.
-- AI 경영 비서(Phase 9)는 서버 측 환경 변수로 키를 주입하는 별도 설계로 붙인다. (클라이언트 번들·로그·커밋에 키를 남기지 않는다.)
+- 핵심 게임(Phase 1~9 결정적 보고·제안 승인 실행)은 **어떤 API 키·비밀값도 필요 없다.** `.env.local`·키 파일을 만들지 않으며 `.gitignore`가 모든 `.env*`를 차단한다.
+- AI 경영 비서의 **선택형 LLM 대화**(`/api/ai/chat`)만 서버 측 환경변수 `GEMINI_API_KEY`를 읽는다. 키는 파일·로그·응답·커밋에 남기지 않으며, 키가 없으면 가짜 답장 대신 `503 ai_not_configured`와 UI 정직 안내 배너를 보여준다.
 
 ---
 
@@ -67,21 +67,26 @@ factory-empire/
 ├─ ARCHITECTURE.md / README.md
 ├─ next.config.ts · tsconfig.json · postcss.config.mjs · package.json
 ├─ scripts/
-│  ├─ sim-core-test.ts          # 시뮬레이션 코어 + Phase 4·5·6·7·8 단위 테스트 (npx tsx, 695개 단언)
+│  ├─ sim-core-test.ts          # 시뮬레이션 코어 + Phase 4·5·6·7·8·9 단위 테스트 (npx tsx, 767개 단언)
 │  ├─ verify_phase1_3.py        # (이전 단계) PC+모바일+사운드 브라우저 검증
 │  ├─ verify_phase4_mobile.py   # Phase 4 모바일 우선·터치 배치·부지 확장 Playwright 검증 (95개 단언)
 │  ├─ verify_phase5.py          # Phase 5 생산라인·품질·기계 업그레이드/고장/정비 검증 (91개 단언)
 │  ├─ verify_phase6.py          # Phase 6 직원 채용·교육·승진·배치·급여·3D 작업자 검증 (66개 단언)
 │  ├─ verify_phase7.py          # Phase 7 다품종·품질 등급·시세/경기·대출/신용도·법인세·파산 경고 검증 (80개 단언)
-│  └─ fixtures/                 # v0.6.0(마이그레이션용) · v0.7.0 세이브 픽스처
+│  ├─ verify_phase8.py          # Phase 8 거래처·수주·납품·신뢰도 검증 (74개 단언)
+│  ├─ verify_phase9.py          # Phase 9 AI 보고·제안 승인 실행·직원 대화 검증 (오프라인 55개 · --llm 선택 8개 단언)
+│  └─ fixtures/                 # v0.6.0·v0.7.0·v0.8.0 세이브 픽스처 + v0.9.0-ai-state.json(AI 제안 7건 시나리오)
 ├─ screenshots/
 │  ├─ v1-3/ · v4-mobile/        # Phase 1~4 검증 스크린샷
 │  ├─ v5-production/            # Phase 5 스크린샷 + verify-report.json
 │  ├─ v6-employees/             # Phase 6 스크린샷 4종 + verify-report.json
-│  └─ v7-economy/               # Phase 7 스크린샷 6종 + verify-report.json
+│  ├─ v7-economy/               # Phase 7 스크린샷 6종 + verify-report.json
+│  ├─ v8-clients/               # Phase 8 스크린샷 4종 + verify-report.json
+│  └─ v9-ai/                    # Phase 9 스크린샷(mobile-landscape-ai-proposals / -chat / -chat-live · desktop-phase9) + verify-report*.json
 └─ src/
    ├─ app/
    │  ├─ layout.tsx · page.tsx · globals.css
+   │  └─ api/ai/chat/route.ts   # (Phase 9) 선택형 Gemini 직원 대화 API — GEMINI_API_KEY 서버 환경변수 있을 때만, 없으면 503 ai_not_configured
    ├─ components/
    │  ├─ GameShell.tsx          # React ↔ 시뮬레이션 루프 ↔ SceneManager ↔ UI 오케스트레이션, 레이아웃 모드, 배치 모드
    │  └─ ui/
@@ -91,8 +96,9 @@ factory-empire/
    │     ├─ DetailPanel.tsx     # 시설 상세(PC 우측 / 가로 우측 슬림 시트 / 세로 하단 시트) + 철거(50% 환급)
 │     ├─ EmployeeDetail.tsx  # (Phase 6) 직원 상세 시트 — 능력치·교육·승진·급여 협상·배치·해고 44px
    │     ├─ BuildBar.tsx        # 터치 배치 컨트롤 바 (90° 회전 · 취소 · 이 위치에 설치 · 유효성/사유)
-   │     ├─ BottomBar.tsx       # 기업 관리·재무·거래처·물류·통계·설정
-   │     ├─ Modals.tsx          # 6개 모달 (설정: 카메라·저장·그래픽 프리셋·소리)
+   │     ├─ BottomBar.tsx       # 기업 관리·재무·거래처·AI 보고(미확인 제안 배지)·물류·통계·설정
+   │     ├─ AiBriefingPanel.tsx # (Phase 9) AI 보고 모달 2탭 — 업무 보고·제안(승인 실행/무시 44px) · 직원 대화(LLM 정직 배너/결정적 보고)
+   │     ├─ Modals.tsx          # 7개 모달 (설정: 카메라·저장·그래픽 프리셋·소리)
    │     ├─ Joystick.tsx        # 포인터 ID 분리 가상 조이스틱 + 달리기 토글
    │     └─ Icons.tsx           # 인라인 SVG 아이콘
    ├─ game/                     # Three.js 씬 (명령형, DOM 비의존 로직은 sim에 위임)
@@ -115,6 +121,8 @@ factory-empire/
       │  ├─ construction.ts     # (Phase 4) 배치 검증·설치·철거·부지 확장·동적 FacilityDef
       │  ├─ employees.ts       # (Phase 6) 직원 데이터·성장·채용/교육/승진/배치/급여/해고·기계 인력 효과·일일 급여 (순수 함수)
       │  ├─ economy.ts         # (Phase 7) 제품 카탈로그·품질 등급·시장/경기 사이클·대출/신용도/이자·법인세·초기값 (순수 함수)
+      │  ├─ clients.ts         # (Phase 8) 거래처 5곳·결정적 수주 제안·계약 수락/납품/취소·기한 초과 정산 (순수 함수)
+      │  ├─ aiBriefing.ts      # (Phase 9) 결정적 AI 보고·제안 엔진(6종) · 승인 실행/보류 · LLM 상태 요약 (순수 함수, LLM 0회)
       │  ├─ stateUtils.ts      # 상태 깊은 복제(cloneState)·이벤트 로그(appendLog) — engine↔economy 순환 참조 방지
       │  ├─ selectors.ts        # 시계·재무·기계 상태·시설 상세(실시간+스펙, 설치물 포함)
       │  ├─ daylight.ts         # 게임 시각 → 낮/노을/밤 조명 파라미터
@@ -450,3 +458,47 @@ SaveFile (format: "factory-empire-save", version: 1)
 - 단위 테스트 섹션 10: 거래처 5곳·제안 결정성/범위/보충·수락/중복/최대 3건·납품 정상(조기/기한 당일)/품질 미달/재고 부족/보관 재고·계약 수량 유보·기한 초과 위약금(단위 + 엔진 자정)·장기 거래처 +8%/자동 전환/클램프·취소·요약/임박·v0.7.0 마이그레이션·변조 거부 51종·결정성.
 - 브라우저 검증 `scripts/verify_phase8.py` (74개 단언): 모바일 가로 844×390 최우선(마이그레이션 → 모달 3탭 → 수락 3건·최대 3건 제한 → 재고 부족 거부 → 10x 생산 유보 → 납품 → 신뢰도·신용도·매출·현금 불변식 → 거래처 목록 → 재무·통계 반영) + 새 브라우저 복원 + D-0 임박 경고·장기 거래처 +8%·자정 기한 초과 정산 + 변조 거부 3종 + 세로 390×844 + PC 1280×800. 스크린샷 `screenshots/v8-clients/`.
 - 픽스처: `scripts/fixtures/v0.8.0-state.json`(새 게임 기본) · `v0.8.0-due-state.json`(D-0 임박 계약 + 장기 거래처).
+
+
+---
+
+## 12. Phase 9 — AI 경영 비서 (결정적 보고·제안 승인 실행 · 선택형 LLM 직원 대화)
+
+### 원칙
+- **실제 상태만**: 모든 보고·제안 문장은 현재 `FactoryEmpireState`의 실제 값(자금·재고·시세·내구도/고장·만족도/피로/퇴사 위험·계약 D-day/재고·품질 등급·경기 사이클)에 1:1 근거한다. 없는 수치·사건을 지어내지 않는다.
+- **결정적(LLM 0회) 기본**: `src/lib/sim/aiBriefing.ts`의 순수 함수만으로 보고·제안 생성과 승인 실행이 100% 동작한다. 같은 상태 → 항상 같은 보고·제안(정렬: `priority` 오름차순 → `id` 오름차순).
+- **실행 가능한 제안만**: 자금이 부족하거나 해금 설비가 없는 등 실제로 실행할 수 없는 제안은 아예 만들지 않는다.
+
+### 데이터 모델 (스키마 v1 유지)
+- 상태에 `aiLogs: AiLogEntry[]`(최대 60건, 최신이 앞) · `dismissedProposals: string[]`(최대 200건) 추가. `cloneState`·`isStateFinite`·초기 상태·저장 검증·마이그레이션에 반영.
+- 제안 id = `${kind}:${targetId}:d${day}` (예: `repair_machine:cutter-1:d2`). 승인·보류한 id 는 `aiLogs`/`dismissedProposals` 로 다시 생성되지 않는다(같은 날 중복 방지). 다음 날 문제가 남아 있으면 새 id(`d3`)로 다시 제안.
+- v0.8.0 세이브(`aiLogs`·`dismissedProposals` 없음) → 빈 배열 기본값. 존재하면 항목별 형식·범위·`proposalId ↔ kind` 일치·중복·상한을 엄격 검증해 변조를 거부.
+
+### 제안 6종과 승인 실행 (실제 시뮬레이션 함수 호출)
+| 종류 | 생성 조건 | 승인 실행 | 담당 직원(우선 부서) |
+|---|---|---|---|
+| `repair_machine` | `broken` 또는 `durability < 45` · 자금 ≥ 수리비 | `repairMachine` (내구도 100%·고장 해제·정비비 차감) | 설비보전 |
+| `deliver_contract` | 진행 계약의 완제품 재고 ≥ 수량 | `deliverContract` (재고 차감·계약금 입금·신뢰도/신용도) | 품질관리부 |
+| `switch_product` | 진행 계약이 다른 제품 요구 · 해금됨 · 보관 재고 부족 | `switchProduct` (활성 생산품 전환·재고 교체) | 생산부 |
+| `buy_raw` | `rawMaterial ≤ 20` · 자금 ≥ 100 × 오늘 시세 | `buyRawMaterial(100)` (재고 +100·자재비 차감) | 생산부 |
+| `negotiate_salary` | 만족도 < 50 또는 퇴사 위험/위험 누적 | `negotiateSalary` (급여 +10%·만족도 +14) | 인사·사무 → 해당 직원 |
+| `train_employee` | 숙련도 < 55 (낮은 순 최대 2명) · 자금 ≥ ₩150,000 | `trainEmployee` (숙련도 +12·만족도 +5·교육비 차감) | 인사·사무 → 해당 직원 |
+
+- 승인 결과는 `aiLogs`(approved, 처리 메시지·비용·금액)와 이벤트 로그(`AI 제안 승인 — …`)에 기록되고, 보류는 `dismissedProposals`·`aiLogs`(dismissed)에 기록된다. 게임 상태(자금·재고)는 실행 함수가 바꾸는 만큼만 변한다(현금 불변식 유지).
+- 직원별 역할 맞춤 보고: 생산부(활성 생산·담당 설비·재고·가동), 품질관리부(품질 등급·검사 구간·계약 품질), 설비보전(설비 상태·유지보수비·정비비), 인사·사무(인원·평균 역량·채용 계약금). 재직 직원이 없으면 "경영자 직접" 보고(없는 직원을 지어내지 않음).
+
+### 선택형 LLM 대화 `/api/ai/chat`
+- `GET` → `{ ok, configured, provider: "gemini", model: "gemini-3.5-flash-lite" }`.
+- `POST { message, employee, state, history }` → 서버 환경변수 `GEMINI_API_KEY` 가 있을 때만 Gemini REST(`v1beta/models/gemini-3.5-flash-lite:generateContent`, `x-goog-api-key` 헤더) 호출. 시스템 프롬프트에 직원 성격/직급/부서/경력/숙련도/만족도/피로도와 `buildAiStateSummary(state)` JSON(실제 상태만)을 주입하고, 없는 수치 지어내기 금지·게임 데이터 조작 금지(승인은 플레이어 버튼으로만) 명시.
+- 키가 없으면 `503 { ok:false, code:"ai_not_configured", message }` — 가짜 답장 필드 없음. 상류 오류·시간 초과(25초)·빈 응답도 502로 정직하게 실패하며 답장을 지어내지 않는다. 입력 검증(빈 질문·상태 요약 없음 400, 요약 24KB 초과 413).
+- UI `직원 대화` 탭: 연결 상태 배지, 미연결 시 정직 안내 배너(입력·전송 비활성, '결정적 업무 보고·제안 보기' 버튼), 직원 선택 칩(44px), 결정적 업무 보고 말풍선, 대화 내역, 질문 입력·전송(44px). 대화는 게임 데이터를 변경하지 않는다.
+
+### UI (모바일 가로 844×390 최우선)
+- 하단 바에 `AI 보고` 버튼(7번째) + 미확인 제안 수 배지(`bottom-ai-badge`, 0건이면 숨김) — 가로·세로·PC 공통.
+- AI 보고 모달 2탭(44px): `업무 보고·제안`(헤드라인·경영 요약 스탯 6·실제 상태 경고·제안 카드(담당 직원·부서·근거·실행 효과, `승인 실행`/`무시` 44px)·직원별 보고·처리 이력) / `직원 대화`.
+- 스크린샷 `screenshots/v9-ai/`: `mobile-landscape-ai-proposals.png` · `mobile-landscape-ai-chat.png` · `mobile-landscape-ai-chat-live.png`(선택 --llm) · `desktop-phase9.png`.
+
+### 검증
+- 단위 테스트 섹션 11 (전체 767개 단언 중 Phase 9 추가 72개): 초기 제안(교육 2건)·결정성·근거 값·시나리오 6종 제안(담당 직원·비용·근거)·승인 실행 6종(자금/재고/수리/교육/납품/전환 + 현금 불변식)·중복/보류/다음 날 재제안·자금 부족·경영 보고/역할 4종 보고/직원 0명·LLM 상태 요약·v0.8.0 마이그레이션·저장 라운드트립·변조 20종·결정적 240틱.
+- 브라우저 검증 `scripts/verify_phase9.py` 오프라인 55개 단언(모바일 가로 우선 → 승인 7건 전체 흐름 → 새 브라우저 복원 → 변조 거부 → 세로 → PC, pageerror·console.error 0, 포트 3100 종료) · `--llm` 8개 단언(실제 Gemini 응답·상태 인용·게임 상태 불변).
+- 픽스처: `scripts/fixtures/v0.9.0-ai-state.json`(2일차 08:00 · 절단기 고장 12% · 조립기 100% · 프레스 설치 · 자금 ₩39,600,000 · 원자재 6 · 완제품 12 · 원자재 시세 ₩4,200 · 계약 2건(HB-100 8개 D-1 · HP-200 10개 D-3) · 직원 3명(김민수 만족도 38 · 박지훈 · 설비보전 이서준)) — 제안 7건.

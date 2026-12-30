@@ -72,6 +72,36 @@ export interface FinanceState {
   loanCount: number;
 }
 
+/* ────────────────────────── Phase 9: AI 경영 비서 (결정적 보고·제안) ────────────────────────── */
+export type AiProposalKind =
+  | "repair_machine"
+  | "buy_raw"
+  | "train_employee"
+  | "negotiate_salary"
+  | "deliver_contract"
+  | "switch_product";
+
+export type AiLogStatus = "approved" | "dismissed";
+
+/** Phase 9: 승인·보류한 AI 제안의 처리 이력 1건 (최신이 앞) */
+export interface AiLogEntry {
+  /** 결정적 제안 id — `${kind}:${targetId}:d${day}` */
+  proposalId: string;
+  kind: AiProposalKind;
+  /** 담당 직원 (재직 직원이 없을 때만 null) */
+  employeeId: string | null;
+  employeeName: string;
+  title: string;
+  status: AiLogStatus;
+  /** 처리 시점의 clock.elapsedTicks */
+  tick: number;
+  /** 처리 시점의 일차 */
+  day: number;
+  message: string;
+  cost?: number;
+  amount?: number;
+}
+
 /* ────────────────────────── Phase 8: 거래처 · 계약 · 납품 ────────────────────────── */
 export type ClientScale = "소" | "중" | "대";
 
@@ -450,6 +480,10 @@ export interface FactoryEmpireState {
   clients: ClientState[];
   /** Phase 8: 수주 제안 풀 · 진행 계약 */
   contracts: ContractsState;
+  /** Phase 9: AI 제안 처리 이력 (최신이 앞 · 최대 60건) */
+  aiLogs: AiLogEntry[];
+  /** Phase 9: 보류(무시)한 제안 id 목록 (최신이 앞 · 최대 200건) */
+  dismissedProposals: string[];
 }
 
 /** Phase 5: 기계 상세 조작 정보 (수리·업그레이드) */

@@ -1,5 +1,8 @@
 import type {
   ActiveContract,
+  AiLogEntry,
+  AiLogStatus,
+  AiProposalKind,
   ApplicantState,
   CameraMode,
   ClientState,
@@ -52,6 +55,7 @@ import {
   createInitialContracts,
 } from "../sim/clients";
 import { getMachineBaseCycleTicks, getMachineBasePowerKw } from "../sim/machines";
+import { AI_BRIEFING, isValidProposalId, proposalKindOf } from "../sim/aiBriefing";
 import type { StorageAdapter } from "./storage";
 
 export const SAVE_FORMAT = "factory-empire-save" as const;
@@ -731,6 +735,67 @@ export function validateStateObject(raw: unknown): FactoryEmpireState {
     contracts = { offers, active, offerSeq, contractSeq };
   }
 
+  /* ── Phase 9: AI 제안 처리 이력(aiLogs) · 보류한 제안 목록(dismissedProposals) ──
+   * v0.8.0 세이브에는 없다 → 빈 배열로 기본값 보강.
+   * 존재하면 항목별로 엄격히 검증(변조 거부)하고 고정 키 순서로 재구성한다. */
+  let aiLogs: AiLogEntry[];
+  if (raw.aiLogs === undefined) {
+    aiLogs = [];
+  } else {
+    if (!Array.isArray(raw.aiLogs)) return fail("aiLogs 형식 오류");
+    if (raw.aiLogs.length > AI_BRIEFING.logCap) return fail(`aiLogs 개수 상한 초과 (최대 ${AI_BRIEFING.logCap}건)`);
+    const seenLog = new Set<string>();
+    aiLogs = raw.aiLogs.map((l, i) => {
+      if (!isObj(l)) return fail(`aiLogs[${i}] 오류`);
+      if (!isValidProposalId(l.proposalId)) return fail(`aiLogs[${i}].proposalId 오류`);
+      const kindFromId = proposalKindOf(l.proposalId);
+      if (!kindFromId) return fail(`aiLogs[${i}].proposalId 종류 오류`);
+      if (l.kind !== kindFromId) return fail(`aiLogs[${i}].kind 불일치 (proposalId 종류와 다름)`);
+      if (seenLog.has(l.proposalId)) return fail(`aiLogs[${i}].proposalId 중복`);
+      seenLog.add(l.proposalId);
+      if (l.employeeId !== null && (typeof l.employeeId !== "string" || l.employeeId.length === 0 || l.employeeId.length > 24)) {
+        return fail(`aiLogs[${i}].employeeId 오류`);
+      }
+      if (typeof l.employeeName !== "string" || l.employeeName.length === 0 || l.employeeName.length > 24) return fail(`aiLogs[${i}].employeeName 오류`);
+      if (typeof l.title !== "string" || l.title.length === 0 || l.title.length > 160) return fail(`aiLogs[${i}].title 오류`);
+      if (l.status !== "approved" && l.status !== "dismissed") return fail(`aiLogs[${i}].status 오류`);
+      if (!isFiniteNum(l.tick) || !Number.isInteger(l.tick) || l.tick < 0) return fail(`aiLogs[${i}].tick 오류`);
+      if (!isFiniteNum(l.day) || !Number.isInteger(l.day) || l.day < 1 || l.day > 1_000_000) return fail(`aiLogs[${i}].day 오류`);
+      if (typeof l.message !== "string" || l.message.length === 0 || l.message.length > 400) return fail(`aiLogs[${i}].message 오류`);
+      if (l.cost !== undefined && (!isFiniteNum(l.cost) || l.cost < 0 || l.cost > 1_000_000_000)) return fail(`aiLogs[${i}].cost 오류`);
+      if (l.amount !== undefined && (!isFiniteNum(l.amount) || l.amount < 0 || l.amount > 1_000_000_000)) return fail(`aiLogs[${i}].amount 오류`);
+      return {
+        proposalId: l.proposalId,
+        kind: kindFromId as AiProposalKind,
+        employeeId: l.employeeId as string | null,
+        employeeName: l.employeeName,
+        title: l.title,
+        status: l.status as AiLogStatus,
+        tick: l.tick,
+        day: l.day,
+        message: l.message,
+        ...(l.cost !== undefined ? { cost: l.cost as number } : {}),
+        ...(l.amount !== undefined ? { amount: l.amount as number } : {}),
+      } satisfies AiLogEntry;
+    });
+  }
+  let dismissedProposals: string[];
+  if (raw.dismissedProposals === undefined) {
+    dismissedProposals = [];
+  } else {
+    if (!Array.isArray(raw.dismissedProposals)) return fail("dismissedProposals 형식 오류");
+    if (raw.dismissedProposals.length > AI_BRIEFING.dismissedCap) {
+      return fail(`dismissedProposals 개수 상한 초과 (최대 ${AI_BRIEFING.dismissedCap}건)`);
+    }
+    const seenDismissed = new Set<string>();
+    dismissedProposals = raw.dismissedProposals.map((d, i) => {
+      if (!isValidProposalId(d)) return fail(`dismissedProposals[${i}] 오류`);
+      if (seenDismissed.has(d)) return fail(`dismissedProposals[${i}] 중복`);
+      seenDismissed.add(d);
+      return d;
+    });
+  }
+
   return {
     schema: "factory-empire-state",
     version: 1,
@@ -798,6 +863,8 @@ export function validateStateObject(raw: unknown): FactoryEmpireState {
     productStock,
     clients,
     contracts,
+    aiLogs,
+    dismissedProposals,
   };
 }
 
