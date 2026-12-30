@@ -5,6 +5,7 @@ import { SceneManager, type GhostInfo } from "@/game/SceneManager";
 import { SoundManager } from "@/game/sound";
 import { buyRawMaterial, repairMachine, setAutoOrder, toggleMachine, toggleShutter, upgradeMachine } from "@/lib/sim/actions";
 import { applyFinanceOp, isBankruptcyRisk, switchProduct } from "@/lib/sim/economy";
+import { applyContractsOp, getDueSoonContracts } from "@/lib/sim/clients";
 import { demolishStructure, placeStructure, purchaseExpansion } from "@/lib/sim/construction";
 import { GAME_MINUTES_PER_REAL_SECOND, PLACEABLES } from "@/lib/sim/constants";
 import { applyStaffOp, getEmployeeDetail } from "@/lib/sim/employees";
@@ -14,6 +15,7 @@ import { createInitialState } from "@/lib/sim/initialState";
 import { getBrokenMachines, getFacilityDetail, getMachineStatus } from "@/lib/sim/selectors";
 import type {
   CameraMode,
+  ContractsOp,
   ExpansionSide,
   FacilityDetail,
   FactoryEmpireState,
@@ -33,7 +35,7 @@ import EmployeeDetail from "./ui/EmployeeDetail";
 import { Icon } from "./ui/Icons";
 import Joystick from "./ui/Joystick";
 import CategoryPanel, { LeftRail, MobileMenuButton, type LeftMenuId } from "./ui/LeftMenu";
-import ModalHost, { type FinanceTab } from "./ui/Modals";
+import ModalHost, { type ContactsTab, type FinanceTab } from "./ui/Modals";
 import TopBar, { type LayoutMode } from "./ui/TopBar";
 
 type ToastTone = "info" | "good" | "warn" | "bad";
@@ -88,6 +90,7 @@ export default function GameShell() {
   const [activeMenu, setActiveMenu] = useState<LeftMenuId | null>(null);
   const [activeModal, setActiveModal] = useState<BottomMenuId | null>(null);
   const [financeTab, setFinanceTab] = useState<FinanceTab>("summary");
+  const [contactsTab, setContactsTab] = useState<ContactsTab>("offers");
   const [toast, setToast] = useState<ToastState | null>(null);
   const [layout, setLayout] = useState<LayoutMode>("desktop");
   const [runToggle, setRunToggle] = useState(false);
@@ -363,7 +366,7 @@ export default function GameShell() {
   useEffect(() => {
     const w = window as unknown as { __FACTORY_EMPIRE__?: Record<string, unknown> };
     w.__FACTORY_EMPIRE__ = {
-      version: "0.7.0",
+      version: "0.8.0",
       getState: () => stateRef.current,
       getScene: () => sceneRef.current?.getDebug() ?? null,
       getSound: () => soundRef.current?.getDebug() ?? null,
@@ -558,6 +561,24 @@ export default function GameShell() {
       const res = applyFinanceOp(cur, op);
       if (!res.ok) {
         showToast(res.reason ?? "재무 조작에 실패했습니다", "warn");
+        getSound().playError();
+        return;
+      }
+      commit(() => res.state);
+      showToast(res.message ?? "완료", "good");
+      getSound().playSuccess();
+    },
+    [commit, getSound, showToast],
+  );
+
+  /* ─────────────── Phase 8: 거래처 계약(수락 · 납품 · 취소) 핸들러 ─────────────── */
+  const handleContractsOp = useCallback(
+    (op: ContractsOp) => {
+      const cur = stateRef.current;
+      if (!cur) return;
+      const res = applyContractsOp(cur, op);
+      if (!res.ok) {
+        showToast(res.reason ?? "계약 조작에 실패했습니다", "warn");
         getSound().playError();
         return;
       }
@@ -894,6 +915,7 @@ export default function GameShell() {
   const empView = snap && selectedEmpId ? getEmployeeDetail(snap, selectedEmpId) : null;
   const brokenMachines = snap ? getBrokenMachines(snap) : [];
   const bankruptcyRisk = snap ? isBankruptcyRisk(snap) : false;
+  const dueSoonContracts = snap ? getDueSoonContracts(snap) : [];
   const landscape = layout === "landscape";
   const portrait = layout === "portrait";
 
@@ -983,6 +1005,32 @@ export default function GameShell() {
             </button>
           )}
 
+          {/* Phase 8: 납품 기한 임박(D-1 이하) 계약 경고 배지 — 탭하면 거래처 진행 계약 탭 열기 */}
+          {dueSoonContracts.length > 0 && (
+            <button
+              data-testid="contract-due-alert"
+              onClick={() => {
+                setActiveMenu(null);
+                setContactsTab("active");
+                setActiveModal("contacts");
+                getSound().playClick();
+              }}
+              className="glass hud-btn pointer-events-auto absolute z-30 flex items-center gap-1.5 rounded-full border border-[var(--amber)]/60 bg-[var(--amber)]/15 px-2.5 text-[10.5px] font-bold text-[var(--amber)]"
+              style={
+                landscape
+                  ? { left: "calc(8px + env(safe-area-inset-left))", top: `calc(${84 + (brokenMachines.length > 0 ? 34 : 0) + (bankruptcyRisk ? 34 : 0)}px + env(safe-area-inset-top))`, height: 30 }
+                  : portrait
+                    ? { left: "8px", top: `calc(${160 + (brokenMachines.length > 0 ? 34 : 0) + (bankruptcyRisk ? 34 : 0)}px + env(safe-area-inset-top))`, height: 30 }
+                    : { left: "84px", top: `${70 + (brokenMachines.length > 0 ? 36 : 0) + (bankruptcyRisk ? 36 : 0)}px`, height: 32 }
+              }
+            >
+              <span className="animate-blink h-2 w-2 rounded-full bg-[var(--amber)]" />
+              <span className="whitespace-nowrap">
+                ⏰ 납품 임박 {dueSoonContracts.length}건 · {dueSoonContracts[0] ? `D-${Math.max(0, dueSoonContracts[0].dueDay - (snap?.clock.day ?? 1))}` : ""} — 거래처
+              </span>
+            </button>
+          )}
+
           {/* 세로 화면: 가볍고 비강제적인 가로 화면 권장 칩 (닫기 가능) */}
           {portrait && !hintDismissed && (
             <div
@@ -1017,7 +1065,9 @@ export default function GameShell() {
               {!activeMenu && !buildMode && (
                 <MobileMenuButton layout={layout} onOpen={() => setActiveMenu((m) => m ?? "machine")} />
               )}
-              {!buildMode && <BottomBar isMobile layout={layout} activeModal={activeModal} onOpen={openModal} />}
+              {!buildMode && (
+                <BottomBar isMobile layout={layout} activeModal={activeModal} contactsAlert={dueSoonContracts.length > 0} onOpen={openModal} />
+              )}
               {ready && !activeMenu && !activeModal && !buildMode && (
                 <Joystick layout={layout} onChange={handleJoystick} runToggle={runToggle} onToggleRun={handleToggleRun} />
               )}
@@ -1025,7 +1075,13 @@ export default function GameShell() {
           ) : (
             <>
               <LeftRail activeMenu={activeMenu} onSelectMenu={setActiveMenu} />
-              <BottomBar isMobile={false} layout="desktop" activeModal={activeModal} onOpen={openModal} />
+              <BottomBar
+                isMobile={false}
+                layout="desktop"
+                activeModal={activeModal}
+                contactsAlert={dueSoonContracts.length > 0}
+                onOpen={openModal}
+              />
               {!detail && activeMenu === null && !buildMode && (
                 <div className="glass pointer-events-none absolute right-3 top-[68px] z-10 flex max-w-[230px] items-center gap-2 rounded-xl px-3 py-2 text-[11px] leading-snug text-[var(--muted)]">
                   <Icon name="target" size={15} className="shrink-0 text-[var(--amber)]" />
@@ -1132,6 +1188,9 @@ export default function GameShell() {
               financeTab={financeTab}
               onFinanceTab={setFinanceTab}
               onFinanceOp={handleFinanceOp}
+              contactsTab={contactsTab}
+              onContactsTab={setContactsTab}
+              onContractsOp={handleContractsOp}
             />
           )}
         </div>

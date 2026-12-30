@@ -9,6 +9,7 @@ import {
 } from "./constants";
 import { formatWon } from "./format";
 import { createInitialEconomy, createInitialFinance, createInitialProductStock } from "./economy";
+import { createInitialClients, createInitialContracts } from "./clients";
 import { createInitialApplicants, createInitialEmployees, INITIAL_APPLICANT_SEQ } from "./employees";
 import type { EventLogEntry, FactoryEmpireState, MachineKind, MachineState } from "./types";
 
@@ -78,6 +79,7 @@ export function createInitialState(): FactoryEmpireState {
         payroll: 0,
         interest: 0,
         tax: 0,
+        penalty: 0,
       },
     },
     clock: {
@@ -121,5 +123,7 @@ export function createInitialState(): FactoryEmpireState {
     economy: createInitialEconomy(1),
     finance: createInitialFinance(),
     productStock: createInitialProductStock(),
+    clients: createInitialClients(),
+    contracts: createInitialContracts(),
   };
 }

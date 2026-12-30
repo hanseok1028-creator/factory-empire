@@ -25,6 +25,13 @@ export function cloneState(s: FactoryEmpireState): FactoryEmpireState {
     economy: { ...s.economy },
     finance: { ...s.finance },
     productStock: { ...s.productStock },
+    clients: s.clients.map((c) => ({ ...c, preferredProducts: [...c.preferredProducts] })),
+    contracts: {
+      offers: s.contracts.offers.map((o) => ({ ...o })),
+      active: s.contracts.active.map((a) => ({ ...a })),
+      offerSeq: s.contracts.offerSeq,
+      contractSeq: s.contracts.contractSeq,
+    },
   };
 }
 

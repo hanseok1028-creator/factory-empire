@@ -154,6 +154,30 @@ import {
   createInitialEconomy,
   createInitialFinance,
   createInitialProductStock,
+  // Phase 8
+  CLIENT_DEFS,
+  CLIENT_BY_ID,
+  CLIENT_SCALE_LABEL,
+  CONTRACTS,
+  QUALITY_RANK,
+  meetsRequiredQuality,
+  calcPenalty,
+  applyLongTermBonus,
+  getOfferAmount,
+  createInitialClients,
+  generateOffer,
+  getOfferPoolTarget,
+  ensureOfferPoolState,
+  createInitialContracts,
+  getProductFinishedStock,
+  acceptOffer,
+  deliverContract,
+  cancelContract,
+  applyContractsOp,
+  tickContractsDay,
+  getContractDaysLeft,
+  getDueSoonContracts,
+  getContractsSummary,
   type FactoryEmpireState,
   type PlaceableKind,
   type Vec3,
@@ -253,7 +277,7 @@ section("1. 초기 기업 데이터 일관성");
   check(md.action?.id === "toggle-machine" && md.statusLabel === "가동 중", "절단기 상세: 상태 '가동 중' + 가동 토글 액션");
   const sh = getFacilityDetail(s, "door-shutter")!;
   check(sh.action?.id === "toggle-shutter" && sh.statusLabel === "닫힘", "셔터 상세: 상태 '닫힘' + 열기 액션");
-  check(ROADMAP.length === 14 && ROADMAP.filter((p) => p.status === "done").length === 7, "14단계 로드맵 · 1~7단계 완료 표기 (Phase 7 완료)");
+  check(ROADMAP.length === 14 && ROADMAP.filter((p) => p.status === "done").length === 8 && ROADMAP[7].phase === 8 && ROADMAP[7].title.includes("거래처") && ROADMAP[7].status === "done", "14단계 로드맵 · 1~8단계 완료 표기 (Phase 8 거래처·계약·수주 완료)");
   check(CAMERA_MODES.length === 3, "카메라 모드 3종 정의");
   const mapStartId = s.machines[0].facilityId;
   check(FACILITIES.some((f) => f.id === mapStartId), "기계 ↔ 시설 카탈로그 연결");
@@ -1856,6 +1880,409 @@ section("8. Phase 6 — 직원 채용·교육·승진·배치·기계 효과·�
   const detMidA = advanceTicks(loan25.state, 3840);
   const detMidB = advanceTicks(loan25.state, 3840);
   check(JSON.stringify(detMidA) === JSON.stringify(detMidB), "자정 경계(시장 갱신·이자·신용도)도 결정적 동일");
+}
+
+/* ────────────────────────── 10. Phase 8 — 거래처 · 수주 계약 · 납품 · 신뢰도 · 위약금 · 마이그레이션 ────────────────────────── */
+{
+  const s0 = createInitialState();
+  const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
+  section("10. Phase 8 — 거래처 5곳 · 수주 제안 · 계약 수락/납품 · 신뢰도 · 위약금 · 마이그레이션");
+
+  // 10-1. 거래처 5곳 기본값
+  check(
+    s0.clients.length === 5 && CLIENT_DEFS.length === 5 && new Set(s0.clients.map((c) => c.id)).size === 5 && new Set(s0.clients.map((c) => c.name)).size === 5,
+    "고유 거래처 5곳 (id·이름 중복 없음)",
+  );
+  check(
+    s0.clients.map((c) => c.name).join(",") === "대한오토모티브,세진정밀,한강로보틱스,넥스트모빌리티,동양산업기계",
+    "거래처 5곳: 대한오토모티브 · 세진정밀 · 한강로보틱스 · 넥스트모빌리티 · 동양산업기계",
+  );
+  check(
+    s0.clients.every(
+      (c) =>
+        c.trust === 50 &&
+        c.isLongTerm === false &&
+        c.completedContracts === 0 &&
+        c.failedContracts === 0 &&
+        c.preferredProducts.length >= 1 &&
+        c.preferredProducts.every((id) => !!getProduct(id)) &&
+        ["S", "A", "B"].includes(c.requiredQuality) &&
+        ["소", "중", "대"].includes(c.scale) &&
+        c.industry.length > 0,
+    ),
+    "거래처별 industry·scale(소/중/대)·preferredProducts·requiredQuality(B/A/S)·trust 50·isLongTerm false·완료/실패 0",
+  );
+  check(
+    s0.clients.filter((c) => c.requiredQuality === "S").length >= 1 && s0.clients.filter((c) => c.scale === "대").length >= 1 && CLIENT_SCALE_LABEL["소"] === "소형" && CLIENT_BY_ID["hangang"].name === "한강로보틱스",
+    "품질 요구·규모 다양성 (S 요구 거래처·대형 거래처 포함)",
+  );
+
+  // 10-2. 결정적 수주 제안 풀
+  check(JSON.stringify(generateOffer(1)) === JSON.stringify(generateOffer(1)) && JSON.stringify(generateOffer(7)) === JSON.stringify(generateOffer(7)), "결정적 시드: 같은 시퀀스 → 항상 같은 수주 제안");
+  const firstOffer = generateOffer(1);
+  check(
+    firstOffer.id === "offer-1" && firstOffer.clientId === "sejin" && firstOffer.productId === "hp-200" && firstOffer.quantity === 10 && firstOffer.requiredQuality === "A" && firstOffer.deadlineDays === 2 && firstOffer.baseAmount === 360_000 && firstOffer.penalty === 72_000,
+    "offer-1: 세진정밀 · HP-200 · 10개 · 요구 A · D-2일 · ₩360,000 · 위약금 ₩72,000 (20%)",
+  );
+  check(s0.contracts.offers.length >= 3 && s0.contracts.offers.length <= 5 && s0.contracts.active.length === 0 && s0.contracts.offerSeq === 6, "초기 제안 풀 3~5건 (5건) · 진행 계약 0 · offerSeq 6");
+  let poolTargetOk = true;
+  for (let q = 1; q <= 60; q++) {
+    const t = getOfferPoolTarget(q);
+    if (t < 3 || t > 5) poolTargetOk = false;
+  }
+  check(poolTargetOk, "제안 풀 목표 크기는 항상 3~5건 (시퀀스별 결정적)");
+  const offersValid = s0.contracts.offers.every((o) => {
+    const def = CLIENT_BY_ID[o.clientId];
+    const [qMin, qMax] = CONTRACTS.quantityRange[def.scale];
+    return (
+      def.preferredProducts.includes(o.productId) &&
+      o.requiredQuality === def.requiredQuality &&
+      o.quantity >= qMin &&
+      o.quantity <= qMax &&
+      o.deadlineDays >= 2 &&
+      o.deadlineDays <= 5 &&
+      o.baseAmount > 0 &&
+      o.baseAmount % 1000 === 0 &&
+      o.penalty === Math.round((o.baseAmount * 0.2) / 1000) * 1000 &&
+      calcPenalty(o.baseAmount) === o.penalty
+    );
+  });
+  check(offersValid && new Set(s0.contracts.offers.map((o) => o.id)).size === s0.contracts.offers.length, "수주 제안 필드 유효: 거래처 선호 제품·요구 품질·수량 범위·기한 2~5일·금액·위약금 20%·고유 id");
+  check(
+    s0.contracts.offers.some((o) => o.productId === "hb-100") && new Set(s0.contracts.offers.map((o) => o.clientId)).size >= 3 && new Set(s0.contracts.offers.map((o) => o.productId)).size === 3,
+    "초기 제안 풀에 HB-100 포함 · 거래처 3곳 이상 · 제품 3종 모두 등장",
+  );
+  check(JSON.stringify(createInitialState().contracts) === JSON.stringify(s0.contracts) && JSON.stringify(createInitialState().clients) === JSON.stringify(s0.clients), "새 게임 생성 시 거래처·수주 제안 동일 (결정적)");
+  // 풀 보충: 3건 미만이 되면 3~5건까지 결정적으로 채운다
+  const poolDraft = clone(s0);
+  poolDraft.contracts.offers = poolDraft.contracts.offers.slice(0, 1);
+  ensureOfferPoolState(poolDraft.contracts);
+  check(poolDraft.contracts.offers.length >= 3 && poolDraft.contracts.offers.length <= 5 && poolDraft.contracts.offers[1].id === "offer-6", "제안 풀 보충: 1건 → 목표(3~5건)까지 offerSeq 순서대로 생성");
+
+  // 10-3. 계약 수락 · 중복 · 최대 3건 제한
+  const acc1 = acceptOffer(s0, "offer-2");
+  const c1 = acc1.ok ? acc1.state.contracts.active[0] : null;
+  check(
+    acc1.ok && acc1.state.contracts.active.length === 1 && !!c1 &&
+      c1.id === "contract-1" && c1.offerId === "offer-2" && c1.clientId === "next" && c1.productId === "hb-100" && c1.quantity === 8 && c1.requiredQuality === "B" &&
+      c1.amount === 127_000 && c1.penalty === 25_000 && c1.acceptedDay === 1 && c1.dueDay === 6,
+    "계약 수락 (offer-2): contract-1 · 넥스트모빌리티 HB-100 8개 · 계약금 ₩127,000 · 위약금 ₩25,000 · 납품 기한 6일차",
+  );
+  check(
+    !!acc1.state && !acc1.state.contracts.offers.some((o) => o.id === "offer-2") && acc1.state.contracts.offers.length >= 3 && acc1.state.contracts.offers.length <= 5 && acc1.state.contracts.offerSeq >= 6,
+    "수락 시 제안 풀에서 제거 후 3~5건으로 자동 보충",
+  );
+  check(!!acc1.state && acc1.state.eventLog[0].message.includes("수주 계약 체결") && acc1.state.eventLog[0].message.includes("넥스트모빌리티") && acc1.state.eventLog[0].message.includes("₩127,000"), "계약 체결 이벤트 로그 기록");
+  check(!!acc1.state && acc1.state.company.cash === s0.company.cash && acc1.state.company.totalRevenue === 0 && acc1.state.company.totalExpenses === 0 && s0.contracts.active.length === 0, "수락은 자금·매출 변동 없음 · 원본 상태 불변");
+  const dupAcc = acceptOffer(acc1.state, "offer-2");
+  check(!dupAcc.ok && dupAcc.reason !== undefined && dupAcc.state === acc1.state, "이미 수락해 풀에서 사라진 제안 재수락 거부");
+  const dupActiveBase = clone(acc1.state);
+  dupActiveBase.contracts.offers = [dupActiveBase.contracts.offers[0], { ...s0.contracts.offers.find((o) => o.id === "offer-2")! }, ...dupActiveBase.contracts.offers.slice(1)];
+  const dupActive = acceptOffer(dupActiveBase, "offer-2");
+  check(!dupActive.ok && dupActive.reason!.includes("이미 수락"), "진행 중인 계약과 같은 제안은 중복 수락 거부");
+  check(!acceptOffer(s0, "offer-999").ok, "존재하지 않는 제안 수락 거부");
+  const accA = acceptOffer(s0, "offer-1");
+  const accB = acceptOffer(accA.state, "offer-2");
+  const accC = acceptOffer(accB.state, "offer-3");
+  const nextOfferId = accC.state.contracts.offers[0].id;
+  const accD = acceptOffer(accC.state, nextOfferId);
+  check(accC.ok && accC.state.contracts.active.length === 3 && accC.state.contracts.active.map((a) => a.id).join(",") === "contract-1,contract-2,contract-3", "계약 3건 동시 진행 (contract-1·2·3)");
+  check(!accD.ok && accD.reason!.includes("최대 3건") && accD.state === accC.state && accC.state.contracts.offers.some((o) => o.id === nextOfferId), "최대 동시 3건 제한: 4번째 수락 거부 · 상태 불변");
+  const accDisp = applyContractsOp(s0, { type: "accept", offerId: "offer-1" });
+  check(accDisp.ok && accDisp.state.contracts.active[0].id === "contract-1", "applyContractsOp 디스패처: 수락");
+
+  // 10-4. 납품 성공 (조기 +3 · 신뢰도 +8 · 신용도 +0.5 · 매출·현금 반영 · 현금 불변식)
+  const ready = clone(acc1.state);
+  ready.inventory.finishedGoods = 10;
+  const del1 = deliverContract(ready, "contract-1");
+  const nextClient = del1.state.clients.find((c) => c.id === "next")!;
+  check(
+    del1.ok && del1.state.contracts.active.length === 0 && del1.state.inventory.finishedGoods === 2 && del1.state.company.totalRevenue === 127_000 && del1.state.company.cash === 50_127_000 && del1.state.company.totalExpenses === 0,
+    "납품 성공: HB-100 8개 출고 (재고 10→2) · 계약금 ₩127,000 전액 입금 (매출·현금 +)",
+  );
+  check(nextClient.trust === 61 && nextClient.isLongTerm === false && nextClient.completedContracts === 1 && nextClient.failedContracts === 0, "품질 충족 + 조기 납품: 신뢰도 50 → 61 (+8 +3) · 완료 계약 1");
+  check(del1.state.finance.creditScore === 70.5, "정상 납품: 기업 신용도 70 → 70.5 (+0.5)");
+  check(
+    del1.state.company.cash === INITIAL_CASH + del1.state.company.totalRevenue - del1.state.company.totalExpenses + del1.state.finance.totalBorrowed - del1.state.finance.totalRepaid,
+    "납품 후 현금 불변식 유지 (현금 = 초기 + 매출 − 비용 + 대출 − 상환)",
+  );
+  check(
+    del1.state.eventLog[0].message.includes("계약 납품 완료") && del1.state.eventLog[0].message.includes("조기 납품") && del1.state.eventLog[0].amount === 127_000 && del1.state.contracts.offers.length >= 3,
+    "납품 완료 이벤트 로그 (+₩127,000 · 조기 납품) · 제안 풀 유지",
+  );
+  check(del1.state.company.expenseBreakdown.penalty === 0, "정상 납품은 위약금 없음");
+
+  // 10-5. 기한 당일 납품: 조기 보너스 없음 (+8만)
+  const onDue = clone(acc1.state);
+  onDue.inventory.finishedGoods = 10;
+  onDue.clock.day = 6;
+  const delDue = deliverContract(onDue, "contract-1");
+  check(delDue.ok && delDue.state.clients.find((c) => c.id === "next")!.trust === 58 && delDue.state.finance.creditScore === 70.5 && delDue.state.company.cash === 50_127_000, "기한 당일(D-0) 납품: 신뢰도 +8만 (50 → 58) · 조기 +3 없음 · 전액 입금");
+  check(getDueSoonContracts(onDue).length === 1 && getContractDaysLeft(onDue, onDue.contracts.active[0]) === 0, "D-0(오늘 마감) 계약은 임박(dueSoon) 목록에 포함");
+
+  // 10-6. 품질 미달 납품: −15% 감액 · 신뢰도 −6 · 신용도 변동 없음
+  const shortAccept = acceptOffer(s0, "offer-3"); // 대한오토모티브 HB-100 20개 요구 A · ₩300,000
+  const shortState = clone(shortAccept.state);
+  shortState.inventory.finishedGoods = 25;
+  shortState.economy.qualityGrade = "B";
+  const delShort = deliverContract(shortState, shortState.contracts.active[0].id);
+  const daehan = delShort.state.clients.find((c) => c.id === "daehan")!;
+  check(
+    delShort.ok && delShort.state.company.totalRevenue === 255_000 && delShort.state.company.cash === 50_255_000 && delShort.state.inventory.finishedGoods === 5,
+    "품질 미달 납품: 계약금 ₩300,000 −15% = ₩255,000 입금 · 재고 25→5",
+  );
+  check(daehan.trust === 44 && daehan.completedContracts === 1 && delShort.state.finance.creditScore === 70, "품질 미달: 신뢰도 50 → 44 (−6) · 신용도 변동 없음 (70)");
+  check(
+    delShort.state.eventLog[0].message.includes("품질 미달 납품") && delShort.state.eventLog[0].message.includes("−15%") && delShort.state.eventLog[0].amount === 255_000,
+    "품질 미달 로그: 현재 품질 B < 요구 A · −15% 감액 기록",
+  );
+  check(
+    delShort.state.company.cash === INITIAL_CASH + delShort.state.company.totalRevenue - delShort.state.company.totalExpenses,
+    "품질 미달 납품 후에도 현금 불변식 유지",
+  );
+  check(
+    meetsRequiredQuality("A", "A") && meetsRequiredQuality("A", "B") && meetsRequiredQuality("S", "S") && meetsRequiredQuality("S", "A") && !meetsRequiredQuality("A", "S") && !meetsRequiredQuality("B", "A") && QUALITY_RANK.S > QUALITY_RANK.A && QUALITY_RANK.A > QUALITY_RANK.B,
+    "요구 품질 판정: S > A > B (동일 이상 충족)",
+  );
+
+  // 10-7. 재고 부족 거부 · 비활성(보관) 제품 재고로 납품
+  const notEnough = deliverContract(acc1.state, "contract-1");
+  check(!notEnough.ok && notEnough.reason!.includes("재고 부족") && notEnough.state === acc1.state && acc1.state.contracts.active.length === 1, "재고 부족(3/8개): 납품 거부 · 사유 안내 · 상태 불변");
+  const hpAccept = acceptOffer(s0, "offer-1"); // 세진정밀 HP-200 10개 요구 A · ₩360,000 · D-2
+  const hpState = clone(hpAccept.state);
+  hpState.productStock["hp-200"] = 10;
+  check(getProductFinishedStock(hpState, "hp-200") === 10 && getProductFinishedStock(hpState, "hb-100") === 3, "보관 재고 조회: 비활성 HP-200 10개 · 활성 HB-100 3개");
+  const delHp = deliverContract(hpState, "contract-1");
+  check(
+    delHp.ok && delHp.state.productStock["hp-200"] === 0 && delHp.state.inventory.finishedGoods === 3 && delHp.state.company.totalRevenue === 360_000 && delHp.state.clients.find((c) => c.id === "sejin")!.trust === 61,
+    "보관 재고 납품: HP-200 10개 출고 · 활성 재고 불변 · ₩360,000 입금 · 세진정밀 신뢰도 50→61",
+  );
+
+  // 10-7b. 진행 계약 수량은 자동 배치 출하에서 유보 — 계약분이 쌓일 때까지 잉여분만 출하
+  const reserveBase = clone(acc1.state); // contract-1: HB-100 8개 (요구 B)
+  reserveBase.inventory = { ...reserveBase.inventory, rawMaterial: 120, cutParts: 12, finishedGoods: 0, autoOrder: false };
+  const reserve60 = advanceTicks(reserveBase, 60);
+  check(reserve60.inventory.finishedGoods === 5 && reserve60.production.batchesShipped === 0 && reserve60.company.totalRevenue === 0, "계약 유보: HB-100 8개 계약 중 5개 생산 시점에는 자동 출하를 보류하고 재고로 확보 (5개)");
+  const reserve120 = advanceTicks(reserveBase, 120);
+  check(reserve120.inventory.finishedGoods === 10 && reserve120.production.batchesShipped === 0 && reserve120.company.totalRevenue === 0, "계약 유보: 10개 생산까지 자동 출하 0 (유보 8 + 배치 5 = 13개부터 잉여 출하)");
+  const reserveDel = deliverContract(reserve120, "contract-1");
+  check(reserveDel.ok && reserveDel.state.inventory.finishedGoods === 2 && reserveDel.state.company.totalRevenue === 127_000, "유보 재고로 납품: 10 → 2개 · 계약금 ₩127,000 입금");
+  const afterDelRun = advanceTicks(reserveDel.state, 60);
+  check(afterDelRun.production.batchesShipped === 1 && afterDelRun.company.totalRevenue === 127_000 + 75_000 && afterDelRun.inventory.finishedGoods === 2, "납품 후 계약 유보 해제 → 다시 배치(5개) 자동 출하 재개 (+₩75,000)");
+
+  // 10-8. 기한 초과 위약금 (자정 정산) · 신뢰도 −12 · 신용도 −1.5
+  const exp0 = clone(acc1.state);
+  exp0.clock.day = 6;
+  clone(exp0);
+  const expAtDue = clone(exp0);
+  tickContractsDay(expAtDue);
+  check(expAtDue.contracts.active.length === 1 && expAtDue.company.expenseBreakdown.penalty === 0 && expAtDue.clients.find((c) => c.id === "next")!.trust === 50, "기한 당일(dueDay) 자정에는 아직 만료되지 않음 — 위약금 0");
+  const expOver = clone(exp0);
+  expOver.clock.day = 7;
+  tickContractsDay(expOver);
+  const expClient = expOver.clients.find((c) => c.id === "next")!;
+  check(
+    expOver.contracts.active.length === 0 && expOver.company.expenseBreakdown.penalty === 25_000 && expOver.company.totalExpenses === 25_000 && expOver.company.cash === 49_975_000,
+    "기한 초과 만료: 위약금 ₩25,000 → expenseBreakdown.penalty · 총비용 + · 현금 차감",
+  );
+  check(expClient.trust === 38 && expClient.failedContracts === 1 && expClient.completedContracts === 0 && expClient.isLongTerm === false && expOver.finance.creditScore === 68.5, "기한 초과: 신뢰도 50 → 38 (−12) · 실패 계약 1 · 신용도 70 → 68.5 (−1.5)");
+  check(
+    expOver.eventLog[0].message.includes("계약 기한 초과") && expOver.eventLog[0].message.includes("위약금 ₩25,000") && expOver.eventLog[0].amount === -25_000 && expOver.eventLog[0].type === "finance",
+    "기한 초과 이벤트 로그 (finance · −₩25,000)",
+  );
+  check(expOver.contracts.offers.length >= 3 && expOver.contracts.offers.length <= 5, "자정 정산 후 제안 풀 3~5건 유지");
+  check(
+    expOver.company.cash === INITIAL_CASH + expOver.company.totalRevenue - expOver.company.totalExpenses && getFinanceSummary(expOver).rows.some((r) => r.key === "penalty" && r.amount === 25_000 && r.label.includes("위약금")),
+    "위약금 차감 후 현금 불변식 유지 · 손익표에 계약 위약금 행 반영",
+  );
+  // 엔진 자정 경계: 기한(6일차)이 지나 7일차 자정에 자동 정산
+  const midnightBase = clone(acc1.state);
+  midnightBase.machines = midnightBase.machines.map((m) => ({ ...m, enabled: false }));
+  midnightBase.inventory.autoOrder = false;
+  const beforeDueMid = advanceTicks(midnightBase, 3840 + 4 * 5760); // 6일차 00:00
+  check(beforeDueMid.clock.day === 6 && beforeDueMid.contracts.active.length === 1 && beforeDueMid.company.expenseBreakdown.penalty === 0, "엔진 자정: 6일차 00:00 시점에는 계약 유지 · 위약금 0");
+  const afterDueMid = advanceTicks(midnightBase, 3840 + 5 * 5760); // 7일차 00:00
+  check(
+    afterDueMid.clock.day === 7 && afterDueMid.contracts.active.length === 0 && afterDueMid.company.expenseBreakdown.penalty === 25_000 && afterDueMid.clients.find((c) => c.id === "next")!.trust === 38 && afterDueMid.clients.find((c) => c.id === "next")!.failedContracts === 1 && afterDueMid.finance.creditScore === 69.1,
+    "엔진 자정 7일차: 기한 초과 자동 정산 — 위약금 ₩25,000 · 신뢰도 38 · 신용도 70.6→69.1 (−1.5)",
+  );
+  check(
+    afterDueMid.company.cash === INITIAL_CASH + afterDueMid.company.totalRevenue - afterDueMid.company.totalExpenses && isStateFinite(afterDueMid),
+    "자정 위약금 정산 후 현금 불변식·유한성 유지",
+  );
+
+  // 10-9. 장기 거래처(신뢰도 80+) 계약 단가 +8% 보너스
+  check(applyLongTermBonus(300_000, false) === 300_000 && applyLongTermBonus(300_000, true) === 324_000 && applyLongTermBonus(127_000, true) === 137_160, "장기 거래처 보너스: ₩300,000 → ₩324,000 (+8%)");
+  const longBase = clone(s0);
+  const dcl = longBase.clients.find((c) => c.id === "daehan")!;
+  dcl.trust = 80;
+  dcl.isLongTerm = true;
+  check(
+    getOfferAmount(longBase, longBase.contracts.offers.find((o) => o.id === "offer-3")!) === 324_000 &&
+      getOfferAmount(longBase, longBase.contracts.offers.find((o) => o.id === "offer-1")!) === 360_000 &&
+      getOfferAmount(s0, s0.contracts.offers.find((o) => o.id === "offer-3")!) === 300_000,
+    "장기 거래처 제안 금액 자동 +8%: 대한오토모티브 ₩300,000 → ₩324,000 · 다른 거래처·일반 거래처는 그대로",
+  );
+  const longAcc = acceptOffer(longBase, "offer-3");
+  check(longAcc.ok && longAcc.state.contracts.active[0].amount === 324_000 && longAcc.state.contracts.active[0].penalty === 60_000, "장기 거래처 계약 수락: 계약금 ₩324,000 (+8%) · 위약금은 기준 금액의 20% (₩60,000)");
+  const longReady = clone(longAcc.state);
+  longReady.inventory.finishedGoods = 20;
+  const longDel = deliverContract(longReady, longReady.contracts.active[0].id);
+  const dclAfter = longDel.state.clients.find((c) => c.id === "daehan")!;
+  check(longDel.ok && longDel.state.company.totalRevenue === 324_000 && longDel.state.company.cash === 50_324_000 && dclAfter.trust === 91 && dclAfter.isLongTerm === true, "장기 거래처 납품: 계약금 ₩324,000 전액 입금 · 신뢰도 80 → 91 · 장기 거래처 유지");
+  // 신뢰도 80 도달 시 장기 거래처 자동 전환
+  const growBase = clone(s0);
+  const sejin = growBase.clients.find((c) => c.id === "sejin")!;
+  sejin.trust = 77;
+  sejin.isLongTerm = false;
+  const growAcc = acceptOffer(growBase, "offer-1"); // 세진정밀 HP-200 10개 A · D-2
+  const growState = clone(growAcc.state);
+  growState.productStock["hp-200"] = 10;
+  const growDel = deliverContract(growState, growAcc.state.contracts.active[0].id);
+  check(growDel.ok && growDel.state.clients.find((c) => c.id === "sejin")!.trust === 88 && growDel.state.clients.find((c) => c.id === "sejin")!.isLongTerm === true, "신뢰도 77 → 88 (+8 +3) 도달 시 장기 거래처 자동 전환");
+  // 신뢰도·신용도 상한 클램프
+  const capBase = clone(s0);
+  capBase.clients.find((c) => c.id === "next")!.trust = 95;
+  capBase.clients.find((c) => c.id === "next")!.isLongTerm = true;
+  capBase.finance.creditScore = 99.8;
+  const capAcc = acceptOffer(capBase, "offer-2");
+  const capState = clone(capAcc.state);
+  capState.inventory.finishedGoods = 8;
+  const capDel = deliverContract(capState, "contract-1");
+  check(capDel.ok && capDel.state.clients.find((c) => c.id === "next")!.trust === 100 && capDel.state.finance.creditScore === 100, "신뢰도·신용도 상한 100 클램프");
+
+  // 10-10. 계약 취소 (위약금 없음 · 상태 변동 없음 · 제안 풀 보충)
+  const cancelRes = cancelContract(acc1.state, "contract-1");
+  check(
+    cancelRes.ok && cancelRes.state.contracts.active.length === 0 && cancelRes.state.company.cash === acc1.state.company.cash && cancelRes.state.company.totalExpenses === 0 && cancelRes.state.clients.find((c) => c.id === "next")!.trust === 50 && cancelRes.state.clients.find((c) => c.id === "next")!.completedContracts === 0 && cancelRes.state.clients.find((c) => c.id === "next")!.failedContracts === 0,
+    "계약 취소: 진행 계약 제거 · 자금·신뢰도·완료/실패 변동 없음 (위약금 없음)",
+  );
+  check(cancelRes.state.eventLog[0].message.includes("계약 취소") && cancelRes.state.contracts.offers.length >= 3 && cancelRes.state.contracts.offers.length <= 5, "계약 취소 로그 · 제안 풀 3~5건 유지");
+  check(!cancelContract(acc1.state, "contract-999").ok && !deliverContract(acc1.state, "contract-999").ok, "존재하지 않는 계약 납품·취소 거부");
+  const cancelDisp = applyContractsOp(acc1.state, { type: "cancel", contractId: "contract-1" });
+  check(cancelDisp.ok && cancelDisp.state.contracts.active.length === 0, "applyContractsOp 디스패처: 취소");
+
+  // 10-11. 요약 · 임박 계약
+  const sum0 = getContractsSummary(s0);
+  check(sum0.offerCount === 5 && sum0.activeCount === 0 && sum0.maxActive === 3 && sum0.dueSoonCount === 0 && sum0.completedTotal === 0 && sum0.failedTotal === 0 && sum0.avgTrust === 50 && sum0.longTermCount === 0 && sum0.penaltyPaid === 0, "거래처 요약(초기): 제안 5 · 진행 0/3 · 평균 신뢰도 50 · 장기 0 · 완료/실패 0 · 위약금 0");
+  const sumDel = getContractsSummary(del1.state);
+  check(sumDel.completedTotal === 1 && sumDel.failedTotal === 0 && approx(sumDel.avgTrust, 52.2, 1e-9) && sumDel.activeCount === 0, "거래처 요약(납품 후): 완료 1 · 평균 신뢰도 52.2 ((61+50×4)÷5)");
+  const due5 = clone(acc1.state);
+  due5.clock.day = 5;
+  check(getContractDaysLeft(due5, due5.contracts.active[0]) === 1 && getDueSoonContracts(due5).length === 1 && getDueSoonContracts(acc1.state).length === 0, "D-1 임박 판정: 5일차(D-1) 경고 대상 · 1일차(D-5) 아님");
+
+  // 10-12. v0.7.0 세이브 마이그레이션 (거래처·수주 제안 풀·진행 계약·penalty 기본값 보강)
+  const legacy8 = clone(s0) as Record<string, any>;
+  delete legacy8.clients;
+  delete legacy8.contracts;
+  delete legacy8.company.expenseBreakdown.penalty;
+  legacy8.clock.day = 4;
+  legacy8.clock.tickOfDay = 8 * 240;
+  legacy8.company.cash = 43_400_000;
+  let mig8: FactoryEmpireState | null = null;
+  let mig8Ok = false;
+  try {
+    mig8 = validateStateObject(legacy8);
+    mig8Ok = true;
+  } catch {
+    mig8Ok = false;
+  }
+  check(mig8Ok && !!mig8, "v0.7.0 세이브(Phase 8 필드 없음) 정상 마이그레이션");
+  check(
+    !!mig8 && mig8.company.expenseBreakdown.penalty === 0 && mig8.clients.length === 5 &&
+      mig8.clients.every((c) => c.trust === 50 && c.isLongTerm === false && c.completedContracts === 0 && c.failedContracts === 0) &&
+      mig8.clients.map((c) => c.name).join(",") === "대한오토모티브,세진정밀,한강로보틱스,넥스트모빌리티,동양산업기계",
+    "마이그레이션: 거래처 5곳 (신뢰도 50·장기 false·완료/실패 0) · penalty 0",
+  );
+  check(
+    !!mig8 && mig8.contracts.active.length === 0 && mig8.contracts.offers.length >= 3 && mig8.contracts.offers.length <= 5 && JSON.stringify(mig8.contracts) === JSON.stringify(createInitialContracts()),
+    "마이그레이션: 진행 계약 0 · 결정적 수주 제안 풀(3~5건) = 새 게임과 동일",
+  );
+  check(!!mig8 && mig8.company.cash === 43_400_000 && mig8.clock.day === 4, "마이그레이션: 기존 자금·일차 유지");
+  const mig8Run = advanceTicks(mig8!, 40);
+  check(
+    mig8Run.clock.elapsedTicks === 40 && isStateFinite(mig8Run) && mig8Run.company.cash === mig8!.company.cash + (mig8Run.company.totalRevenue - mig8!.company.totalRevenue) - (mig8Run.company.totalExpenses - mig8!.company.totalExpenses),
+    "마이그레이션된 상태에서 진행 정상 · 수치 유한 · 현금 변화 = 매출 − 비용",
+  );
+  const mig8Store = new MemoryStorageAdapter();
+  const mgr8 = new SaveManager(mig8Store, () => 1_800_000_000_040);
+  const importLegacy8 = mgr8.importJSON(JSON.stringify({ format: SAVE_FORMAT, version: 1, savedAt: 1, state: legacy8 }));
+  check(importLegacy8.clients.length === 5 && importLegacy8.contracts.offers.length >= 3 && importLegacy8.company.expenseBreakdown.penalty === 0, "v0.7.0 JSON 파일 불러오기도 Phase 8 마이그레이션");
+  const store8 = new MemoryStorageAdapter();
+  const mgr8rt = new SaveManager(store8, () => 1_800_000_000_041);
+  mgr8rt.saveToSlot(3, acc1.state);
+  const loaded8 = mgr8rt.loadFromSlot(3)!;
+  check(JSON.stringify(loaded8) === JSON.stringify(acc1.state), "거래처·진행 계약 포함 저장 → 불러오기 JSON 완전 동일");
+  check(JSON.stringify(validateStateObject(clone(s0))) === JSON.stringify(s0), "Phase 8 포함 초기 상태 저장 검증 → 키 순서까지 완전 동일");
+
+  // 10-13. 변조 거부 — Phase 8 필드
+  const tamper8 = (mut: (o: Record<string, any>) => void, name: string, base: FactoryEmpireState = s0) => {
+    const obj = clone(base) as Record<string, any>;
+    mut(obj);
+    let threw = false;
+    try {
+      validateStateObject(obj);
+    } catch {
+      threw = true;
+    }
+    check(threw, `Phase 8 변조 거부: ${name}`);
+  };
+  tamper8((o) => (o.clients = null), "clients 형식");
+  tamper8((o) => o.clients.pop(), "clients 4곳 (5곳 미만)");
+  tamper8((o) => o.clients.push({ ...o.clients[0] }), "clients 6곳 (5곳 초과)");
+  tamper8((o) => (o.clients[0].name = "가짜상사"), "거래처 name 변조");
+  tamper8((o) => (o.clients[0].id = "unknown"), "알 수 없는 거래처 id");
+  tamper8((o) => (o.clients[1].id = o.clients[0].id), "거래처 id 중복");
+  tamper8((o) => (o.clients[0].trust = 150), "trust 100 초과");
+  tamper8((o) => (o.clients[0].trust = -1), "trust 음수");
+  tamper8((o) => (o.clients[0].isLongTerm = true), "isLongTerm 불일치 (신뢰도 50인데 장기 true)");
+  tamper8((o) => { o.clients[0].trust = 80; o.clients[0].isLongTerm = false; }, "isLongTerm 불일치 (신뢰도 80인데 장기 false)");
+  tamper8((o) => (o.clients[0].completedContracts = -1), "completedContracts 음수");
+  tamper8((o) => (o.clients[0].failedContracts = 1.5), "failedContracts 정수 아님");
+  tamper8((o) => (o.clients[0].preferredProducts = ["he-300"]), "preferredProducts 변조");
+  tamper8((o) => (o.clients[0].requiredQuality = "S"), "requiredQuality 변조");
+  tamper8((o) => (o.clients[0].scale = "특대"), "scale 값");
+  tamper8((o) => (o.clients[0].industry = ""), "industry 변조");
+  tamper8((o) => (o.contracts = "none"), "contracts 형식");
+  tamper8((o) => (o.contracts.offers = null), "contracts.offers 형식");
+  tamper8((o) => (o.contracts.active = "none"), "contracts.active 형식");
+  tamper8((o) => { o.contracts.offers.pop(); o.contracts.offers.pop(); o.contracts.offers.pop(); }, "offers 2건 (3건 미만)");
+  tamper8((o) => { for (let i = 0; i < 3; i++) o.contracts.offers.push({ ...o.contracts.offers[0], id: `offer-${200 + i}` }); }, "offers 8건 (5건 초과)");
+  tamper8((o) => (o.contracts.offerSeq = 0), "offerSeq 0");
+  tamper8((o) => (o.contracts.offerSeq = 2), "offerSeq < 기존 offer 번호");
+  tamper8((o) => (o.contracts.contractSeq = 0), "contractSeq 0");
+  tamper8((o) => (o.contracts.offers[0].penalty = 1), "제안 penalty 불일치 (기준 금액 × 20%)");
+  tamper8((o) => (o.contracts.offers[0].baseAmount = -1000), "제안 baseAmount 음수");
+  tamper8((o) => (o.contracts.offers[0].baseAmount = 360_500), "제안 baseAmount 1000원 단위 아님");
+  tamper8((o) => (o.contracts.offers[0].quantity = 999), "제안 quantity 범위 밖");
+  tamper8((o) => (o.contracts.offers[0].deadlineDays = 9), "제안 deadlineDays 범위 밖");
+  tamper8((o) => (o.contracts.offers[0].clientId = "zz"), "제안 clientId 알 수 없음");
+  tamper8((o) => (o.contracts.offers[0].productId = "hb-100"), "제안 productId 거래처 선호 제품 아님");
+  tamper8((o) => (o.contracts.offers[0].requiredQuality = "S"), "제안 requiredQuality 거래처 요구와 불일치");
+  tamper8((o) => (o.contracts.offers[0].id = "bad-id"), "제안 id 형식");
+  tamper8((o) => (o.contracts.offers[0].id = "offer-99"), "제안 id 시퀀스 (offerSeq 이상)");
+  tamper8((o) => (o.contracts.offers[1].id = o.contracts.offers[0].id), "제안 id 중복");
+  tamper8((o) => (o.contracts.offers[0].productId = "zz-999"), "제안 productId 카탈로그 외");
+  tamper8((o) => (o.company.expenseBreakdown.penalty = -1), "expenseBreakdown.penalty 음수");
+  tamper8((o) => (o.company.expenseBreakdown.penalty = "0"), "expenseBreakdown.penalty 형식");
+  tamper8((o) => (o.contracts.active.push({ ...o.contracts.active[0] }), o.contracts.active.push({ ...o.contracts.active[0] }), o.contracts.active.push({ ...o.contracts.active[0] })), "진행 계약 4건 (최대 3건 초과)", acc1.state);
+  tamper8((o) => (o.contracts.active[0].id = "contract-99"), "계약 id 시퀀스 (contractSeq 이상)", acc1.state);
+  tamper8((o) => (o.contracts.active[0].id = "bad"), "계약 id 형식", acc1.state);
+  tamper8((o) => (o.contracts.active[0].offerId = "bad"), "계약 offerId 형식", acc1.state);
+  tamper8((o) => (o.contracts.active[0].clientId = "zz"), "계약 clientId 알 수 없음", acc1.state);
+  tamper8((o) => (o.contracts.active[0].productId = "hp-200"), "계약 productId 거래처 선호 제품 아님", acc1.state);
+  tamper8((o) => (o.contracts.active[0].quantity = 0), "계약 quantity 범위 밖", acc1.state);
+  tamper8((o) => (o.contracts.active[0].requiredQuality = "S"), "계약 requiredQuality 불일치", acc1.state);
+  tamper8((o) => (o.contracts.active[0].amount = -1), "계약 amount 음수", acc1.state);
+  tamper8((o) => (o.contracts.active[0].penalty = 0), "계약 penalty 0", acc1.state);
+  tamper8((o) => (o.contracts.active[0].acceptedDay = 2), "계약 acceptedDay > 현재 일차", acc1.state);
+  tamper8((o) => (o.contracts.active[0].dueDay = 1), "계약 dueDay < 현재 일차 (이미 기한 초과)", acc1.state);
+  tamper8((o) => (o.contracts.active[0].dueDay = o.contracts.active[0].acceptedDay + 9), "계약 기한 9일 (2~5일 범위 밖)", acc1.state);
+
+  // 10-14. 결정적 동작 (계약 포함 480틱 완전 동일)
+  const det8A = advanceTicks(acc1.state, 480);
+  const det8B = advanceTicks(acc1.state, 480);
+  check(JSON.stringify(det8A) === JSON.stringify(det8B) && isStateFinite(det8A), "결정적 시뮬레이션: 거래처·계약 포함 480틱 완전 동일");
 }
 
 /* ────────────────────────── 결과 ────────────────────────── */

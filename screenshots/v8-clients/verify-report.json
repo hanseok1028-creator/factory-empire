@@ -1,0 +1,416 @@
+{
+  "base": "http://127.0.0.1:3100",
+  "startedAt": "2026-12-31 03:14:00",
+  "checks": [
+    {
+      "name": "[가로] 레이아웃 = landscape · v0.8.0 핸들",
+      "pass": true,
+      "detail": "layout=landscape"
+    },
+    {
+      "name": "[가로] v0.7.0 세이브 마이그레이션: 거래처 5곳 (신뢰도 50 · 장기 false · 완료/실패 0) · penalty 0",
+      "pass": true,
+      "detail": "clients=5 penalty=0"
+    },
+    {
+      "name": "[가로] 마이그레이션: 수주 제안 풀 5건(offer-1~5) · 진행 계약 0 · offerSeq 6 · 기존 자금 ₩43,400,000 유지",
+      "pass": true,
+      "detail": "offers=['offer-1', 'offer-2', 'offer-3', 'offer-4', 'offer-5'] cash=43400000"
+    },
+    {
+      "name": "[가로] 하단 '거래처' 버튼 활성화: 'P10' 예정 배지 없음 · 임박 점 없음 (임박 계약 0)",
+      "pass": true,
+      "detail": "거래처"
+    },
+    {
+      "name": "[가로] 거래처 모달 열림 (data-modal-kind = 거래처)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 거래처 모달 3탭(수주 제안 / 진행 계약 / 거래처 목록) 존재 · 44px 터치 규격",
+      "pass": true,
+      "detail": "{'contacts-tab-offers': 44, 'contacts-tab-active': 44, 'contacts-tab-clients': 44}"
+    },
+    {
+      "name": "[가로] 수주 제안 탭 기본 표시 · 'Phase 10 예정' 잠금 배너 없음 (완전 활성화)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 거래처 요약: 진행 0/3건 · 완료 0건 · 평균 신뢰도 50.0/100 · 누적 위약금 ₩0",
+      "pass": true,
+      "detail": "0 / 3건 / 50.0 / 100"
+    },
+    {
+      "name": "[가로] 제안 카드 offer-1: 세진정밀 · HP-200 10개 · 요구 품질 A · D-2 · ₩360,000 · 위약금 ₩72,000 · 요구 A 충족 ✓",
+      "pass": true,
+      "detail": "세진정밀 정밀 가공 · 중형 ₩360,000 HP-200 유압 하우징 10개 · 요구 품질 A · 납품 기한 D-2 ( 수락일로부터 2일) · 위약금 ₩72,000 현재 품질 A — 요구 A 충족 ✓ 완제품 재고 0/10개 계약 수락"
+    },
+    {
+      "name": "[가로] 제안 카드 offer-2: 넥스트모빌리티 · HB-100 8개 · 요구 B · D-5 · ₩127,000 · 위약금 ₩25,000",
+      "pass": true,
+      "detail": "넥스트모빌리티 전기차·모빌리티 · 소형 ₩127,000 HB-100 정밀 브래킷 8개 · 요구 품질 B · 납품 기한 D-5 ( 수락일로부터 5일) · 위약금 ₩25,000 현재 품질 A — 요구 B 충족 ✓ 완제품 재고 3/8개 계약 수락"
+    },
+    {
+      "name": "[가로] 제안 카드 offer-3: 대한오토모티브 · HB-100 20개 · 요구 A · D-5 · ₩300,000 · 위약금 ₩60,000",
+      "pass": true,
+      "detail": "대한오토모티브 자동차 부품 · 대형 ₩300,000 HB-100 정밀 브래킷 20개 · 요구 품질 A · 납품 기한 D-5 ( 수락일로부터 5일) · 위약금 ₩60,000 현재 품질 A — 요구 A 충족 ✓ 완제품 재고 3/20개 계약 수락"
+    },
+    {
+      "name": "[가로] 계약 수락 버튼 44px · 활성 (진행 0/3)",
+      "pass": true,
+      "detail": "h=44"
+    },
+    {
+      "name": "[가로] 계약 수락 (offer-2): contract-1 · 넥스트모빌리티 HB-100 8개 · 요구 B · 계약금 ₩127,000 · 위약금 ₩25,000 · 기한 6일차",
+      "pass": true,
+      "detail": "{'id': 'contract-1', 'offerId': 'offer-2', 'clientId': 'next', 'productId': 'hb-100', 'quantity': 8, 'requiredQuality': 'B', 'amount': 127000, 'penalty': 25000, 'acceptedDay': 1, 'dueDay': 6}"
+    },
+    {
+      "name": "[가로] 수락 후: 제안 풀에서 offer-2 제거 · 3~5건 자동 보충 · 자금/매출 변동 없음 · 이벤트 로그 '수주 계약 체결'",
+      "pass": true,
+      "detail": "offers=['offer-1', 'offer-3', 'offer-4', 'offer-5']"
+    },
+    {
+      "name": "[가로] 수락 후 요약 카드: 진행 1 / 3건",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 계약 3건 동시 진행: contract-1(넥스트 HB-100 8) · contract-2(세진 HP-200 10) · contract-3(대한 HB-100 20) · 제안 풀 3~5건 유지",
+      "pass": true,
+      "detail": "active=[('contract-1', 'next', 'hb-100', 8), ('contract-2', 'sejin', 'hp-200', 10), ('contract-3', 'daehan', 'hb-100', 20)]"
+    },
+    {
+      "name": "[가로] 최대 3건 제한 UI: 4번째 제안 수락 버튼 모두 비활성 + '최대 3건' 안내",
+      "pass": true,
+      "detail": "enabled=0/3"
+    },
+    {
+      "name": "[가로] 수락 후 요약 카드: 진행 3 / 3건",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 진행 계약 탭: 계약 카드 3건 · D-day 배지 (D-5 / D-2 / D-5)",
+      "pass": true,
+      "detail": "D-5 · 기한 6일차 / D-2 · 기한 3일차"
+    },
+    {
+      "name": "[가로] 납품하기 · 계약 취소 버튼 44px 터치 규격",
+      "pass": true,
+      "detail": "h=44/44"
+    },
+    {
+      "name": "[가로] 계약 카드 contract-1: 넥스트모빌리티 HB-100 8개 · 요구 품질 B · ₩127,000 · 위약금 ₩25,000 · 재고 3/8개 재고 부족 · 품질 A/B 충족",
+      "pass": true,
+      "detail": "넥스트모빌리티 D-5 · 기한 6일차 ₩127,000 HB-100 정밀 브래킷 8개 · 요구 품질 B · 위약금 ₩25,000 완제품 재고 3/8개 — 재고 부족 품질 A/B 충족 납품 시 ₩127,000 입금 · 신뢰도 +8 (+조기 +3) · 신용도 +0.5 납품하기 계약 취소"
+    },
+    {
+      "name": "[가로] 재고 부족(3/8개) 납품 시도 → 거부 토스트 · 계약 3건 유지 · 매출/신뢰도 변동 없음",
+      "pass": true,
+      "detail": "HB-100 완제품 재고 부족 (3/8개) — 생산 후 다시 시도하세요"
+    },
+    {
+      "name": "[가로] 10x 생산: HB-100 완제품 8개 이상 확보 · 계약 유보로 자동 배치 출하 보류 (매출 0 유지)",
+      "pass": true,
+      "detail": "finished=12 rev=0 shipped=0"
+    },
+    {
+      "name": "[가로] 거래처 모달 재오픈: 마지막 탭(진행 계약) 유지",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 재고 확보 후 계약 카드: '납품 가능' 표시 (8/8개 이상)",
+      "pass": true,
+      "detail": "완제품 재고 12/8개 ✓ 납품 가능"
+    },
+    {
+      "name": "[가로] 납품 실행 (contract-1): 계약 완료 · 매출 +₩127,000 · 현금 +₩127,000 · 재고 −8개",
+      "pass": true,
+      "detail": "rev 0→127000 cash 43352000→43479000 finished 12→4"
+    },
+    {
+      "name": "[가로] 품질 충족 + 조기 납품: 넥스트모빌리티 신뢰도 50 → 61 (+8+3) · 완료 1건 · 기업 신용도 70 → 70.5 (+0.5) · 위약금 0",
+      "pass": true,
+      "detail": "trust=61 credit=70.5"
+    },
+    {
+      "name": "[가로] 납품 후 현금 불변식: 현금 = 초기 + 매출 − 비용 + 대출 실행 − 원금 상환",
+      "pass": true,
+      "detail": "cash=43479000 rev=127000 exp=6648000"
+    },
+    {
+      "name": "[가로] 납품 완료 이벤트 로그: '계약 납품 완료' · +₩127,000 · '조기 납품'",
+      "pass": true,
+      "detail": "계약 납품 완료 — 넥스트모빌리티 · HB-100 8개 · ₩127,000 입금 (품질 A ≥ 요구 B · 조기 납품 · 신뢰도 50.0 → 6"
+    },
+    {
+      "name": "[가로] 납품 후 요약: 진행 2 / 3건 · 완료 1건 · 평균 신뢰도 52.2 / 100",
+      "pass": true,
+      "detail": "2 / 3건 / 1건 / 52.2 / 100"
+    },
+    {
+      "name": "[가로] 거래처 목록 탭: 거래처 5곳 카드 (대한오토모티브·세진정밀·한강로보틱스·넥스트모빌리티·동양산업기계)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 거래처 카드: 신뢰도·장기 여부·완료/실패 반영 — 넥스트모빌리티 61.0/100·완료 1건 / 대한오토모티브 50.0/100·장기까지 30 남음",
+      "pass": true,
+      "detail": "넥스트모빌리티 전기차·모빌리티 · 소형 요구 품질 B 장기 거래처까지 신뢰도 19 남음 선호 제품 HB-100 · HE-300 · 완료 1건 · 실패 0건 61.0 / 100"
+    },
+    {
+      "name": "[가로] 거래처 카드: 선호 제품·요구 품질 표시 (한강로보틱스 HE-300 · 요구 품질 S)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 재무 요약: '계약 위약금' 항목 반영 · 현금 불변식 일치 표시",
+      "pass": true,
+      "detail": "✓ 현금 불변식 일치 (기초 + 순현금흐름 = 기말)"
+    },
+    {
+      "name": "[가로] 통계 Phase 8 지표: 완료 계약 1건/실패 0건 · 평균 거래처 신뢰도 52.2/100 · 누적 위약금 ₩0 · 임박 0건",
+      "pass": true,
+      "detail": "완료 계약 / 실패 1건 / 0건 진행 2/3건 · 수주 제안 4건 평균 거래처 신뢰도 52.2 / 100 거래처 5곳 · 장기 거래처 0곳 계약 위약금 (누적) ₩0 기한 초과 0건 · 계약금의 20% 납품 임박 계약 (D-1 이하) 0건 자정 넘기면 위약금·신뢰도 −12"
+    },
+    {
+      "name": "[가로] pageerror 0 · console.error 0",
+      "pass": true,
+      "detail": "console=0 page=0"
+    },
+    {
+      "name": "[복원] 진행 계약 유지: contract-2(세진 HP-200 10 · D-2) · contract-3(대한 HB-100 20) 2건 · 수주 풀 3~5건",
+      "pass": true,
+      "detail": "active=['contract-2', 'contract-3']"
+    },
+    {
+      "name": "[복원] 거래처 신뢰도·완료 계약 유지: 넥스트모빌리티 61.0 · 완료 1건 · 나머지 4곳 50.0",
+      "pass": true,
+      "detail": "trust=61 completed=1"
+    },
+    {
+      "name": "[복원] 납품 매출·현금·신용도 유지: 매출 ₩127,000 · 신용도 70.5 · 위약금 0",
+      "pass": true,
+      "detail": "rev=127000 cash=43479000 credit=70.5"
+    },
+    {
+      "name": "[복원] 거래처 모달: 수주 제안 탭 기본 · 요약 진행 2/3건 · 완료 1건 · 평균 신뢰도 52.2/100 · 4번째 수락 버튼 다시 활성",
+      "pass": true,
+      "detail": "2 / 3건 / 52.2 / 100"
+    },
+    {
+      "name": "[복원] 진행 계약 탭: 2건 카드 · 납품하기 버튼 44px · contract-2 재고 부족(0/10개)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[복원] pageerror 0 · console.error 0",
+      "pass": true,
+      "detail": "console=0 page=0"
+    },
+    {
+      "name": "[임박] 3일차 23:59:45 · 계약 contract-1 (넥스트 HB-100 8개 · D-0 · 계약금 ₩122,000 · 위약금 ₩24,000) · 대한오토모티브 장기 거래처(80)",
+      "pass": true,
+      "detail": "day=3 active={'id': 'contract-1', 'offerId': 'offer-4', 'clientId': 'next', 'productId': 'hb-100', 'quantity': 8, 'requiredQuality': 'B', 'amount': 122000, 'penalty': 24000, 'acceptedDay': 1, 'dueDay': 3}"
+    },
+    {
+      "name": "[임박] 화면 경고 배지 표시: '⏰ 납품 임박 1건 · D-0 — 거래처' · 하단 거래처 점 표시",
+      "pass": true,
+      "detail": "⏰ 납품 임박 1건 · D-0 — 거래처"
+    },
+    {
+      "name": "[임박] 경고 배지 탭 → 거래처 모달 진행 계약 탭 자동 선택 · 'D-0 오늘 마감' 배지 · 납품/취소 44px",
+      "pass": true,
+      "detail": "D-0 오늘 마감 · 기한 3일차"
+    },
+    {
+      "name": "[임박] 장기 거래처(대한오토모티브 80) 제안 금액 +8%: offer-3 ₩300,000 → ₩324,000 · '장기 거래처 +8%' 배지",
+      "pass": true,
+      "detail": "대한오토모티브 자동차 부품 · 대형 장기 거래처 +8% ₩324,000 HB-100 정밀 브래킷 20개 · 요구 품질 A · 납품 기한 D-5 ( 수락일로부터 5일) · 위약금 ₩60,000 현재 품질 A — 요구 A 충족 ✓ 완제품 재고 3/20개 계약 수락"
+    },
+    {
+      "name": "[임박] 4일차 자정 기한 초과 정산: 계약 만료 · 위약금 ₩24,000 차감 (expenseBreakdown.penalty) · 실패 1건",
+      "pass": true,
+      "detail": "day=4 penalty=24000 failed=1"
+    },
+    {
+      "name": "[임박] 기한 초과: 신뢰도 50 → 38 (−12) · 신용도 70 → 68.6 (야간 회복 +0.1 후 −1.5) · 로그 '계약 기한 초과'",
+      "pass": true,
+      "detail": "trust=38 credit=68.6"
+    },
+    {
+      "name": "[임박] 위약금 차감 후 현금 불변식: 현금 = 초기 + 매출 − 비용 (+대출 −상환)",
+      "pass": true,
+      "detail": "cash=42823000 rev=0 exp=7177000"
+    },
+    {
+      "name": "[임박] 정산 후 경고 배지·거래처 점 해제 (임박 계약 0)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[임박] 거래처 요약: 누적 위약금 ₩24,000 · 진행 0/3건 · 완료 0건",
+      "pass": true,
+      "detail": "₩24,000"
+    },
+    {
+      "name": "[임박] 거래처 목록: 넥스트모빌리티 신뢰도 38.0/100 · 실패 1건 · 대한오토모티브 장기 거래처 배지",
+      "pass": true,
+      "detail": "넥스트모빌리티 전기차·모빌리티 · 소형 요구 품질 B 장기 거래처까지 신뢰도 42 남음 선호 제품 HB-100 · HE-300 · 완료 0건 · 실패 1건 38.0 / 100"
+    },
+    {
+      "name": "[임박] 재무 요약: 손익표 '계약 위약금' 행 · '위약금 ₩24,000' · 현금 불변식 일치",
+      "pass": true,
+      "detail": "✓ 현금 불변식 일치 (기초 + 순현금흐름 = 기말)"
+    },
+    {
+      "name": "[임박] 통계 Phase 8: 완료 0건/실패 1건 · 누적 위약금 ₩24,000 · 평균 신뢰도 53.6/100 (대한 80 · 넥스트 38 · 나머지 50) · 납품 임박 0건",
+      "pass": true,
+      "detail": "0건 / 1건 / 53.6 / 100 / ₩24,000"
+    },
+    {
+      "name": "[임박] pageerror 0 · console.error 0",
+      "pass": true,
+      "detail": "console=0 page=0"
+    },
+    {
+      "name": "[변조] contracts.offers[0].penalty = 1 (위약금 20% 불일치) → 세이브 거부 · 새 게임(1일차 · 자금 ₩50,000,000 · 거래처 5곳 · 제안 5건)",
+      "pass": true,
+      "detail": "ticks=1 cash=50000000 penalty=72000"
+    },
+    {
+      "name": "[변조] penalty 변조: pageerror 0 · console.error 0",
+      "pass": true,
+      "detail": "console=0 page=0"
+    },
+    {
+      "name": "[변조] clients[0].trust = 150 → 세이브 거부 · 새 게임(신뢰도 50)",
+      "pass": true,
+      "detail": "trust=50 cash=50000000"
+    },
+    {
+      "name": "[변조] 진행 계약 dueDay = 1 (이미 기한 초과 — 자정 정산 필요) → 세이브 거부 · 새 게임(계약 0 · 자금 ₩50,000,000)",
+      "pass": true,
+      "detail": "ticks=1 cash=50000000 active=0"
+    },
+    {
+      "name": "[변조] dueDay 변조: pageerror 0 · console.error 0",
+      "pass": true,
+      "detail": "console=0 page=0"
+    },
+    {
+      "name": "[세로] 레이아웃 = portrait · v0.7.0 마이그레이션 (거래처 5곳 · 제안 5건)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[세로] 거래처 모달 3탭 · 44px · 수주 제안 5건 카드",
+      "pass": true,
+      "detail": "{'contacts-tab-offers': 44, 'contacts-tab-active': 44, 'contacts-tab-clients': 44}"
+    },
+    {
+      "name": "[세로] 계약 수락 동작: contract-1 · ₩127,000 · 진행 1/3건",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[세로] 진행 계약 탭: 1건 카드 · 납품하기/계약 취소 44px",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[세로] pageerror 0 · console.error 0",
+      "pass": true,
+      "detail": "console=0 page=0"
+    },
+    {
+      "name": "[PC] 레이아웃 = desktop · 좌측 레일 표시 · 가로 오버플로 없음 · 복원된 상태(진행 2건 · 신뢰도 61 · 매출 ₩127,000)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[PC] 하단 바: '거래처' P10 배지 없음 · 'Phase 1~8 구현 · v0.8.0' 표시",
+      "pass": true,
+      "detail": "거래처"
+    },
+    {
+      "name": "[PC] 거래처 모달 폭 760px · 3탭 44px · 수주 제안 탭 (진행 2/3건 · 완료 1건)",
+      "pass": true,
+      "detail": "w=760"
+    },
+    {
+      "name": "[PC] 진행 계약 탭: 2건 카드 (contract-2 세진 HP-200 10개 · contract-3 대한 HB-100 20개) · 납품하기/계약 취소 버튼",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[PC] 거래처 목록 탭: 5곳 카드 · 넥스트모빌리티 61.0/100 · 완료 1건",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[PC] 재무 요약: '계약 위약금' 항목 · 현금 불변식 일치 · 현금 흐름표",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[PC] 통계 모달 Phase 8 지표: 완료 계약 1건/실패 0건 · 평균 신뢰도 52.2/100 · 위약금 ₩0 · 임박 0건",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[PC] pageerror 0 · console.error 0",
+      "pass": true,
+      "detail": "console=0 page=0"
+    },
+    {
+      "name": "프로덕션 서버 종료 확인 (포트 3100 닫힘)",
+      "pass": true,
+      "detail": "port_open=False"
+    }
+  ],
+  "steps": [
+    "프로덕션 서버 시작 (next start -p 3100)…",
+    "서버 준비 완료: http://127.0.0.1:3100",
+    "═══ [1] 모바일 가로 844×390 (1순위) — Phase 8 검증 시작 ═══",
+    "스크린샷 저장: screenshots/v8-clients/mobile-landscape-clients-offers.png",
+    "스크린샷 저장: screenshots/v8-clients/mobile-landscape-clients-active.png",
+    "스크린샷 저장: screenshots/v8-clients/mobile-landscape-clients-list.png",
+    "═══ [2] 새 브라우저 프로세스로 새로고침 복원 검증 ═══",
+    "═══ [3] D-0 임박 경고 · 장기 거래처 +8% · 기한 초과 위약금 정산 검증 ═══",
+    "═══ [4] 변조 세이브 거부 (contracts.offers[].penalty / clients[].trust / active[].dueDay) ═══",
+    "═══ [5] 모바일 세로 390×844 회귀 ═══",
+    "═══ [6] PC 1280×800 회귀 검증 ═══",
+    "스크린샷 저장: screenshots/v8-clients/desktop-phase8.png"
+  ],
+  "console_errors": [],
+  "page_errors": [],
+  "screenshots": [
+    "screenshots/v8-clients/mobile-landscape-clients-offers.png",
+    "screenshots/v8-clients/mobile-landscape-clients-active.png",
+    "screenshots/v8-clients/mobile-landscape-clients-list.png",
+    "screenshots/v8-clients/desktop-phase8.png"
+  ],
+  "metrics": {
+    "landscape_after": {
+      "cash": 43479000,
+      "revenue": 127000,
+      "active": [
+        "contract-2",
+        "contract-3"
+      ],
+      "nextTrust": 61,
+      "credit": 70.5
+    }
+  },
+  "ok": true,
+  "summary": {
+    "passed": 74,
+    "failed": 0,
+    "total": 74
+  }
+}

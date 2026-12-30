@@ -18,6 +18,15 @@ import {
   QUALITY_GRADE_LABEL,
   QUALITY_WINDOW,
 } from "@/lib/sim/economy";
+import {
+  CLIENT_SCALE_LABEL,
+  CONTRACTS,
+  getContractDaysLeft,
+  getContractsSummary,
+  getOfferAmount,
+  getProductFinishedStock,
+  meetsRequiredQuality,
+} from "@/lib/sim/clients";
 import { getBuildingBounds } from "@/lib/sim/layout";
 import type { LayoutMode } from "./TopBar";
 import { formatDurationMinutes, formatNumber, formatSignedWon, formatWon } from "@/lib/sim/format";
@@ -37,7 +46,7 @@ import {
   getUtilization,
 } from "@/lib/sim/selectors";
 import { getDailyPayrollTotal, getStaffSummary } from "@/lib/sim/employees";
-import type { CameraMode, FactoryEmpireState, FinanceOp, GraphicsPreset, SettingsState, Tone } from "@/lib/sim/types";
+import type { CameraMode, ContractsOp, FactoryEmpireState, FinanceOp, GraphicsPreset, SettingsState, Tone } from "@/lib/sim/types";
 import type { SlotMeta } from "@/lib/save/saveManager";
 import { Icon, type IconName } from "./Icons";
 import { ToneChip } from "./LeftMenu";
@@ -46,6 +55,9 @@ export type ModalId = "company" | "finance" | "contacts" | "logistics" | "stats"
 
 /** Phase 7: 재무 모달 탭 */
 export type FinanceTab = "summary" | "loan" | "market";
+
+/** Phase 8: 거래처 모달 탭 */
+export type ContactsTab = "offers" | "active" | "clients";
 
 interface ModalHostProps {
   modal: ModalId;
@@ -65,12 +77,16 @@ interface ModalHostProps {
   financeTab?: FinanceTab;
   onFinanceTab?: (tab: FinanceTab) => void;
   onFinanceOp?: (op: FinanceOp) => void;
+  /** Phase 8: 거래처 모달 탭 상태 · 계약 수락/납품/취소 조작 */
+  contactsTab?: ContactsTab;
+  onContactsTab?: (tab: ContactsTab) => void;
+  onContractsOp?: (op: ContractsOp) => void;
 }
 
 const MODAL_META: Record<ModalId, { title: string; subtitle: string; icon: IconName }> = {
-  company: { title: "기업 관리", subtitle: "한빛정밀 · 기업 현황과 14단계 로드맵 (Phase 1~7 완료)", icon: "company" },
+  company: { title: "기업 관리", subtitle: "한빛정밀 · 기업 현황과 14단계 로드맵 (Phase 1~8 완료)", icon: "company" },
   finance: { title: "재무", subtitle: "손익·현금흐름 · 대출·신용 · 시장·경기 (3탭)", icon: "finance" },
-  contacts: { title: "거래처", subtitle: "기본 판로 현황 + Phase 10 예정 안내", icon: "contacts" },
+  contacts: { title: "거래처", subtitle: "거래처 5곳 · 수주 제안 · 진행 계약 · 납품 (3탭)", icon: "contacts" },
   logistics: { title: "물류", subtitle: "재고 · 도크 현황 + Phase 11 예정 안내", icon: "logistics" },
   stats: { title: "통계", subtitle: "생산 · 설비 · 이벤트 로그", icon: "stats" },
   settings: { title: "설정", subtitle: "카메라 · 저장 슬롯 · 자동 저장 · 그래픽 프리셋 · 소리", icon: "settings" },
@@ -237,7 +253,14 @@ export default function ModalHost(props: ModalHostProps) {
           onFinanceOp={props.onFinanceOp}
         />
       )}
-      {modal === "contacts" && <ContactsContent state={state} />}
+      {modal === "contacts" && (
+        <ContactsContent
+          state={state}
+          tab={props.contactsTab ?? "offers"}
+          onTab={props.onContactsTab ?? (() => undefined)}
+          onContractsOp={props.onContractsOp}
+        />
+      )}
       {modal === "logistics" && <LogisticsContent state={state} />}
       {modal === "stats" && <StatsContent state={state} />}
       {modal === "settings" && <SettingsContent {...props} />}
@@ -302,7 +325,7 @@ function CompanyContent({ state }: { state: FactoryEmpireState }) {
         </Card>
       </div>
 
-      <Card title="개발 로드맵 — 14단계 (Phase 1~7 구현 완료)">
+      <Card title="개발 로드맵 — 14단계 (Phase 1~8 구현 완료)">
         <div className="grid grid-cols-1 gap-1.5 md:grid-cols-2">
           {ROADMAP.map((p) => {
             const done = p.status === "done";
@@ -476,7 +499,11 @@ function FinanceSummaryTab({ state }: { state: FactoryEmpireState }) {
             k="인건비 (급여·채용·교육)"
             v={`누적 ${formatWon(state.company.expenseBreakdown.payroll)} · 일 급여 ${formatWon(getDailyPayrollTotal(state))}/일`}
           />
-          <KV k="대출 이자 · 법인세" v={`이자 ${formatWon(state.company.expenseBreakdown.interest)} · 세금 ${formatWon(state.company.expenseBreakdown.tax)}`} />
+          <KV
+            k="대출 이자 · 법인세 · 계약 위약금"
+            v={`이자 ${formatWon(state.company.expenseBreakdown.interest)} · 세금 ${formatWon(state.company.expenseBreakdown.tax)} · 위약금 ${formatWon(state.company.expenseBreakdown.penalty)}`}
+            tone={state.company.expenseBreakdown.penalty > 0 ? "bad" : undefined}
+          />
         </Card>
         <Card title="최근 재무 이벤트" right={<span className="text-[10px] text-[var(--dim)]">최신 14건</span>}>
           {finEvents.length === 0 ? (
@@ -786,63 +813,314 @@ function FinanceMarketTab({ state }: { state: FactoryEmpireState }) {
   );
 }
 
-/* ────────────────────────── 거래처 ────────────────────────── */
-function ContactsContent({ state }: { state: FactoryEmpireState }) {
-  const prod = getActiveProduct(state);
-  const eff = getEffectiveUnitPrice(state, prod.id);
+/* ────────────────────────── 거래처 (Phase 8: 수주 제안 / 진행 계약 / 거래처 목록 3탭) ────────────────────────── */
+const CONTACTS_TABS: { id: ContactsTab; label: string; testId: string }[] = [
+  { id: "offers", label: "수주 제안", testId: "contacts-tab-offers" },
+  { id: "active", label: "진행 계약", testId: "contacts-tab-active" },
+  { id: "clients", label: "거래처 목록", testId: "contacts-tab-clients" },
+];
+
+function contractDueLabel(left: number): string {
+  if (left < 0) return `기한 초과 D+${-left}`;
+  if (left === 0) return "D-0 오늘 마감";
+  return `D-${left}`;
+}
+
+function ContactsContent({
+  state,
+  tab,
+  onTab,
+  onContractsOp,
+}: {
+  state: FactoryEmpireState;
+  tab: ContactsTab;
+  onTab: (tab: ContactsTab) => void;
+  onContractsOp?: (op: ContractsOp) => void;
+}) {
+  const summary = getContractsSummary(state);
+  const [confirmCancel, setConfirmCancel] = useState<string | null>(null);
+  useEffect(() => {
+    if (!confirmCancel) return;
+    const t = window.setTimeout(() => setConfirmCancel(null), 3500);
+    return () => window.clearTimeout(t);
+  }, [confirmCancel]);
+
+  const counts: Record<ContactsTab, number> = {
+    offers: summary.offerCount,
+    active: summary.activeCount,
+    clients: state.clients.length,
+  };
+  const full = state.contracts.active.length >= CONTRACTS.maxActive;
+  const currentGrade = state.economy.qualityGrade;
+
   return (
-    <div className="space-y-3">
-      <PhaseBanner
-        phase={10}
-        title="거래처 · 계약 · 수주 시스템"
-        desc="거래처별 단가 협상, 납기 계약, 신뢰도·등급, 수주 보드가 추가됩니다. 지금은 기본 판로 1곳으로 자동 출하·정산됩니다."
-      />
-      <Card title="현재 기본 판로 (Phase 2 구현)">
-        <div className="flex flex-col gap-3 rounded-xl bg-black/25 p-3 md:flex-row md:items-center">
-          <div className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-[var(--cyan)]/15 text-[var(--cyan)]">
-            <Icon name="contacts" size={20} />
-          </div>
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2">
-              <span className="text-[13.5px] font-bold">한빛기계상사</span>
-              <span className="rounded-md border border-white/12 bg-white/5 px-1.5 py-0.5 text-[9.5px] font-bold text-[var(--muted)]">기본 거래처</span>
+    <div className="space-y-3" data-testid="contacts-content">
+      <div className="grid grid-cols-3 gap-1.5" role="tablist" aria-label="거래처 탭">
+        {CONTACTS_TABS.map((t) => {
+          const active = tab === t.id;
+          return (
+            <button
+              key={t.id}
+              role="tab"
+              aria-selected={active}
+              data-testid={t.testId}
+              onClick={() => onTab(t.id)}
+              className={`hud-btn relative flex h-11 min-h-[44px] items-center justify-center gap-1.5 rounded-xl border text-[12px] font-bold ${
+                active
+                  ? "border-[var(--amber)]/60 bg-[var(--amber)] text-[#14181d] shadow-[0_0_14px_rgba(245,185,59,0.3)]"
+                  : "border-white/10 bg-black/25 text-[var(--muted)] hover:text-white"
+              }`}
+            >
+              {t.label}
+              <span
+                className={`font-num rounded px-1 text-[10px] font-extrabold ${
+                  active ? "bg-[#14181d]/15 text-[#14181d]" : "bg-white/8 text-[var(--dim)]"
+                }`}
+              >
+                {counts[t.id]}
+              </span>
+              {t.id === "active" && summary.dueSoonCount > 0 && (
+                <span className="animate-blink absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-[var(--bad)]" />
+              )}
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="grid grid-cols-2 gap-2 md:grid-cols-4" data-testid="contacts-summary">
+        <Stat
+          label="진행 계약"
+          value={`${summary.activeCount} / ${summary.maxActive}건`}
+          tone={summary.activeCount >= summary.maxActive ? "amber" : "cyan"}
+          sub={`수주 제안 ${summary.offerCount}건 대기`}
+          testId="contacts-active-count"
+        />
+        <Stat
+          label="완료 계약"
+          value={`${formatNumber(summary.completedTotal)}건`}
+          sub={`기한 초과 실패 ${summary.failedTotal}건`}
+          tone={summary.failedTotal > 0 ? "amber" : "plain"}
+          testId="contacts-completed-count"
+        />
+        <Stat
+          label="평균 거래처 신뢰도"
+          value={`${summary.avgTrust.toFixed(1)} / 100`}
+          sub={`장기 거래처 ${summary.longTermCount}곳 · 신뢰도 80+ 단가 +8%`}
+          testId="contacts-avg-trust"
+        />
+        <Stat
+          label="누적 위약금"
+          value={formatWon(summary.penaltyPaid)}
+          tone={summary.penaltyPaid > 0 ? "bad" : "plain"}
+          sub={`기한 초과 시 계약금의 ${Math.round(CONTRACTS.penaltyRate * 100)}%`}
+          testId="contacts-penalty"
+        />
+      </div>
+
+      {tab === "offers" && (
+        <div className="space-y-2" data-testid="contacts-tab-panel-offers">
+          {full && (
+            <div
+              data-testid="contacts-full-notice"
+              className="rounded-xl border border-[var(--amber)]/45 bg-[var(--amber)]/[0.08] px-3 py-2 text-[11px] font-semibold text-[var(--amber)]"
+            >
+              진행 계약이 최대 {CONTRACTS.maxActive}건입니다 — ‘진행 계약’ 탭에서 납품하거나 취소한 뒤 새 제안을 수락하세요.
             </div>
-            <div className="mt-0.5 text-[11px] text-[var(--muted)]">
-              {prod.code} 완제품 {prod.batchSize}개 배치 단위 자동 출하 · 적용 단가 {formatWon(eff.unitPrice)} (기준 {formatWon(prod.unitPrice)} × 수요 {eff.demandMult.toFixed(2)} × 품질 {eff.grade}) · 배치당 {formatWon(eff.batchRevenue)}
-            </div>
-          </div>
-          <div className="text-right">
-            <div className="text-[10px] text-[var(--dim)]">누적 출하</div>
-            <div className="font-num text-[15px] font-extrabold text-[var(--cyan)]">
-              {state.production.batchesShipped}배치 · {formatNumber(state.production.unitsShipped)}개
-            </div>
-          </div>
+          )}
+          {state.contracts.offers.length === 0 && (
+            <div className="py-6 text-center text-[11.5px] text-[var(--dim)]">대기 중인 수주 제안이 없습니다.</div>
+          )}
+          {state.contracts.offers.map((o) => {
+            const client = state.clients.find((c) => c.id === o.clientId);
+            const prod = PRODUCTS.find((p) => p.id === o.productId);
+            const amount = getOfferAmount(state, o);
+            const qualityOk = meetsRequiredQuality(currentGrade, o.requiredQuality);
+            const stock = getProductFinishedStock(state, o.productId);
+            return (
+              <div key={o.id} data-testid={`offer-card-${o.id}`} className="rounded-xl border border-white/8 bg-black/25 p-3">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[13px] font-extrabold text-[var(--text)]">{client?.name ?? o.clientId}</span>
+                  <ToneChip label={`${client?.industry ?? ""} · ${CLIENT_SCALE_LABEL[client?.scale ?? "중"]}`} tone="neutral" small />
+                  {client?.isLongTerm && (
+                    <span
+                      data-testid={`offer-longterm-${o.id}`}
+                      className="rounded-md border border-[var(--good)]/45 bg-[var(--good)]/12 px-1.5 py-0.5 text-[9.5px] font-bold text-[var(--good)]"
+                    >
+                      장기 거래처 +8%
+                    </span>
+                  )}
+                  <span className="font-num ml-auto text-[15px] font-extrabold text-[var(--cyan)]">{formatWon(amount)}</span>
+                </div>
+                <div className="mt-1 text-[11px] leading-relaxed text-[var(--muted)]">
+                  <b className="text-[var(--text)]">{prod?.code} {prod?.shortName}</b> {o.quantity}개 · 요구 품질{" "}
+                  <b className="text-[var(--text)]">{o.requiredQuality}</b> · 납품 기한 <b className="text-[var(--text)]">D-{o.deadlineDays}</b> (
+                  수락일로부터 {o.deadlineDays}일) · 위약금 <b className="text-[var(--amber-strong)]">{formatWon(o.penalty)}</b>
+                </div>
+                <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10.5px]">
+                  <span className={qualityOk ? "text-[var(--good)]" : "text-[var(--bad)]"}>
+                    현재 품질 {currentGrade} — {qualityOk ? `요구 ${o.requiredQuality} 충족 ✓` : `요구 ${o.requiredQuality} 미달 (−15%·신뢰도 −6)`}
+                  </span>
+                  <span className="text-[var(--dim)]">완제품 재고 {formatNumber(stock)}/{o.quantity}개</span>
+                </div>
+                <button
+                  data-testid={`offer-accept-${o.id}`}
+                  disabled={full || !onContractsOp}
+                  onClick={() => onContractsOp?.({ type: "accept", offerId: o.id })}
+                  className={`hud-btn mt-2 flex h-11 min-h-[44px] w-full items-center justify-center rounded-lg text-[12px] font-bold ${
+                    !full
+                      ? "bg-[var(--amber)] text-[#14181d] hover:bg-[var(--amber-strong)]"
+                      : "border border-white/8 bg-white/5 text-[var(--dim)] opacity-60"
+                  }`}
+                >
+                  {full ? "최대 3건 진행 중 — 수락 불가" : "계약 수락"}
+                </button>
+              </div>
+            );
+          })}
         </div>
-        <div className="mt-2.5 grid grid-cols-2 gap-2 text-[11px] md:grid-cols-3">
-          <div className="rounded-lg bg-black/20 px-2.5 py-2">
-            <div className="text-[10px] text-[var(--dim)]">최근 배치 매출</div>
-            <div className="font-num mt-0.5 font-bold">{formatWon(state.production.lastBatchRevenue)}</div>
-          </div>
-          <div className="rounded-lg bg-black/20 px-2.5 py-2">
-            <div className="text-[10px] text-[var(--dim)]">출하 대기 완제품</div>
-            <div className="font-num mt-0.5 font-bold">{state.inventory.finishedGoods} / {prod.batchSize}개</div>
-          </div>
-          <div className="rounded-lg bg-black/20 px-2.5 py-2">
-            <div className="text-[10px] text-[var(--dim)]">누적 매출</div>
-            <div className="font-num mt-0.5 font-bold text-[var(--cyan)]">{formatWon(state.company.totalRevenue)}</div>
-          </div>
+      )}
+
+      {tab === "active" && (
+        <div className="space-y-2" data-testid="contacts-tab-panel-active">
+          {state.contracts.active.length === 0 && (
+            <div className="rounded-xl border border-dashed border-white/10 bg-white/[0.02] px-3 py-6 text-center text-[11.5px] text-[var(--dim)]">
+              진행 중인 계약이 없습니다. ‘수주 제안’ 탭에서 계약을 수락하세요. (최대 {CONTRACTS.maxActive}건 동시 진행)
+            </div>
+          )}
+          {state.contracts.active.map((c) => {
+            const client = state.clients.find((cl) => cl.id === c.clientId);
+            const prod = PRODUCTS.find((p) => p.id === c.productId);
+            const left = getContractDaysLeft(state, c);
+            const urgent = left <= 1;
+            const qualityOk = meetsRequiredQuality(currentGrade, c.requiredQuality);
+            const stock = getProductFinishedStock(state, c.productId);
+            const enough = stock >= c.quantity;
+            const early = state.clock.day < c.dueDay;
+            const payout = qualityOk ? c.amount : Math.round(c.amount * CONTRACTS.shortfallAmountFactor);
+            const confirming = confirmCancel === c.id;
+            return (
+              <div
+                key={c.id}
+                data-testid={`contract-card-${c.id}`}
+                className={`rounded-xl border p-3 ${
+                  urgent ? "border-[var(--bad)]/45 bg-[var(--bad)]/[0.06]" : "border-white/8 bg-black/25"
+                }`}
+              >
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[13px] font-extrabold text-[var(--text)]">{client?.name ?? c.clientId}</span>
+                  <span
+                    data-testid={`contract-due-${c.id}`}
+                    className={`rounded-md border px-1.5 py-0.5 text-[9.5px] font-bold ${
+                      urgent
+                        ? "border-[var(--bad)]/55 bg-[var(--bad)]/15 text-[var(--bad)]"
+                        : "border-white/12 bg-white/5 text-[var(--muted)]"
+                    }`}
+                  >
+                    {contractDueLabel(left)} · 기한 {c.dueDay}일차
+                  </span>
+                  {client?.isLongTerm && (
+                    <span className="rounded-md border border-[var(--good)]/45 bg-[var(--good)]/12 px-1.5 py-0.5 text-[9.5px] font-bold text-[var(--good)]">
+                      장기 거래처 +8%
+                    </span>
+                  )}
+                  <span className="font-num ml-auto text-[15px] font-extrabold text-[var(--cyan)]">{formatWon(c.amount)}</span>
+                </div>
+                <div className="mt-1 text-[11px] leading-relaxed text-[var(--muted)]">
+                  <b className="text-[var(--text)]">{prod?.code} {prod?.shortName}</b> {c.quantity}개 · 요구 품질{" "}
+                  <b className="text-[var(--text)]">{c.requiredQuality}</b> · 위약금 {formatWon(c.penalty)}
+                </div>
+                <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10.5px]">
+                  <span data-testid={`contract-stock-${c.id}`} className={enough ? "text-[var(--good)]" : "text-[var(--bad)]"}>
+                    완제품 재고 {formatNumber(stock)}/{c.quantity}개 {enough ? "✓ 납품 가능" : "— 재고 부족"}
+                  </span>
+                  <span className={qualityOk ? "text-[var(--good)]" : "text-[var(--bad)]"}>
+                    품질 {currentGrade}/{c.requiredQuality} {qualityOk ? "충족" : "미달"}
+                  </span>
+                  <span className="text-[var(--dim)]">
+                    납품 시 {formatWon(payout)} 입금{qualityOk ? ` · 신뢰도 +${CONTRACTS.deliverTrustGain}${early ? ` (+조기 +${CONTRACTS.earlyTrustBonus})` : ""} · 신용도 +${CONTRACTS.deliverCreditGain}` : ` · −15% 감액 · 신뢰도 −${CONTRACTS.shortfallTrustLoss}`}
+                  </span>
+                </div>
+                <div className="mt-2 grid grid-cols-2 gap-2">
+                  <button
+                    data-testid={`contract-deliver-${c.id}`}
+                    disabled={!onContractsOp}
+                    onClick={() => onContractsOp?.({ type: "deliver", contractId: c.id })}
+                    className={`hud-btn flex h-11 min-h-[44px] items-center justify-center rounded-lg text-[12px] font-bold ${
+                      enough
+                        ? "bg-[var(--good)] text-[#14181d] hover:brightness-110"
+                        : "border border-[var(--good)]/30 bg-[var(--good)]/10 text-[var(--good)]"
+                    }`}
+                  >
+                    납품하기
+                  </button>
+                  <button
+                    data-testid={`contract-cancel-${c.id}`}
+                    disabled={!onContractsOp}
+                    onClick={() => {
+                      if (!confirming) {
+                        setConfirmCancel(c.id);
+                        return;
+                      }
+                      setConfirmCancel(null);
+                      onContractsOp?.({ type: "cancel", contractId: c.id });
+                    }}
+                    className={`hud-btn flex h-11 min-h-[44px] items-center justify-center rounded-lg border text-[12px] font-bold ${
+                      confirming
+                        ? "border-[var(--bad)]/60 bg-[var(--bad)]/15 text-[var(--bad)]"
+                        : "border-white/12 bg-white/5 text-[var(--muted)] hover:text-white"
+                    }`}
+                  >
+                    {confirming ? "한 번 더 누르면 취소" : "계약 취소"}
+                  </button>
+                </div>
+              </div>
+            );
+          })}
         </div>
-      </Card>
-      <Card title="Phase 10에서 추가될 기능 (예정)">
-        <ul className="grid grid-cols-1 gap-1.5 md:grid-cols-2">
-          {["거래처 등급 · 신뢰도 관리", "납기 계약과 위약금", "단가 협상 · 다품종 수주", "신규 거래처 개척", "수주 보드와 생산 계획 연동"].map((t) => (
-            <li key={t} className="flex items-center gap-2 rounded-lg border border-dashed border-white/10 bg-white/[0.02] px-2.5 py-1.5 text-[11px] text-[var(--muted)]">
-              <Icon name="lock" size={12} className="text-[var(--dim)]" />
-              {t}
-            </li>
-          ))}
-        </ul>
-      </Card>
+      )}
+
+      {tab === "clients" && (
+        <div className="space-y-2" data-testid="contacts-tab-panel-clients">
+          {state.clients.map((c) => {
+            const toLongTerm = Math.max(0, CONTRACTS.longTermTrust - c.trust);
+            return (
+              <div key={c.id} data-testid={`client-card-${c.id}`} className="rounded-xl border border-white/8 bg-black/25 p-3">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[13px] font-extrabold text-[var(--text)]">{c.name}</span>
+                  <ToneChip label={`${c.industry} · ${CLIENT_SCALE_LABEL[c.scale]}`} tone="neutral" small />
+                  <ToneChip label={`요구 품질 ${c.requiredQuality}`} tone={c.requiredQuality === "S" ? "warn" : "info"} small />
+                  {c.isLongTerm ? (
+                    <span
+                      data-testid={`client-longterm-${c.id}`}
+                      className="ml-auto rounded-md border border-[var(--good)]/45 bg-[var(--good)]/12 px-1.5 py-0.5 text-[9.5px] font-bold text-[var(--good)]"
+                    >
+                      장기 거래처 · 단가 +8%
+                    </span>
+                  ) : (
+                    <span className="ml-auto text-[10px] text-[var(--dim)]">장기 거래처까지 신뢰도 {toLongTerm.toFixed(0)} 남음</span>
+                  )}
+                </div>
+                <div className="mt-1 text-[10.5px] text-[var(--muted)]">
+                  선호 제품 {c.preferredProducts.map((id) => PRODUCTS.find((p) => p.id === id)?.code ?? id).join(" · ")} · 완료 {c.completedContracts}건 · 실패 {c.failedContracts}건
+                </div>
+                <div className="mt-1.5 flex items-center gap-2">
+                  <div className="min-w-0 flex-1">
+                    <Bar pct={c.trust} tone={c.isLongTerm ? "good" : c.trust >= 60 ? "cyan" : "amber"} />
+                  </div>
+                  <span
+                    data-testid={`client-trust-${c.id}`}
+                    className={`font-num w-[74px] shrink-0 text-right text-[11.5px] font-bold ${
+                      c.isLongTerm ? "text-[var(--good)]" : "text-[var(--text)]"
+                    }`}
+                  >
+                    {c.trust.toFixed(1)} / 100
+                  </span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }
@@ -903,6 +1181,7 @@ function StatsContent({ state }: { state: FactoryEmpireState }) {
     system: "bg-[var(--muted)]",
     info: "bg-[var(--dim)]",
     production: "bg-[var(--good)]",
+    contract: "bg-[var(--amber-strong)]",
   };
   const log = state.eventLog.slice(0, 18);
   return (
@@ -969,6 +1248,35 @@ function StatsContent({ state }: { state: FactoryEmpireState }) {
           sub={`위험 기준: 만족도 20 미만 · 피로 100 지속`}
           tone={getStaffSummary(state).riskCount > 0 ? "bad" : "plain"}
           testId="stats-staff-mood"
+        />
+      </div>
+      <div className="grid grid-cols-2 gap-2 md:grid-cols-4" data-testid="stats-phase8">
+        <Stat
+          label="완료 계약 / 실패"
+          value={`${formatNumber(getContractsSummary(state).completedTotal)}건 / ${formatNumber(getContractsSummary(state).failedTotal)}건`}
+          sub={`진행 ${getContractsSummary(state).activeCount}/${getContractsSummary(state).maxActive}건 · 수주 제안 ${getContractsSummary(state).offerCount}건`}
+          tone="cyan"
+          testId="stats-contracts"
+        />
+        <Stat
+          label="평균 거래처 신뢰도"
+          value={`${getContractsSummary(state).avgTrust.toFixed(1)} / 100`}
+          sub={`거래처 ${state.clients.length}곳 · 장기 거래처 ${getContractsSummary(state).longTermCount}곳`}
+          testId="stats-avg-trust"
+        />
+        <Stat
+          label="계약 위약금 (누적)"
+          value={formatWon(state.company.expenseBreakdown.penalty)}
+          sub={`기한 초과 ${getContractsSummary(state).failedTotal}건 · 계약금의 ${Math.round(CONTRACTS.penaltyRate * 100)}%`}
+          tone={state.company.expenseBreakdown.penalty > 0 ? "bad" : "plain"}
+          testId="stats-penalty"
+        />
+        <Stat
+          label="납품 임박 계약 (D-1 이하)"
+          value={`${getContractsSummary(state).dueSoonCount}건`}
+          sub="자정 넘기면 위약금·신뢰도 −12"
+          tone={getContractsSummary(state).dueSoonCount > 0 ? "bad" : "plain"}
+          testId="stats-due-soon"
         />
       </div>
       <Card title="설비별 실적">
@@ -1287,7 +1595,7 @@ function SettingsContent({
       {/* 게임 정보 */}
       <section className="flex flex-col gap-2 rounded-xl border border-white/8 bg-white/[0.025] p-3.5 md:flex-row md:items-center">
         <div className="flex-1 text-[10.5px] leading-relaxed text-[var(--dim)]">
-          FACTORY EMPIRE v0.7.0 — Phase 1~7 구현 (모바일 우선 가로 UI · 터치 건설·배치 · 부지 확장 · 설비 내구도·고장·정비·업그레이드 · 생산라인·품질·수동 발주 · 직원 채용·교육·승진·배치·급여·해고 · 3D 작업자 NPC · 다품종 3종·품질 등급(S/A/B)·원자재 시세·경기 사이클·은행 대출·신용도·법인세·현금흐름표·파산 위험 경고).<br />
+          FACTORY EMPIRE v0.8.0 — Phase 1~8 구현 (모바일 우선 가로 UI · 터치 건설·배치 · 부지 확장 · 설비 내구도·고장·정비·업그레이드 · 생산라인·품질·수동 발주 · 직원 채용·교육·승진·배치·급여·해고 · 3D 작업자 NPC · 다품종 3종·품질 등급(S/A/B)·원자재 시세·경기 사이클·은행 대출·신용도·법인세·현금흐름표·파산 위험 경고 · 거래처 5곳·수주 계약·납품·신뢰도·장기 거래처·위약금).<br />
           저장 스키마 v1 · 저장 데이터는 브라우저 localStorage에만 보관되며 외부로 전송되지 않습니다.
         </div>
         <button

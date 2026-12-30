@@ -19,11 +19,14 @@ export default function BottomBar({
   isMobile,
   layout,
   activeModal,
+  contactsAlert = false,
   onOpen,
 }: {
   isMobile: boolean;
   layout?: LayoutMode;
   activeModal: BottomMenuId | null;
+  /** Phase 8: D-1 이하 납품 임박 계약이 있으면 거래처 버튼에 점 표시 */
+  contactsAlert?: boolean;
   onOpen: (id: BottomMenuId) => void;
 }) {
   /* 모바일 가로(기본): 슬림 1줄 하단 바 + 하단 안전영역 */
@@ -58,6 +61,13 @@ export default function BottomBar({
                 <span className="leading-none">{m.label}</span>
                 {m.plannedPhase && (
                   <span className="absolute right-1.5 top-1 h-1.5 w-1.5 rounded-full bg-[var(--amber)]/80" title={`Phase ${m.plannedPhase} 예정 기능 포함`} />
+                )}
+                {id === "contacts" && contactsAlert && (
+                  <span
+                    data-testid="bottom-contacts-dot"
+                    className="animate-blink absolute right-1 top-1 h-2 w-2 rounded-full bg-[var(--bad)]"
+                    title="납품 기한 임박 계약이 있습니다"
+                  />
                 )}
               </button>
             );
@@ -94,6 +104,13 @@ export default function BottomBar({
                 <span className="leading-none">{m.label}</span>
                 {m.plannedPhase && (
                   <span className="absolute right-1.5 top-1 h-1.5 w-1.5 rounded-full bg-[var(--amber)]/80" title={`Phase ${m.plannedPhase} 예정 기능 포함`} />
+                )}
+                {id === "contacts" && contactsAlert && (
+                  <span
+                    data-testid="bottom-contacts-dot"
+                    className="animate-blink absolute right-1 top-1 h-2 w-2 rounded-full bg-[var(--bad)]"
+                    title="납품 기한 임박 계약이 있습니다"
+                  />
                 )}
               </button>
             );
@@ -139,13 +156,20 @@ export default function BottomBar({
                   P{m.plannedPhase}
                 </span>
               )}
+              {id === "contacts" && contactsAlert && (
+                <span
+                  data-testid="bottom-contacts-dot"
+                  className="animate-blink ml-0.5 h-2 w-2 rounded-full bg-[var(--bad)]"
+                  title="납품 기한 임박 계약이 있습니다"
+                />
+              )}
             </button>
           );
         })}
       </div>
       <div className="absolute right-4 hidden items-center gap-2 text-[11px] text-[var(--dim)] xl:flex">
         <span className="h-2 w-2 animate-blink rounded-full bg-[var(--good)]" />
-        <span>Phase 1~7 구현 · v0.7.0</span>
+        <span>Phase 1~8 구현 · v0.8.0</span>
       </div>
     </nav>
   );

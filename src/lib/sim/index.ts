@@ -13,4 +13,5 @@ export * from "./construction";
 export * from "./machines";
 export * from "./employees";
 export * from "./economy";
+export * from "./clients";
 export * from "./stateUtils";

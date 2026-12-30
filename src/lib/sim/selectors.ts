@@ -565,6 +565,7 @@ export function getFinanceSummary(s: FactoryEmpireState) {
     { key: "rent", label: "임대료", amount: b.rent },
     { key: "interest", label: "대출 이자", amount: b.interest ?? 0 },
     { key: "tax", label: "법인세 (주간 정산)", amount: b.tax ?? 0 },
+    { key: "penalty", label: "계약 위약금", amount: b.penalty ?? 0 },
     { key: "capital", label: "시설·기계 투자", amount: b.capital ?? 0 },
   ];
   // Phase 7: 현금 흐름표 — 영업(매출−비용) + 재무(대출 실행−원금 상환) = 순현금흐름

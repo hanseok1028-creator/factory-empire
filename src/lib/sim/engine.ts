@@ -1,5 +1,6 @@
 import { ECONOMY, getMachineStage, MACHINE_ECONOMY, TICKS_PER_DAY, TICKS_PER_HOUR, TICKS_PER_MINUTE } from "./constants";
 import { applyMarketDay, getActiveProduct, getEffectiveUnitPrice, recordInspection, tickFinanceDay } from "./economy";
+import { getReservedQuantity, tickContractsDay } from "./clients";
 import {
   getDailyPayrollTotal,
   getEffectiveDefectRate,
@@ -84,6 +85,8 @@ function tickOnce(s: FactoryEmpireState): void {
     }
     // Phase 7: 일일 대출 이자 납부 · 주간 법인세 정산 · 신용도 변동 · 파산 위험 경고
     tickFinanceDay(s);
+    // Phase 8: 거래처 계약 기한 초과 정산 (위약금 · 신뢰도 −12 · 신용도 −1.5) + 제안 풀 보충
+    tickContractsDay(s);
   }
 
   // ── Phase 6: 직원 피로·만족도·효율 갱신 + 매시 상태 판정(휴식·퇴사 위험) ──
@@ -184,7 +187,9 @@ function tickOnce(s: FactoryEmpireState): void {
         s.production.unitsProduced += 1;
 
         // 배치 단위 자동 출하·정산 (Phase 7: 제품별 배치·수요 배율·품질 등급 배율 반영)
-        while (s.inventory.finishedGoods >= prod.batchSize) {
+        // Phase 8: 진행 중 계약이 요구하는 수량은 자동 출하에서 유보하고, 잉여분만 배치 출하한다
+        const reservedQty = getReservedQuantity(s, prod.id);
+        while (s.inventory.finishedGoods >= reservedQty + prod.batchSize) {
           s.inventory.finishedGoods -= prod.batchSize;
           const eff = getEffectiveUnitPrice(s, prod.id);
           const amount = prod.batchSize * eff.unitPrice;
@@ -258,6 +263,7 @@ export function isStateFinite(s: FactoryEmpireState): boolean {
     s.company.expenseBreakdown.payroll,
     s.company.expenseBreakdown.interest,
     s.company.expenseBreakdown.tax,
+    s.company.expenseBreakdown.penalty,
     s.clock.day,
     s.clock.tickOfDay,
     s.clock.elapsedTicks,
@@ -308,6 +314,12 @@ export function isStateFinite(s: FactoryEmpireState): boolean {
     s.finance.totalRepaid,
     s.finance.loanCount,
     ...Object.values(s.productStock),
+    // Phase 8: 거래처 · 계약
+    ...s.clients.flatMap((c) => [c.trust, c.completedContracts, c.failedContracts]),
+    s.contracts.offerSeq,
+    s.contracts.contractSeq,
+    ...s.contracts.offers.flatMap((o) => [o.quantity, o.deadlineDays, o.baseAmount, o.penalty]),
+    ...s.contracts.active.flatMap((a) => [a.quantity, a.amount, a.penalty, a.acceptedDay, a.dueDay]),
   ];
   return nums.every((n) => Number.isFinite(n));
 }

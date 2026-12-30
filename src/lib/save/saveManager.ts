@@ -1,6 +1,10 @@
 import type {
+  ActiveContract,
   ApplicantState,
   CameraMode,
+  ClientState,
+  ContractsState,
+  ContractOffer,
   DepartmentId,
   EconomyState,
   EmployeePayType,
@@ -39,6 +43,14 @@ import {
   createInitialEmployees,
   INITIAL_APPLICANT_SEQ,
 } from "../sim/employees";
+import {
+  calcPenalty,
+  CLIENT_BY_ID,
+  CLIENT_DEFS,
+  CONTRACTS,
+  createInitialClients,
+  createInitialContracts,
+} from "../sim/clients";
 import { getMachineBaseCycleTicks, getMachineBasePowerKw } from "../sim/machines";
 import type { StorageAdapter } from "./storage";
 
@@ -144,6 +156,11 @@ export function validateStateObject(raw: unknown): FactoryEmpireState {
   }
   const interest = (eb.interest as number | undefined) ?? 0;
   const tax = (eb.tax as number | undefined) ?? 0;
+  // Phase 8: v0.7.0 세이브에는 계약 위약금이 없다 → 0으로 마이그레이션
+  if (eb.penalty !== undefined && (!isFiniteNum(eb.penalty) || (eb.penalty as number) < 0)) {
+    return fail("expenseBreakdown.penalty 오류");
+  }
+  const penalty = (eb.penalty as number | undefined) ?? 0;
   if (typeof c.foundedDate !== "string") return fail("foundedDate 누락");
 
   // clock
@@ -544,6 +561,176 @@ export function validateStateObject(raw: unknown): FactoryEmpireState {
     productStock = out;
   }
 
+  /* ── Phase 8: 거래처(clients) · 수주 계약(contracts) ──
+   * v0.7.0 세이브에는 없다 → 거래처 5곳(신뢰도 50) · 결정적 수주 제안 풀 · 진행 계약 0 기본값 보강.
+   * 존재하면 항목별 범위·형식을 엄격히 검증(변조 거부)하고 고정 키 순서로 재구성한다. */
+  let clients: ClientState[];
+  if (raw.clients === undefined) {
+    clients = createInitialClients();
+  } else {
+    if (!Array.isArray(raw.clients)) return fail("clients 형식 오류");
+    if (raw.clients.length !== CLIENT_DEFS.length) return fail(`clients 개수 오류 (${CLIENT_DEFS.length}곳)`);
+    const seenClient = new Set<string>();
+    clients = raw.clients.map((cl, i) => {
+      if (!isObj(cl)) return fail(`clients[${i}] 오류`);
+      if (typeof cl.id !== "string" || seenClient.has(cl.id)) return fail(`clients[${i}].id 오류`);
+      const def = CLIENT_BY_ID[cl.id];
+      if (!def) return fail(`clients[${i}].id 알 수 없는 거래처`);
+      seenClient.add(cl.id);
+      if (cl.name !== def.name) return fail(`clients[${i}].name 오류`);
+      if (cl.industry !== def.industry) return fail(`clients[${i}].industry 오류`);
+      if (cl.scale !== def.scale) return fail(`clients[${i}].scale 오류`);
+      if (!Array.isArray(cl.preferredProducts)) return fail(`clients[${i}].preferredProducts 오류`);
+      if (
+        cl.preferredProducts.length !== def.preferredProducts.length ||
+        cl.preferredProducts.some((p, k) => p !== def.preferredProducts[k])
+      ) {
+        return fail(`clients[${i}].preferredProducts 오류`);
+      }
+      if (cl.requiredQuality !== def.requiredQuality) return fail(`clients[${i}].requiredQuality 오류`);
+      if (!isFiniteNum(cl.trust) || cl.trust < CONTRACTS.trustMin || cl.trust > CONTRACTS.trustMax) {
+        return fail(`clients[${i}].trust 오류 (0~100)`);
+      }
+      if (typeof cl.isLongTerm !== "boolean") return fail(`clients[${i}].isLongTerm 오류`);
+      if (cl.isLongTerm !== cl.trust >= CONTRACTS.longTermTrust) return fail(`clients[${i}].isLongTerm 불일치 (신뢰도 80+)`);
+      if (!isFiniteNum(cl.completedContracts) || !Number.isInteger(cl.completedContracts) || cl.completedContracts < 0 || cl.completedContracts > 1_000_000) {
+        return fail(`clients[${i}].completedContracts 오류`);
+      }
+      if (!isFiniteNum(cl.failedContracts) || !Number.isInteger(cl.failedContracts) || cl.failedContracts < 0 || cl.failedContracts > 1_000_000) {
+        return fail(`clients[${i}].failedContracts 오류`);
+      }
+      return {
+        id: def.id,
+        name: def.name,
+        industry: def.industry,
+        scale: def.scale,
+        preferredProducts: [...def.preferredProducts],
+        requiredQuality: def.requiredQuality,
+        trust: cl.trust,
+        isLongTerm: cl.isLongTerm,
+        completedContracts: cl.completedContracts,
+        failedContracts: cl.failedContracts,
+      } satisfies ClientState;
+    });
+    if (seenClient.size !== CLIENT_DEFS.length) return fail("clients 거래처 누락");
+  }
+
+  let contracts: ContractsState;
+  if (raw.contracts === undefined) {
+    contracts = createInitialContracts();
+  } else {
+    if (!isObj(raw.contracts)) return fail("contracts 형식 오류");
+    const ct = raw.contracts;
+    if (!Array.isArray(ct.offers)) return fail("contracts.offers 형식 오류");
+    if (ct.offers.length < CONTRACTS.poolMin || ct.offers.length > CONTRACTS.poolMax) {
+      return fail(`contracts.offers 개수 오류 (${CONTRACTS.poolMin}~${CONTRACTS.poolMax}건)`);
+    }
+    if (!Array.isArray(ct.active)) return fail("contracts.active 형식 오류");
+    if (ct.active.length > CONTRACTS.maxActive) return fail(`contracts.active 개수 상한 초과 (최대 ${CONTRACTS.maxActive}건)`);
+    if (!isFiniteNum(ct.offerSeq) || !Number.isInteger(ct.offerSeq) || ct.offerSeq < 1 || ct.offerSeq > 1_000_000) {
+      return fail("contracts.offerSeq 오류");
+    }
+    if (!isFiniteNum(ct.contractSeq) || !Number.isInteger(ct.contractSeq) || ct.contractSeq < 1 || ct.contractSeq > 1_000_000) {
+      return fail("contracts.contractSeq 오류");
+    }
+    const offerSeq = ct.offerSeq;
+    const contractSeq = ct.contractSeq;
+    const seenOffer = new Set<string>();
+    const offers: ContractOffer[] = ct.offers.map((o, i) => {
+      if (!isObj(o)) return fail(`contracts.offers[${i}] 오류`);
+      if (typeof o.id !== "string") return fail(`contracts.offers[${i}].id 오류`);
+      const m = /^offer-(\d+)$/.exec(o.id);
+      if (!m || seenOffer.has(o.id)) return fail(`contracts.offers[${i}].id 오류`);
+      seenOffer.add(o.id);
+      const num = Number(m[1]);
+      if (!Number.isInteger(num) || num < 1 || num >= offerSeq) return fail(`contracts.offers[${i}].id 시퀀스 오류`);
+      if (typeof o.clientId !== "string" || !CLIENT_BY_ID[o.clientId]) return fail(`contracts.offers[${i}].clientId 오류`);
+      const def = CLIENT_BY_ID[o.clientId];
+      if (typeof o.productId !== "string" || !getProduct(o.productId)) return fail(`contracts.offers[${i}].productId 오류`);
+      if (!def.preferredProducts.includes(o.productId as ProductId)) return fail(`contracts.offers[${i}].productId 거래처 선호 제품 아님`);
+      const [qMin, qMax] = CONTRACTS.quantityRange[def.scale];
+      if (!isFiniteNum(o.quantity) || !Number.isInteger(o.quantity) || o.quantity < qMin || o.quantity > qMax) {
+        return fail(`contracts.offers[${i}].quantity 오류`);
+      }
+      if (o.requiredQuality !== def.requiredQuality) return fail(`contracts.offers[${i}].requiredQuality 오류`);
+      if (
+        !isFiniteNum(o.deadlineDays) ||
+        !Number.isInteger(o.deadlineDays) ||
+        o.deadlineDays < CONTRACTS.minDeadlineDays ||
+        o.deadlineDays > CONTRACTS.maxDeadlineDays
+      ) {
+        return fail(`contracts.offers[${i}].deadlineDays 오류`);
+      }
+      if (!isFiniteNum(o.baseAmount) || !Number.isInteger(o.baseAmount) || o.baseAmount <= 0 || o.baseAmount > 100_000_000 || o.baseAmount % 1000 !== 0) {
+        return fail(`contracts.offers[${i}].baseAmount 오류`);
+      }
+      if (!isFiniteNum(o.penalty) || o.penalty !== calcPenalty(o.baseAmount)) {
+        return fail(`contracts.offers[${i}].penalty 오류 (기준 금액 × 20%)`);
+      }
+      return {
+        id: o.id,
+        clientId: o.clientId,
+        productId: o.productId as ProductId,
+        quantity: o.quantity,
+        requiredQuality: o.requiredQuality as QualityGrade,
+        deadlineDays: o.deadlineDays,
+        baseAmount: o.baseAmount,
+        penalty: o.penalty,
+      } satisfies ContractOffer;
+    });
+    const seenContract = new Set<string>();
+    const active: ActiveContract[] = ct.active.map((a, i) => {
+      if (!isObj(a)) return fail(`contracts.active[${i}] 오류`);
+      if (typeof a.id !== "string") return fail(`contracts.active[${i}].id 오류`);
+      const m = /^contract-(\d+)$/.exec(a.id);
+      if (!m || seenContract.has(a.id)) return fail(`contracts.active[${i}].id 오류`);
+      seenContract.add(a.id);
+      const num = Number(m[1]);
+      if (!Number.isInteger(num) || num < 1 || num >= contractSeq) return fail(`contracts.active[${i}].id 시퀀스 오류`);
+      if (typeof a.offerId !== "string" || !/^offer-\d+$/.test(a.offerId) || a.offerId.length > 24) {
+        return fail(`contracts.active[${i}].offerId 오류`);
+      }
+      if (typeof a.clientId !== "string" || !CLIENT_BY_ID[a.clientId]) return fail(`contracts.active[${i}].clientId 오류`);
+      const def = CLIENT_BY_ID[a.clientId];
+      if (typeof a.productId !== "string" || !getProduct(a.productId)) return fail(`contracts.active[${i}].productId 오류`);
+      if (!def.preferredProducts.includes(a.productId as ProductId)) return fail(`contracts.active[${i}].productId 거래처 선호 제품 아님`);
+      const [qMin, qMax] = CONTRACTS.quantityRange[def.scale];
+      if (!isFiniteNum(a.quantity) || !Number.isInteger(a.quantity) || a.quantity < qMin || a.quantity > qMax) {
+        return fail(`contracts.active[${i}].quantity 오류`);
+      }
+      if (a.requiredQuality !== def.requiredQuality) return fail(`contracts.active[${i}].requiredQuality 오류`);
+      if (!isFiniteNum(a.amount) || !Number.isInteger(a.amount) || a.amount <= 0 || a.amount > 110_000_000) {
+        return fail(`contracts.active[${i}].amount 오류`);
+      }
+      if (!isFiniteNum(a.penalty) || !Number.isInteger(a.penalty) || a.penalty <= 0 || a.penalty > 100_000_000) {
+        return fail(`contracts.active[${i}].penalty 오류`);
+      }
+      if (!isFiniteNum(a.acceptedDay) || !Number.isInteger(a.acceptedDay) || a.acceptedDay < 1 || a.acceptedDay > clockDay) {
+        return fail(`contracts.active[${i}].acceptedDay 오류`);
+      }
+      if (!isFiniteNum(a.dueDay) || !Number.isInteger(a.dueDay) || a.dueDay < clockDay) {
+        return fail(`contracts.active[${i}].dueDay 오류 (이미 기한 초과 — 자정 정산 필요)`);
+      }
+      const span = a.dueDay - a.acceptedDay;
+      if (span < CONTRACTS.minDeadlineDays || span > CONTRACTS.maxDeadlineDays) {
+        return fail(`contracts.active[${i}].dueDay 기한 오류 (${CONTRACTS.minDeadlineDays}~${CONTRACTS.maxDeadlineDays}일)`);
+      }
+      return {
+        id: a.id,
+        offerId: a.offerId,
+        clientId: a.clientId,
+        productId: a.productId as ProductId,
+        quantity: a.quantity,
+        requiredQuality: a.requiredQuality as QualityGrade,
+        amount: a.amount,
+        penalty: a.penalty,
+        acceptedDay: a.acceptedDay,
+        dueDay: a.dueDay,
+      } satisfies ActiveContract;
+    });
+    contracts = { offers, active, offerSeq, contractSeq };
+  }
+
   return {
     schema: "factory-empire-state",
     version: 1,
@@ -567,6 +754,7 @@ export function validateStateObject(raw: unknown): FactoryEmpireState {
         payroll,
         interest,
         tax,
+        penalty,
       },
     },
     clock: {
@@ -608,6 +796,8 @@ export function validateStateObject(raw: unknown): FactoryEmpireState {
     economy,
     finance,
     productStock,
+    clients,
+    contracts,
   };
 }
 

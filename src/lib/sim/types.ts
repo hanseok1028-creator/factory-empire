@@ -72,6 +72,69 @@ export interface FinanceState {
   loanCount: number;
 }
 
+/* ────────────────────────── Phase 8: 거래처 · 계약 · 납품 ────────────────────────── */
+export type ClientScale = "소" | "중" | "대";
+
+/** Phase 8: B2B 거래처 상태 */
+export interface ClientState {
+  id: string; // 'daehan' | 'sejin' | 'hangang' | 'next' | 'dongyang'
+  name: string;
+  industry: string;
+  scale: ClientScale;
+  /** 선호 제품 (제안 풀에서 이 중 하나가 선택된다) */
+  preferredProducts: ProductId[];
+  /** 요구 품질 등급 (이 등급 이상이어야 전액 납품) */
+  requiredQuality: QualityGrade;
+  /** 신뢰도 0~100 (기본 50) */
+  trust: number;
+  /** 장기 거래처 보너스 (신뢰도 80 이상 → 계약 단가 +8%) */
+  isLongTerm: boolean;
+  completedContracts: number;
+  failedContracts: number;
+}
+
+/** Phase 8: 수주 제안 (결정적 시드 생성 풀) */
+export interface ContractOffer {
+  id: string; // 'offer-1' …
+  clientId: string;
+  productId: ProductId;
+  quantity: number;
+  requiredQuality: QualityGrade;
+  /** 납품 기한 (수락일로부터 일수) */
+  deadlineDays: number;
+  /** 계약 금액 (장기 거래처 +8% 보너스 적용 전 기준 금액) */
+  baseAmount: number;
+  /** 위약금 (기한 초과 시 차감) */
+  penalty: number;
+}
+
+/** Phase 8: 진행 중인 수주 계약 */
+export interface ActiveContract {
+  id: string; // 'contract-1' …
+  offerId: string;
+  clientId: string;
+  productId: ProductId;
+  quantity: number;
+  requiredQuality: QualityGrade;
+  /** 수락 시점에 확정된 계약 금액 (장기 거래처 +8% 포함) */
+  amount: number;
+  /** 기한 초과 시 위약금 */
+  penalty: number;
+  acceptedDay: number;
+  /** 이 날짜까지 납품하면 정상 (다음 날 자정에 초과 처리) */
+  dueDay: number;
+}
+
+/** Phase 8: 수주 제안 풀 · 진행 계약 · 시퀀스 */
+export interface ContractsState {
+  offers: ContractOffer[];
+  active: ActiveContract[];
+  /** 다음 수주 제안 id 번호 */
+  offerSeq: number;
+  /** 다음 계약 id 번호 */
+  contractSeq: number;
+}
+
 /* ────────────────────────── Phase 6: 직원(인사) 시스템 ────────────────────────── */
 export type EmployeeRole = "production" | "quality" | "maintenance" | "office";
 export type EmployeeRank = "사원" | "대리" | "과장" | "팀장";
@@ -203,7 +266,8 @@ export type EventType =
   | "shipment"
   | "finance"
   | "facility"
-  | "production";
+  | "production"
+  | "contract";
 
 export interface EventLogEntry {
   id: number;
@@ -267,6 +331,8 @@ export interface CompanyState {
     interest: number;
     /** Phase 7: 법인세 (주간 간이 정산) */
     tax: number;
+    /** Phase 8: 거래처 계약 기한 초과 위약금 */
+    penalty: number;
   };
 }
 
@@ -380,6 +446,10 @@ export interface FactoryEmpireState {
   finance: FinanceState;
   /** Phase 7: 비활성 제품의 완제품 재고 (활성 제품 재고는 inventory.finishedGoods) */
   productStock: Record<string, number>;
+  /** Phase 8: B2B 거래처 5곳 */
+  clients: ClientState[];
+  /** Phase 8: 수주 제안 풀 · 진행 계약 */
+  contracts: ContractsState;
 }
 
 /** Phase 5: 기계 상세 조작 정보 (수리·업그레이드) */
@@ -466,3 +536,9 @@ export type DetailOpType = "repair" | "upgrade" | "buy-raw" | "toggle-auto-order
 export type FinanceOp =
   | { type: "take-loan"; amount: number }
   | { type: "repay-loan"; amount: number | "full" };
+
+/** Phase 8: 거래처 계약 조작 (수락 · 납품 · 취소) */
+export type ContractsOp =
+  | { type: "accept"; offerId: string }
+  | { type: "deliver"; contractId: string }
+  | { type: "cancel"; contractId: string };
