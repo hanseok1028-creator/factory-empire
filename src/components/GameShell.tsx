@@ -6,6 +6,7 @@ import { SoundManager } from "@/game/sound";
 import { buyRawMaterial, repairMachine, setAutoOrder, toggleMachine, toggleShutter, upgradeMachine } from "@/lib/sim/actions";
 import { demolishStructure, placeStructure, purchaseExpansion } from "@/lib/sim/construction";
 import { GAME_MINUTES_PER_REAL_SECOND, PLACEABLES } from "@/lib/sim/constants";
+import { applyStaffOp, getEmployeeDetail } from "@/lib/sim/employees";
 import { advance } from "@/lib/sim/engine";
 import { formatWon } from "@/lib/sim/format";
 import { createInitialState } from "@/lib/sim/initialState";
@@ -18,12 +19,14 @@ import type {
   GameSpeed,
   PlaceableKind,
   SettingsState,
+  StaffOp,
 } from "@/lib/sim/types";
 import { LocalStorageAdapter, SaveManager, type SlotMeta } from "@/lib/save/index";
 import BottomBar, { type BottomMenuId } from "./ui/BottomBar";
 import BuildBar from "./ui/BuildBar";
 import CameraSwitcher from "./ui/CameraSwitcher";
 import DetailPanel, { type DetailOp } from "./ui/DetailPanel";
+import EmployeeDetail from "./ui/EmployeeDetail";
 import { Icon } from "./ui/Icons";
 import Joystick from "./ui/Joystick";
 import CategoryPanel, { LeftRail, MobileMenuButton, type LeftMenuId } from "./ui/LeftMenu";
@@ -63,6 +66,7 @@ export default function GameShell() {
   const saveRef = useRef<SaveManager | null>(null);
   const soundRef = useRef<SoundManager | null>(null);
   const selectedIdRef = useRef<string | null>(null);
+  const selectedEmpIdRef = useRef<string | null>(null);
   const toastTimer = useRef<number | null>(null);
   const isMobileRef = useRef(false);
   const hydratedRef = useRef(false);
@@ -77,6 +81,7 @@ export default function GameShell() {
   const [snap, setSnap] = useState<FactoryEmpireState | null>(null);
   const [ready, setReady] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedEmpId, setSelectedEmpId] = useState<string | null>(null);
   const [activeMenu, setActiveMenu] = useState<LeftMenuId | null>(null);
   const [activeModal, setActiveModal] = useState<BottomMenuId | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
@@ -126,6 +131,8 @@ export default function GameShell() {
       setSnap(st);
       selectedIdRef.current = null;
       setSelectedId(null);
+      selectedEmpIdRef.current = null;
+      setSelectedEmpId(null);
       buildKindRef.current = null;
       setBuildMode(null);
       setGhost(null);
@@ -242,8 +249,19 @@ export default function GameShell() {
     const sm = new SceneManager(el, {
       getState: () => stateRef.current!,
       onSelect: (id) => {
-        selectedIdRef.current = id;
-        setSelectedId(id);
+        // Phase 6: 직원(3D 작업자, 'emp-N') 선택 → 직원 상세 시트 / 그 외 → 시설 상세
+        if (id && id.startsWith("emp-")) {
+          selectedEmpIdRef.current = id;
+          setSelectedEmpId(id);
+          selectedIdRef.current = null;
+          setSelectedId(null);
+          if (isMobileRef.current) setActiveMenu(null);
+        } else {
+          selectedEmpIdRef.current = null;
+          setSelectedEmpId(null);
+          selectedIdRef.current = id;
+          setSelectedId(id);
+        }
         if (id) getSound().playSelect();
       },
       onUserGesture: () => {
@@ -283,8 +301,8 @@ export default function GameShell() {
 
   useEffect(() => {
     if (!ready) return;
-    sceneRef.current?.setSelected(selectedId);
-  }, [selectedId, ready]);
+    sceneRef.current?.setSelected(selectedEmpId ?? selectedId);
+  }, [selectedId, selectedEmpId, ready]);
 
   useEffect(() => {
     sceneRef.current?.setRunToggle(runToggle);
@@ -341,7 +359,7 @@ export default function GameShell() {
   useEffect(() => {
     const w = window as unknown as { __FACTORY_EMPIRE__?: Record<string, unknown> };
     w.__FACTORY_EMPIRE__ = {
-      version: "0.5.0",
+      version: "0.6.0",
       getState: () => stateRef.current,
       getScene: () => sceneRef.current?.getDebug() ?? null,
       getSound: () => soundRef.current?.getDebug() ?? null,
@@ -360,6 +378,7 @@ export default function GameShell() {
         hydrated: hydratedRef.current,
         ready: readyRef.current,
         selectedId: selectedIdRef.current,
+        selectedEmployeeId: selectedEmpIdRef.current,
         isMobile: isMobileRef.current,
         layout,
         modal: modalRef.current,
@@ -405,6 +424,18 @@ export default function GameShell() {
 
   const handleSelectFacility = useCallback(
     (id: string | null) => {
+      if (id && id.startsWith("emp-")) {
+        // Phase 6: 직원 선택 → 직원 상세 시트
+        selectedEmpIdRef.current = id;
+        setSelectedEmpId(id);
+        selectedIdRef.current = null;
+        setSelectedId(null);
+        getSound().playSelect();
+        if (isMobileRef.current) setActiveMenu(null);
+        return;
+      }
+      selectedEmpIdRef.current = null;
+      setSelectedEmpId(null);
       selectedIdRef.current = id;
       setSelectedId(id);
       if (id) {
@@ -417,12 +448,9 @@ export default function GameShell() {
 
   const handleSelectFromPanel = useCallback(
     (id: string) => {
-      selectedIdRef.current = id;
-      setSelectedId(id);
-      getSound().playSelect();
-      if (isMobileRef.current) setActiveMenu(null);
+      handleSelectFacility(id);
     },
-    [getSound],
+    [handleSelectFacility],
   );
 
   const handleFacilityAction = useCallback(
@@ -514,6 +542,28 @@ export default function GameShell() {
         showToast(nextOn ? "원자재 자동 발주를 켰습니다" : "원자재 자동 발주를 껐습니다 — 수동 발주만 사용", nextOn ? "good" : "warn");
         getSound().playClick();
       }
+    },
+    [commit, getSound, showToast],
+  );
+
+  /* ─────────────── Phase 6: 직원(인사) 조작 핸들러 ─────────────── */
+  const handleStaffOp = useCallback(
+    (op: StaffOp) => {
+      const cur = stateRef.current;
+      if (!cur) return;
+      const res = applyStaffOp(cur, op);
+      if (!res.ok) {
+        showToast(res.reason ?? "인사 조작에 실패했습니다", "warn");
+        getSound().playError();
+        return;
+      }
+      commit(() => res.state);
+      if (op.type === "fire" && selectedEmpIdRef.current === op.employeeId) {
+        selectedEmpIdRef.current = null;
+        setSelectedEmpId(null);
+      }
+      showToast(res.message ?? "완료", "good");
+      getSound().playSuccess();
     },
     [commit, getSound, showToast],
   );
@@ -734,6 +784,8 @@ export default function GameShell() {
     setSnap(st);
     selectedIdRef.current = null;
     setSelectedId(null);
+    selectedEmpIdRef.current = null;
+    setSelectedEmpId(null);
     buildKindRef.current = null;
     setBuildMode(null);
     setGhost(null);
@@ -786,7 +838,10 @@ export default function GameShell() {
         sceneRef.current?.setBuildMode(null);
       } else if (modalRef.current) setActiveModal(null);
       else if (menuRef.current) setActiveMenu(null);
-      else if (selectedIdRef.current) {
+      else if (selectedEmpIdRef.current) {
+        selectedEmpIdRef.current = null;
+        setSelectedEmpId(null);
+      } else if (selectedIdRef.current) {
         selectedIdRef.current = null;
         setSelectedId(null);
       }
@@ -796,6 +851,7 @@ export default function GameShell() {
   }, []);
 
   const detail = snap && selectedId ? getFacilityDetail(snap, selectedId) : null;
+  const empView = snap && selectedEmpId ? getEmployeeDetail(snap, selectedEmpId) : null;
   const brokenMachines = snap ? getBrokenMachines(snap) : [];
   const landscape = layout === "landscape";
   const portrait = layout === "portrait";
@@ -842,6 +898,8 @@ export default function GameShell() {
               onClick={() => {
                 const bm = brokenMachines[0];
                 setActiveMenu(null);
+                selectedEmpIdRef.current = null;
+                setSelectedEmpId(null);
                 selectedIdRef.current = bm.facilityId;
                 setSelectedId(bm.facilityId);
                 getSound().playError();
@@ -927,10 +985,11 @@ export default function GameShell() {
               onStartBuild={handleStartBuild}
               onPurchaseExpansion={handlePurchaseExpansion}
               onDetailOp={handleDetailOp}
+              onStaffOp={handleStaffOp}
             />
           )}
 
-          {detail && !buildMode && (
+          {detail && !buildMode && !empView && (
             <DetailPanel
               state={snap}
               detail={detail}
@@ -939,6 +998,17 @@ export default function GameShell() {
               onClose={() => handleSelectFacility(null)}
               onAction={handleFacilityAction}
               onOp={handleDetailOp}
+            />
+          )}
+
+          {empView && !buildMode && (
+            <EmployeeDetail
+              state={snap}
+              view={empView}
+              isMobile={isMobile}
+              layout={layout}
+              onClose={() => handleSelectFacility(null)}
+              onOp={handleStaffOp}
             />
           )}
 

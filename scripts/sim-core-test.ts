@@ -87,6 +87,31 @@ import {
   getCurrentPowerKw,
   getDailyMaintenanceCost,
   getBrokenMachines,
+  // Phase 6
+  EMPLOYEE_ECONOMY,
+  EMPLOYEE_ROLES,
+  RANKS,
+  PERSONALITIES,
+  createInitialEmployees,
+  createInitialApplicants,
+  generateApplicant,
+  computeEfficiency,
+  getEmployeeDailyPay,
+  getDailyPayrollTotal,
+  getMachineWorkforce,
+  getEffectiveDefectRate,
+  getEmployeeDetail,
+  getStaffSummary,
+  getPromotionCheck,
+  hireApplicant,
+  trainEmployee,
+  promoteEmployee,
+  negotiateSalary,
+  fireEmployee,
+  assignEmployee,
+  transferEmployee,
+  setEmployeeShift,
+  applyStaffOp,
   type FactoryEmpireState,
   type PlaceableKind,
   type Vec3,
@@ -186,7 +211,7 @@ section("1. 초기 기업 데이터 일관성");
   check(md.action?.id === "toggle-machine" && md.statusLabel === "가동 중", "절단기 상세: 상태 '가동 중' + 가동 토글 액션");
   const sh = getFacilityDetail(s, "door-shutter")!;
   check(sh.action?.id === "toggle-shutter" && sh.statusLabel === "닫힘", "셔터 상세: 상태 '닫힘' + 열기 액션");
-  check(ROADMAP.length === 14 && ROADMAP.filter((p) => p.status === "done").length === 5, "14단계 로드맵 · 1~5단계 완료 표기 (Phase 5 완료)");
+  check(ROADMAP.length === 14 && ROADMAP.filter((p) => p.status === "done").length === 6, "14단계 로드맵 · 1~6단계 완료 표기 (Phase 6 완료)");
   check(CAMERA_MODES.length === 3, "카메라 모드 3종 정의");
   const mapStartId = s.machines[0].facilityId;
   check(FACILITIES.some((f) => f.id === mapStartId), "기계 ↔ 시설 카탈로그 연결");
@@ -909,8 +934,8 @@ section("7. Phase 5 — 생산라인·재고·기계 업그레이드/고장/정�
   check(expectedMaint === 54_000 && oneDay.company.expenseBreakdown.maintenance === expectedMaint, `자정 유지보수비 1일분 ${formatWon(expectedMaint)} 부과 (절단 30,000 + 조립 24,000)`);
   const eb = oneDay.company.expenseBreakdown;
   check(
-    approx(oneDay.company.totalExpenses, eb.material + eb.processing + eb.assembly + eb.utilities + eb.rent + eb.capital + eb.power + eb.maintenance, 1e-6),
-    "1일 후 총비용 = 세부 비용 합계 (전력·유지보수 포함)",
+    approx(oneDay.company.totalExpenses, eb.material + eb.processing + eb.assembly + eb.utilities + eb.rent + eb.capital + eb.power + eb.maintenance + eb.payroll, 1e-6),
+    "1일 후 총비용 = 세부 비용 합계 (전력·유지보수·인건비 포함)",
   );
   check(oneDay.company.cash === INITIAL_CASH + oneDay.company.totalRevenue - oneDay.company.totalExpenses && isStateFinite(oneDay), "1일 경과 후 현금 불변식·수치 유한");
   check(oneDay.production.powerKwh > oneHour.production.powerKwh, "전력 소비량 지속 누적");
@@ -1004,6 +1029,332 @@ section("7. Phase 5 — 생산라인·재고·기계 업그레이드/고장/정�
   tamper5((o) => (o.inventory.autoOrder = "on"), "autoOrder 문자열");
   tamper5((o) => (o.production.defects = -1), "defects 음수");
   tamper5((o) => (o.company.expenseBreakdown.maintenance = -10), "maintenance 음수");
+}
+
+/* ────────────────────────── 8. Phase 6 — 직원(인사)·3D 작업자·급여 정산·마이그레이션 ────────────────────────── */
+section("8. Phase 6 — 직원 채용·교육·승진·배치·기계 효과·급여 정산·퇴사·마이그레이션");
+{
+  const s0 = createInitialState();
+  const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
+
+  // 8-1. 초기 직원 2명 · 지원자 풀 4명
+  check(
+    s0.employees.length === 2 && s0.employees[0].id === "emp-1" && s0.employees[0].role === "production" && s0.employees[0].department === "production" && s0.employees[0].rank === "사원" && s0.employees[0].salary === 120_000 && s0.employees[0].payType === "daily",
+    "초기 직원 1: 생산직·생산부·사원·일급 ₩120,000",
+  );
+  check(
+    s0.employees[1].id === "emp-2" && s0.employees[1].role === "quality" && s0.employees[1].department === "quality" && s0.employees[1].salary === 135_000,
+    "초기 직원 2: 품질검사·품질관리부·일급 ₩135,000",
+  );
+  check(
+    s0.employees.every((e) => e.efficiency >= 0.7 && e.efficiency <= 1.4 && e.assignedMachineId === null && e.skill >= 0 && e.skill <= 100 && e.satisfaction >= 0 && e.satisfaction <= 100 && e.fatigue >= 0 && e.fatigue <= 100),
+    "초기 직원 능력치 범위: 효율 0.7~1.4 · 숙련/만족/피로 0~100 · 기계 미배정",
+  );
+  check(getDailyPayrollTotal(s0) === 255_000 && s0.company.expenseBreakdown.payroll === 0, "초기 일 급여 합계 ₩255,000 · 초기 인건비 누적 0");
+  check(
+    s0.applicants.length === 4 && s0.applicants.map((a) => a.id).join(",") === "app-1,app-2,app-3,app-4" && s0.applicantSeq === 4,
+    "초기 지원자 풀 4명 (app-1~app-4) · applicantSeq 4",
+  );
+  check(
+    JSON.stringify(generateApplicant(2)) === JSON.stringify(s0.applicants[1]) && JSON.stringify(generateApplicant(77)) === JSON.stringify(generateApplicant(77)),
+    "지원자 결정적 시드 생성 (같은 seq → 항상 동일)",
+  );
+  const sum0 = getStaffSummary(s0);
+  check(
+    sum0.count === 2 && sum0.byDepartment.production === 1 && sum0.byDepartment.quality === 1 && Math.abs(sum0.avgSkill - 46) < 1e-6 && Math.abs(sum0.avgSatisfaction - 71) < 1e-6,
+    "직원 요약: 2명 · 생산부 1 · 품질관리부 1 · 평균 숙련 46 · 평균 만족 71",
+  );
+
+  // 8-2. v0.5.0 세이브 마이그레이션
+  const legacy6 = clone(s0) as Record<string, any>;
+  delete legacy6.employees;
+  delete legacy6.applicants;
+  delete legacy6.applicantSeq;
+  delete legacy6.company.expenseBreakdown.payroll;
+  let mig6: FactoryEmpireState | null = null;
+  let mig6Ok = false;
+  try {
+    mig6 = validateStateObject(legacy6);
+    mig6Ok = true;
+  } catch {
+    mig6Ok = false;
+  }
+  check(mig6Ok && !!mig6, "v0.5.0 세이브(직원 필드 없음) 정상 마이그레이션");
+  check(
+    !!mig6 && mig6.employees.length === 2 && mig6.employees[0].id === "emp-1" && mig6.applicants.length === 4 && mig6.applicantSeq === 4 && mig6.company.expenseBreakdown.payroll === 0,
+    "마이그레이션: 초기 직원 2명 · 지원자 풀 4명 · applicantSeq 4 · payroll 0 보강",
+  );
+  const mig6Run = advanceTicks(mig6!, 40);
+  check(mig6Run.clock.elapsedTicks === 40 && isStateFinite(mig6Run), "마이그레이션된 상태에서 진행 정상 · 수치 유한");
+  const mig6Store = new MemoryStorageAdapter();
+  const mgr6 = new SaveManager(mig6Store, () => 1_800_000_000_020);
+  const legacy6Txt = JSON.stringify({ format: SAVE_FORMAT, version: 1, savedAt: 1, state: legacy6 });
+  const imported6 = mgr6.importJSON(legacy6Txt);
+  check(imported6.employees.length === 2 && imported6.applicants.length === 4 && imported6.company.expenseBreakdown.payroll === 0, "v0.5.0 JSON 파일 불러오기도 마이그레이션");
+
+  // 저장 → 불러오기 JSON 완전 일치 (직원·지원자 포함)
+  const storeRt = new MemoryStorageAdapter();
+  const mgrRt = new SaveManager(storeRt, () => 1_800_000_000_021);
+  mgrRt.saveToSlot(1, s0);
+  const loadedRt = mgrRt.loadFromSlot(1)!;
+  check(JSON.stringify(loadedRt) === JSON.stringify(s0), "직원·지원자 포함 저장 → 불러오기 JSON 완전 동일");
+
+  // 8-3. 변조 거부 — Phase 6 필드
+  const tamper6 = (mut: (o: Record<string, any>) => void, name: string) => {
+    const obj = clone(s0) as Record<string, any>;
+    mut(obj);
+    let threw = false;
+    try {
+      validateStateObject(obj);
+    } catch {
+      threw = true;
+    }
+    check(threw, `Phase 6 변조 거부: ${name}`);
+  };
+  tamper6((o) => (o.employees = "none"), "employees 형식");
+  tamper6((o) => (o.employees[0].skill = 150), "skill 범위 밖");
+  tamper6((o) => (o.employees[0].satisfaction = -5), "satisfaction 음수");
+  tamper6((o) => (o.employees[0].fatigue = 200), "fatigue 범위 밖");
+  tamper6((o) => (o.employees[0].salary = -1), "salary 음수");
+  tamper6((o) => (o.employees[0].efficiency = 3), "efficiency 범위 밖");
+  tamper6((o) => (o.employees[0].role = "chef"), "role 값");
+  tamper6((o) => (o.employees[0].rank = "회장"), "rank 값");
+  tamper6((o) => (o.employees[0].personality = "무술"), "personality 값");
+  tamper6((o) => (o.employees[0].shift = "night2"), "shift 값");
+  tamper6((o) => (o.employees[0].assignedMachineId = "no-such-machine"), "존재하지 않는 기계 배정");
+  tamper6((o) => (o.employees[1].id = o.employees[0].id), "employee id 중복");
+  tamper6((o) => (o.applicants[0].expectedSalary = -10), "applicant expectedSalary 음수");
+  tamper6((o) => (o.applicants[1].id = o.applicants[0].id), "applicant id 중복");
+  tamper6((o) => (o.applicants = "pool"), "applicants 형식");
+  tamper6((o) => (o.applicantSeq = -1), "applicantSeq 음수");
+  tamper6((o) => (o.company.expenseBreakdown.payroll = -100), "payroll 음수");
+
+  // 8-4. 채용 — 지원자 풀에서 실제 채용 (계약금 차감 · 지원자 자동 충원)
+  const app0 = s0.applicants[0];
+  const hired = hireApplicant(s0, app0.id);
+  check(hired.ok && hired.state.employees.length === 3 && hired.cost === app0.signingBonus, "채용: 직원 3명 · 계약금 = 지원자 signingBonus");
+  const newEmp = hired.state.employees[2];
+  check(
+    newEmp.id === "emp-3" && newEmp.name === app0.name && newEmp.salary === app0.expectedSalary && newEmp.payType === app0.payType && newEmp.skill === app0.skill && newEmp.rank === app0.rank && newEmp.satisfaction === 70 && newEmp.fatigue === 5 && newEmp.assignedMachineId === null,
+    "채용 직원: 지원자 정보 이전 · 만족도 70 · 피로 5 · 미배정",
+  );
+  check(
+    hired.state.company.cash === s0.company.cash - app0.signingBonus && hired.state.company.expenseBreakdown.payroll === app0.signingBonus && hired.state.company.totalExpenses === app0.signingBonus,
+    "채용 계약금: 자금 차감 · 인건비(payroll) 기록",
+  );
+  check(
+    hired.state.applicants.length === 4 && !hired.state.applicants.some((a) => a.id === app0.id) && hired.state.applicants.some((a) => a.id === "app-5") && hired.state.applicantSeq === 5,
+    "채용 후 지원자 풀: 4명 유지 · 새 지원자 app-5 결정적 충원",
+  );
+  check(Boolean(hired.state.eventLog[0]?.message.includes("채용 완료")), "채용 이벤트 로그 기록");
+  check(!hireApplicant(s0, "app-999").ok, "없는 지원자 채용 거부");
+  check(!hireApplicant({ ...s0, company: { ...s0.company, cash: 1000 } }, app0.id).ok, "자금 부족 시 채용 거부");
+
+  // 8-5. 교육 — 실제 자금 차감 · 숙련도 +12 · 만족도 +5
+  const tr1 = trainEmployee(s0, "emp-1");
+  check(
+    tr1.ok && tr1.cost === EMPLOYEE_ECONOMY.trainingCost && tr1.state.company.cash === s0.company.cash - 150_000 && tr1.state.company.expenseBreakdown.payroll === 150_000,
+    "교육: ₩150,000 자금 차감 · 인건비 기록",
+  );
+  check(
+    tr1.state.employees[0].skill === 54 && tr1.state.employees[0].satisfaction === 77 && tr1.state.employees[0].efficiency > s0.employees[0].efficiency,
+    "교육 효과: 숙련도 42→54 · 만족도 72→77 · 효율 상승",
+  );
+  check(!trainEmployee({ ...s0, company: { ...s0.company, cash: 1000 } }, "emp-1").ok, "자금 부족 시 교육 거부");
+  const maxed = { ...s0, employees: s0.employees.map((e, i) => (i === 0 ? { ...e, skill: 100 } : e)) };
+  check(!trainEmployee(maxed, "emp-1").ok, "숙련도 100(최대) 교육 거부");
+
+  // 8-6. 승진 — 조건 미충족 거부 → 조건 충족 시 직급↑·급여↑·효율↑
+  check(!promoteEmployee(s0, "emp-1").ok, "승진 조건 미충족(숙련 42 < 55) 거부");
+  const tr2 = trainEmployee(tr1.state, "emp-1");
+  check(tr2.ok && tr2.state.employees[0].skill === 66 && tr2.state.employees[0].satisfaction === 82, "2차 교육: 숙련도 66 · 만족도 82");
+  const chkReady = getPromotionCheck(tr2.state.employees[0]);
+  check(chkReady.ready && chkReady.nextRank === "대리" && chkReady.skillNeed === 55 && chkReady.expNeed === 12, "승진 조건 충족: 숙련 66≥55 · 경력 18≥12개월");
+  const beforePromoEff = tr2.state.employees[0].efficiency;
+  const promo = promoteEmployee(tr2.state, "emp-1");
+  check(
+    promo.ok && promo.state.employees[0].rank === "대리" && promo.state.employees[0].salary === 138_000 && promo.state.employees[0].satisfaction === 90 && promo.state.employees[0].efficiency > beforePromoEff,
+    "승진: 사원→대리 · 급여 ₩120,000→₩138,000(×1.15) · 만족도 90 · 효율 상승",
+  );
+  const chkNext = getPromotionCheck(promo.state.employees[0]);
+  check(!chkNext.ready && chkNext.nextRank === "과장" && chkNext.skillNeed === 72 && chkNext.expNeed === 30, "승진 후 다음 조건: 과장 · 숙련 72 · 경력 30개월");
+  const topRank = getPromotionCheck({ rank: "팀장", skill: 100, experience: 200 });
+  check(!topRank.ready && topRank.nextRank === null, "팀장은 최고 직급 — 승진 불가");
+  check(!promoteEmployee({ ...s0, employees: s0.employees.map((e, i) => (i === 0 ? { ...e, rank: "팀장" as const, skill: 100, experience: 200 } : e)) }, "emp-1").ok, "팀장 승진 시도 거부");
+
+  // 8-7. 기계 배치 → 실제 생산 속도·불량률·마모 반영
+  const baseWf = getMachineWorkforce(s0, "cutter-1");
+  check(baseWf.count === 0 && baseWf.speedFactor === 1 && baseWf.defectMultiplier === 1 && baseWf.wearMultiplier === 1, "미배정 기계: 인력 효과 없음 (모두 1.0)");
+  const asg = assignEmployee(s0, "emp-1", "cutter-1");
+  check(asg.ok && asg.state.employees[0].assignedMachineId === "cutter-1" && asg.state.employees[0].status === "working", "배치: emp-1 → CNC 절단기 #1 · 상태 근무중(08시)");
+  const wfC = getMachineWorkforce(asg.state, "cutter-1");
+  check(wfC.count === 1 && wfC.names[0] === "김민수", "배치 기계 인력: 1명(김민수)");
+  check(
+    approx(wfC.speedFactor, 1 + (s0.employees[0].efficiency - 0.85) * 0.6, 1e-3) && wfC.speedFactor > 1 && approx(wfC.defectMultiplier, 1.15 - 42 * 0.0055, 1e-3) && wfC.defectMultiplier < 1 && approx(wfC.wearMultiplier, 1.22 - 42 * 0.0045, 1e-3) && wfC.wearMultiplier < 1.05,
+    `인력 계수: 속도 ×${wfC.speedFactor} · 불량 ×${wfC.defectMultiplier} · 마모 ×${wfC.wearMultiplier}`,
+  );
+  const base480 = advanceTicks(s0, 480);
+  const work480 = advanceTicks(asg.state, 480);
+  check(
+    work480.machines[0].unitsDone > base480.machines[0].unitsDone,
+    `숙련 직원 배치 → 절단기 생산 속도 향상 (${base480.machines[0].unitsDone} → ${work480.machines[0].unitsDone}개/480틱)`,
+  );
+  check(
+    work480.machines[0].durability < base480.machines[0].durability && approx(100 - work480.machines[0].durability, 480 * MACHINE_ECONOMY.wearPerTick * wfC.wearMultiplier, 0.01),
+    `배치 → 내구도 마모 감소율 반영 (${(100 - base480.machines[0].durability).toFixed(3)} → ${(100 - work480.machines[0].durability).toFixed(3)}%p)`,
+  );
+  check(
+    work480.company.cash === INITIAL_CASH + work480.company.totalRevenue - work480.company.totalExpenses,
+    "배치 가동 480틱 후에도 현금 불변식 유지",
+  );
+  const asgQ = assignEmployee(s0, "emp-2", "assembler-1");
+  const baseDef = getDefectRate(s0.machines[1]);
+  const effDef = getEffectiveDefectRate(asgQ.state, s0.machines[1]);
+  check(approx(effDef, baseDef * (1.15 - 50 * 0.0055), 1e-6) && effDef < baseDef, `품질 직원 배치 → 조립기 불량률 ${(baseDef * 100).toFixed(2)}% → ${(effDef * 100).toFixed(2)}%`);
+  const asmDet = getFacilityDetail(asgQ.state, "machine-assembler-1")!;
+  check(
+    !!asmDet.machineOps && asmDet.machineOps.workforce.count === 1 && asmDet.machineOps.workforce.names[0] === "박지훈" && approx(asmDet.machineOps.defectRate, effDef, 1e-6) && asmDet.runtime.some((r) => r.label === "담당 작업자") && asmDet.runtime.some((r) => r.label === "인력 효과"),
+    "조립기 상세: 담당 작업자·인력 효과·실효 불량률 반영",
+  );
+  const tiredState: FactoryEmpireState = { ...asg.state, employees: asg.state.employees.map((e) => (e.id === "emp-1" ? { ...e, fatigue: 92 } : e)) };
+  const wfTired = getMachineWorkforce(tiredState, "cutter-1");
+  check(
+    wfTired.count === 1 && wfTired.avgEfficiency < wfC.avgEfficiency && wfTired.speedFactor < wfC.speedFactor,
+    `피로도 92 → 효율·속도 하락 (×${wfC.speedFactor} → ×${wfTired.speedFactor})`,
+  );
+  const hiSkill: FactoryEmpireState = { ...s0, employees: s0.employees.map((e) => (e.id === "emp-1" ? { ...e, skill: 90, assignedMachineId: "cutter-1", status: "working" as const } : e)) };
+  const loSkill: FactoryEmpireState = { ...s0, employees: s0.employees.map((e) => (e.id === "emp-1" ? { ...e, skill: 20, assignedMachineId: "cutter-1", status: "working" as const } : e)) };
+  const wfHi = getMachineWorkforce(hiSkill, "cutter-1");
+  const wfLo = getMachineWorkforce(loSkill, "cutter-1");
+  check(
+    wfHi.speedFactor > wfLo.speedFactor && wfHi.defectMultiplier < wfLo.defectMultiplier && wfHi.wearMultiplier < wfLo.wearMultiplier,
+    `고숙련(90) vs 저숙련(20): 속도 ${wfHi.speedFactor}>${wfLo.speedFactor} · 불량 ${wfHi.defectMultiplier}<${wfLo.defectMultiplier} · 마모 ${wfHi.wearMultiplier}<${wfLo.wearMultiplier}`,
+  );
+  const un = assignEmployee(asg.state, "emp-1", null);
+  check(un.ok && un.state.employees[0].assignedMachineId === null && un.state.employees[0].status === "idle" && getMachineWorkforce(un.state, "cutter-1").count === 0, "배정 해제 → 대기 · 인력 효과 해제");
+  check(!assignEmployee(s0, "emp-1", "no-such-machine").ok, "없는 기계 배치 거부");
+  check(computeEfficiency({ skill: 100, rank: "팀장", satisfaction: 100, fatigue: 0, personality: "성실" }) === EMPLOYEE_ECONOMY.efficiencyMax && computeEfficiency({ skill: 0, rank: "사원", satisfaction: 0, fatigue: 100, personality: "까다로움" }) === EMPLOYEE_ECONOMY.efficiencyMin, "효율 경계 0.7 ~ 1.4 클램프");
+
+  // 8-8. 부서 이동 · 교대
+  const dept = transferEmployee(s0, "emp-1", "maintenance");
+  check(dept.ok && dept.state.employees[0].department === "maintenance" && dept.state.employees[0].role === "maintenance", "부서 이동: 생산부 → 설비보전 (직무도 설비정비로 변경)");
+  check(!transferEmployee(s0, "emp-1", "production").ok, "같은 부서 이동 거부");
+  const shiftNight = setEmployeeShift(s0, "emp-2", "night");
+  check(shiftNight.ok && shiftNight.state.employees[1].shift === "night" && shiftNight.state.employees[1].status === "resting", "교대 변경: emp-2 야간 → 08시 현재 휴식중");
+  const at22: FactoryEmpireState = { ...shiftNight.state, clock: { ...shiftNight.state.clock, tickOfDay: 21 * 240 } };
+  const after22 = advanceTicks(at22, 240);
+  check(after22.clock.tickOfDay === 22 * 240 && after22.employees[1].status === "idle" && after22.employees[0].status === "resting", "22시: 야간 직원 근무 시간(대기) · 주간 직원 휴식중");
+  const shiftRest = setEmployeeShift(s0, "emp-2", "rest");
+  check(shiftRest.ok && shiftRest.state.employees[1].status === "resting", "교대 휴식 → 휴식중");
+
+  // 8-9. 피로도 · 휴게실 휴식 · 만족도
+  const work4h = advanceTicks(s0, 4 * 240);
+  check(
+    approx(work4h.employees[0].fatigue, 8 + 4 * EMPLOYEE_ECONOMY.fatiguePerHourIdle, 1e-6) && work4h.employees[0].fatigue > s0.employees[0].fatigue,
+    `대기 4시간 → 피로도 ${s0.employees[0].fatigue} → ${work4h.employees[0].fatigue.toFixed(1)}`,
+  );
+  const asg4h = advanceTicks(asg.state, 4 * 240);
+  check(
+    approx(asg4h.employees[0].fatigue, 8 + 4 * EMPLOYEE_ECONOMY.fatiguePerHourWork, 1e-6),
+    `기계 배치 근무 4시간 → 피로도 ${asg4h.employees[0].fatigue.toFixed(1)} (시간당 +7.5)`,
+  );
+  const nearBreak: FactoryEmpireState = { ...asg.state, employees: asg.state.employees.map((e) => (e.id === "emp-1" ? { ...e, fatigue: 84.5 } : e)) };
+  const afterBreak1 = advanceTicks(nearBreak, 240);
+  check(afterBreak1.employees[0].onBreak === true && afterBreak1.employees[0].status === "resting" && afterBreak1.employees[0].fatigue > 85, `피로 85 이상 → 휴게실 휴식 (${afterBreak1.employees[0].fatigue.toFixed(1)}% · ${afterBreak1.employees[0].status})`);
+  const rec1 = advanceTicks(afterBreak1, 240);
+  check(rec1.employees[0].fatigue < afterBreak1.employees[0].fatigue, `휴게실 휴식 중 피로도 감소 (${afterBreak1.employees[0].fatigue.toFixed(1)} → ${rec1.employees[0].fatigue.toFixed(1)})`);
+  check(rec1.employees[0].status === "resting" && getMachineWorkforce(rec1, "cutter-1").count === 0, "휴식 중에는 기계 인력 효과 없음");
+  const lowFat: FactoryEmpireState = { ...afterBreak1, employees: afterBreak1.employees.map((e) => (e.id === "emp-1" ? { ...e, fatigue: 50.5 } : e)) };
+  const backToWork = advanceTicks(lowFat, 240);
+  check(backToWork.employees[0].onBreak === false && backToWork.employees[0].status === "working", "피로 50 이하 회복 → 현장 복귀(근무중)");
+  check(afterBreak1.eventLog.some((e) => e.message.includes("휴게실")), "휴게실 이동 이벤트 로그 기록");
+  const satUp = advanceTicks(s0, 4 * 240);
+  check(satUp.employees[0].satisfaction > s0.employees[0].satisfaction, "근무 4시간 동안 만족도 소폭 상승 (정상 급여)");
+  const underpaid: FactoryEmpireState = { ...s0, employees: s0.employees.map((e) => (e.id === "emp-1" ? { ...e, salary: 80_000 } : e)) };
+  const underRun = advanceTicks(underpaid, 8 * 240);
+  check(underRun.employees[0].satisfaction < underpaid.employees[0].satisfaction, "저임금(희망 일급 미만) → 만족도 하락");
+
+  // 8-10. 일일 급여 정산 · 현금 불변식
+  const day1 = advanceTicks(s0, 5760);
+  const ebD = day1.company.expenseBreakdown;
+  check(day1.clock.day === 2 && ebD.payroll === 255_000, `자정 일일 급여 정산: 2명 합계 ₩255,000 (실제 ₩${ebD.payroll.toLocaleString()})`);
+  check(
+    approx(day1.company.totalExpenses, ebD.material + ebD.processing + ebD.assembly + ebD.utilities + ebD.rent + ebD.capital + ebD.power + ebD.maintenance + ebD.payroll, 1e-6) &&
+      day1.company.cash === INITIAL_CASH + day1.company.totalRevenue - day1.company.totalExpenses,
+    "1일 정산 후 총비용 = 세부 합계(인건비 포함) · 현금 불변식",
+  );
+  check(day1.eventLog.some((e) => e.message.includes("일일 정산")), "급여 정산 이벤트 로그 기록");
+  check(day1.employees.length === 2 && day1.employees.every((e) => e.dangerHours === 0), "1일 경과 — 자발 퇴사 없음 · 위험 누적 0");
+  const monthlyState: FactoryEmpireState = { ...s0, employees: s0.employees.map((e) => (e.id === "emp-2" ? { ...e, payType: "monthly", salary: 3_000_000 } : e)) };
+  check(getEmployeeDailyPay(monthlyState.employees[1]) === 100_000 && getDailyPayrollTotal(monthlyState) === 220_000, "월급제 일 정산 = 월급 ÷ 30 (₩3,000,000 → ₩100,000/일)");
+  const monthlyDay = advanceTicks(monthlyState, 5760);
+  check(monthlyDay.company.expenseBreakdown.payroll === 220_000, "월급제 포함 자정 정산 ₩220,000");
+  const day3 = advanceTicks(s0, 3 * 5760);
+  check(day3.clock.day === 4 && day3.company.expenseBreakdown.payroll === 255_000 * 3 && day3.company.cash === INITIAL_CASH + day3.company.totalRevenue - day3.company.totalExpenses, `3일 정산 누적 인건비 ₩${(255_000 * 3).toLocaleString()} · 현금 불변식`);
+
+  // 8-11. 퇴사 위험 — 만족도 20 미만 지속 → 경고 → 자발 퇴사
+  const lowSat: FactoryEmpireState = { ...s0, employees: s0.employees.map((e) => (e.id === "emp-1" ? { ...e, satisfaction: 15 } : e)) };
+  const warnAt3 = advanceTicks(lowSat, 3 * 240);
+  check(warnAt3.employees.length === 2 && warnAt3.employees[0].dangerHours === 3 && warnAt3.employees[0].status === "resign_risk", "만족도 15 · 3시간 → 퇴사 위험 누적 3 · 상태 퇴사위험");
+  check(!lowSat.eventLog.concat(warnAt3.eventLog).some((e) => e.message.includes("퇴사 위험 경고")), "3시간(경고 전)에는 경고 로그 없음");
+  const warnAt4 = advanceTicks(lowSat, 4 * 240);
+  check(
+    warnAt4.employees.length === 2 && warnAt4.employees[0].dangerHours === 4 && warnAt4.eventLog.some((e) => e.message.includes("퇴사 위험 경고")),
+    "4시간 지속 → 퇴사 위험 경고 로그",
+  );
+  const quitAt10 = advanceTicks(lowSat, 10 * 240);
+  check(quitAt10.employees.length === 1 && !quitAt10.employees.some((e) => e.id === "emp-1") && quitAt10.eventLog.some((e) => e.message.includes("자발적 퇴사")), "10시간 지속 → 자발 퇴사 (직원 제외 · 로그)");
+  const rescue = negotiateSalary(warnAt4, "emp-1");
+  const afterRescue = advanceTicks(rescue.state, 240);
+  check(afterRescue.employees[0].dangerHours === 3 && afterRescue.employees[0].status !== "resign_risk" && afterRescue.employees[0].satisfaction > warnAt4.employees[0].satisfaction, "급여 협상으로 만족도 회복 → 위험 누적 감소 · 위험 상태 해소");
+  // 피로도 100 지속 → 경고 → 자발 퇴사
+  const burnt: FactoryEmpireState = { ...s0, employees: s0.employees.map((e) => (e.id === "emp-1" ? { ...e, fatigue: 100 } : e)) };
+  const burnt4 = advanceTicks(burnt, 4 * 240);
+  check(burnt4.employees[0].fatigue === 100 && burnt4.employees[0].dangerHours === 4 && burnt4.employees[0].status === "resign_risk" && burnt4.eventLog.some((e) => e.message.includes("퇴사 위험 경고")), "피로도 100 지속 4시간 → 경고 · 상태 퇴사위험");
+  const burnt10 = advanceTicks(burnt, 10 * 240);
+  check(burnt10.employees.length === 1 && burnt10.eventLog.some((e) => e.message.includes("자발적 퇴사")) && burnt10.eventLog.some((e) => e.message.includes("피로도 100 지속")), "피로도 100 지속 10시간 → 자발 퇴사");
+
+  // 8-12. 급여 협상 · 해고 · 디스패처
+  const raise = negotiateSalary(s0, "emp-1");
+  check(
+    raise.ok && raise.state.employees[0].salary === 132_000 && raise.state.employees[0].satisfaction === 86 && raise.state.company.cash === s0.company.cash,
+    "급여 협상: 일급 ₩120,000→₩132,000(+10%) · 만족도 +14 · 즉시 자금 차감 없음",
+  );
+  const fire1 = fireEmployee(s0, "emp-1");
+  check(
+    fire1.ok && fire1.cost === 1_200_000 && fire1.state.employees.length === 1 && !fire1.state.employees.some((e) => e.id === "emp-1") && fire1.state.company.cash === s0.company.cash - 1_200_000 && fire1.state.company.expenseBreakdown.payroll === 1_200_000,
+    "해고: 퇴직금 10일분 ₩1,200,000 차감 · 직원 제외 · 인건비 기록",
+  );
+  check(Boolean(fire1.state.eventLog[0]?.message.includes("해고")), "해고 이벤트 로그 기록");
+  check(!fireEmployee({ ...s0, company: { ...s0.company, cash: 100 } }, "emp-1").ok, "자금 부족 시 해고 거부");
+  check(!fireEmployee(s0, "emp-99").ok, "없는 직원 해고 거부");
+  const disp = applyStaffOp(s0, { type: "assign-dept", employeeId: "emp-1", department: "office" });
+  check(disp.ok && disp.state.employees[0].department === "office" && disp.state.employees[0].role === "office", "applyStaffOp 디스패처: assign-dept → 인사·사무(사무관리)");
+  check(!applyStaffOp(s0, { type: "raise", employeeId: "emp-99" }).ok, "applyStaffOp: 없는 직원 조작 거부");
+
+  // 8-13. 상세 뷰 · 요약
+  const view = getEmployeeDetail(s0, "emp-1")!;
+  check(
+    !!view && view.dailyPay === 120_000 && view.expectedDailyPay === 118_000 && view.assignedMachineName === null && view.nextRank === "대리" && !view.promoteReady && view.trainCost === 150_000 && view.raiseTarget === 132_000 && view.fireSeverance === 1_200_000 && !view.trainDisabled && !view.fireDisabled,
+    "직원 상세 뷰: 일급·희망 일급·승진 조건·교육비·협상 후 급여·퇴직금",
+  );
+  check(getEmployeeDetail(s0, "emp-99") === null, "없는 직원 상세 → null");
+  const viewRisk = getEmployeeDetail(burnt4, "emp-1")!;
+  check(!!viewRisk.warning && viewRisk.statusTone === "bad" && viewRisk.statusLabel === "퇴사위험", "위험 직원 상세: 경고 문구·퇴사위험 배지");
+  const viewWorking = getEmployeeDetail(asg.state, "emp-1")!;
+  check(viewWorking.assignedMachineName === "CNC 절단기 #1" && viewWorking.statusLabel === "근무중" && viewWorking.statusTone === "good", "배치 직원 상세: 담당 기계 · 근무중");
+  // 8-14. 기계 철거 시 직원 배정 자동 해제 (저장 검증 통과)
+  const placed = placeStructure(s0, "press", 6.0, -1.0, 0);
+  const withPress = assignEmployee(placed.state, "emp-1", placed.machineId!);
+  const demo = demolishStructure(withPress.state, placed.builtId!);
+  check(demo.ok && demo.state.employees[0].assignedMachineId === null, "설치 기계 철거 → 배정 직원 자동 해제");
+  let demoValid = true;
+  try {
+    validateStateObject(clone(demo.state));
+  } catch {
+    demoValid = false;
+  }
+  check(demoValid, "철거 후 세이브 검증 통과 (존재하지 않는 기계 배정 없음)");
 }
 
 /* ────────────────────────── 결과 ────────────────────────── */

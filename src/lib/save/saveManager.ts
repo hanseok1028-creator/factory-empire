@@ -1,5 +1,14 @@
 import type {
+  ApplicantState,
   CameraMode,
+  DepartmentId,
+  EmployeePayType,
+  EmployeePersonality,
+  EmployeeRank,
+  EmployeeRole,
+  EmployeeShift,
+  EmployeeState,
+  EmployeeStatus,
   EventLogEntry,
   FactoryEmpireState,
   GameSpeed,
@@ -11,6 +20,11 @@ import type {
   ShadowQuality,
 } from "../sim/types";
 import { TICKS_PER_DAY } from "../sim/constants";
+import {
+  createInitialApplicants,
+  createInitialEmployees,
+  INITIAL_APPLICANT_SEQ,
+} from "../sim/employees";
 import { getMachineBaseCycleTicks, getMachineBasePowerKw } from "../sim/machines";
 import type { StorageAdapter } from "./storage";
 
@@ -58,6 +72,13 @@ const VALID_SHADOWS: ShadowQuality[] = ["low", "medium", "high"];
 const VALID_KINDS = ["cutter", "assembler", "press", "cnc", "packager"] as const;
 const VALID_PLACEABLES: PlaceableKind[] = ["cutter", "press", "cnc", "assembler", "packager", "rack", "workbench", "vending"];
 const VALID_GRAPHICS: GraphicsPreset[] = ["saver", "balanced", "quality"];
+const VALID_ROLES: EmployeeRole[] = ["production", "quality", "maintenance", "office"];
+const VALID_DEPTS: DepartmentId[] = ["production", "quality", "maintenance", "office"];
+const VALID_RANKS: EmployeeRank[] = ["사원", "대리", "과장", "팀장"];
+const VALID_PERSONALITIES: EmployeePersonality[] = ["성실", "활발", "신중", "까다로움", "낙천적"];
+const VALID_SHIFTS: EmployeeShift[] = ["day", "night", "rest"];
+const VALID_STATUSES: EmployeeStatus[] = ["working", "resting", "idle", "resign_risk"];
+const VALID_PAY_TYPES: EmployeePayType[] = ["daily", "monthly"];
 
 /**
  * 저장 데이터 1차 검증·정규화. 형식이 어긋나면 사람이 읽을 수 있는 한국어 오류를 던진다.
@@ -95,6 +116,11 @@ export function validateStateObject(raw: unknown): FactoryEmpireState {
   }
   const power = (eb.power as number | undefined) ?? 0;
   const maintenance = (eb.maintenance as number | undefined) ?? 0;
+  // Phase 6: v0.5.0 세이브에는 payroll 이 없다 → 0으로 마이그레이션
+  if (eb.payroll !== undefined && (!isFiniteNum(eb.payroll) || (eb.payroll as number) < 0)) {
+    return fail("expenseBreakdown.payroll 오류");
+  }
+  const payroll = (eb.payroll as number | undefined) ?? 0;
   if (typeof c.foundedDate !== "string") return fail("foundedDate 누락");
 
   // clock
@@ -254,6 +280,115 @@ export function validateStateObject(raw: unknown): FactoryEmpireState {
   });
   const eventLog: EventLogEntry[] = (raw.eventLog as EventLogEntry[]).slice(0, 40).map((e) => ({ ...e }));
 
+  /* ── Phase 6: 직원(employees) · 지원자 풀(applicants) · applicantSeq ──
+   * v0.5.0 세이브에는 없다 → 초기 직원 2명 · 지원자 풀 4명(결정적 시드) 기본값 보강.
+   * 존재하면 항목별로 엄격히 검증(변조 거부)하고 고정 키 순서로 재구성한다. */
+  const machineIds = new Set(machines.map((mm) => mm.id));
+  let employees: EmployeeState[];
+  if (raw.employees === undefined) {
+    employees = createInitialEmployees();
+  } else {
+    if (!Array.isArray(raw.employees)) return fail("employees 형식 오류");
+    if (raw.employees.length > 64) return fail("employees 개수 상한 초과");
+    const seenEmp = new Set<string>();
+    employees = raw.employees.map((e, i) => {
+      if (!isObj(e)) return fail(`employees[${i}] 오류`);
+      if (typeof e.id !== "string" || e.id.length === 0 || e.id.length > 24 || seenEmp.has(e.id)) return fail(`employees[${i}].id 오류`);
+      seenEmp.add(e.id);
+      if (typeof e.name !== "string" || e.name.length === 0 || e.name.length > 24) return fail(`employees[${i}].name 오류`);
+      if (!isFiniteNum(e.age) || !Number.isInteger(e.age) || e.age < 18 || e.age > 70) return fail(`employees[${i}].age 오류`);
+      if (!VALID_ROLES.includes(e.role as EmployeeRole)) return fail(`employees[${i}].role 오류`);
+      if (!VALID_RANKS.includes(e.rank as EmployeeRank)) return fail(`employees[${i}].rank 오류`);
+      if (!VALID_DEPTS.includes(e.department as DepartmentId)) return fail(`employees[${i}].department 오류`);
+      if (!VALID_PAY_TYPES.includes(e.payType as EmployeePayType)) return fail(`employees[${i}].payType 오류`);
+      if (!isFiniteNum(e.salary) || e.salary < 10_000 || e.salary > 100_000_000) return fail(`employees[${i}].salary 오류`);
+      if (!isFiniteNum(e.experience) || e.experience < 0 || e.experience > 600) return fail(`employees[${i}].experience 오류`);
+      if (!isFiniteNum(e.skill) || e.skill < 0 || e.skill > 100) return fail(`employees[${i}].skill 오류`);
+      if (!isFiniteNum(e.efficiency) || e.efficiency < 0.7 || e.efficiency > 1.4) return fail(`employees[${i}].efficiency 오류`);
+      if (!VALID_PERSONALITIES.includes(e.personality as EmployeePersonality)) return fail(`employees[${i}].personality 오류`);
+      if (!isFiniteNum(e.satisfaction) || e.satisfaction < 0 || e.satisfaction > 100) return fail(`employees[${i}].satisfaction 오류`);
+      if (!isFiniteNum(e.fatigue) || e.fatigue < 0 || e.fatigue > 100) return fail(`employees[${i}].fatigue 오류`);
+      if (!VALID_SHIFTS.includes(e.shift as EmployeeShift)) return fail(`employees[${i}].shift 오류`);
+      if (e.assignedMachineId !== null && (typeof e.assignedMachineId !== "string" || !machineIds.has(e.assignedMachineId))) {
+        return fail(`employees[${i}].assignedMachineId 오류`);
+      }
+      if (!VALID_STATUSES.includes(e.status as EmployeeStatus)) return fail(`employees[${i}].status 오류`);
+      if (typeof e.onBreak !== "boolean") return fail(`employees[${i}].onBreak 오류`);
+      if (!isFiniteNum(e.dangerHours) || !Number.isInteger(e.dangerHours) || e.dangerHours < 0 || e.dangerHours > 10_000) {
+        return fail(`employees[${i}].dangerHours 오류`);
+      }
+      if (!isFiniteNum(e.hiredDay) || !Number.isInteger(e.hiredDay) || e.hiredDay < 1) return fail(`employees[${i}].hiredDay 오류`);
+      return {
+        id: e.id,
+        name: e.name,
+        age: e.age,
+        role: e.role as EmployeeRole,
+        rank: e.rank as EmployeeRank,
+        department: e.department as DepartmentId,
+        salary: e.salary,
+        payType: e.payType as EmployeePayType,
+        experience: e.experience,
+        skill: e.skill,
+        efficiency: e.efficiency,
+        personality: e.personality as EmployeePersonality,
+        satisfaction: e.satisfaction,
+        fatigue: e.fatigue,
+        shift: e.shift as EmployeeShift,
+        assignedMachineId: e.assignedMachineId as string | null,
+        status: e.status as EmployeeStatus,
+        onBreak: e.onBreak,
+        dangerHours: e.dangerHours,
+        hiredDay: e.hiredDay,
+      } satisfies EmployeeState;
+    });
+  }
+
+  let applicants: ApplicantState[];
+  if (raw.applicants === undefined) {
+    applicants = createInitialApplicants();
+  } else {
+    if (!Array.isArray(raw.applicants)) return fail("applicants 형식 오류");
+    if (raw.applicants.length > 16) return fail("applicants 개수 상한 초과");
+    const seenApp = new Set<string>();
+    applicants = raw.applicants.map((a, i) => {
+      if (!isObj(a)) return fail(`applicants[${i}] 오류`);
+      if (typeof a.id !== "string" || a.id.length === 0 || a.id.length > 24 || seenApp.has(a.id)) return fail(`applicants[${i}].id 오류`);
+      seenApp.add(a.id);
+      if (typeof a.name !== "string" || a.name.length === 0 || a.name.length > 24) return fail(`applicants[${i}].name 오류`);
+      if (!isFiniteNum(a.age) || !Number.isInteger(a.age) || a.age < 18 || a.age > 70) return fail(`applicants[${i}].age 오류`);
+      if (!VALID_ROLES.includes(a.role as EmployeeRole)) return fail(`applicants[${i}].role 오류`);
+      if (!VALID_RANKS.includes(a.rank as EmployeeRank)) return fail(`applicants[${i}].rank 오류`);
+      if (!VALID_DEPTS.includes(a.department as DepartmentId)) return fail(`applicants[${i}].department 오류`);
+      if (!VALID_PAY_TYPES.includes(a.payType as EmployeePayType)) return fail(`applicants[${i}].payType 오류`);
+      if (!isFiniteNum(a.expectedSalary) || a.expectedSalary < 10_000 || a.expectedSalary > 100_000_000) return fail(`applicants[${i}].expectedSalary 오류`);
+      if (!isFiniteNum(a.signingBonus) || a.signingBonus < 0 || a.signingBonus > 10_000_000) return fail(`applicants[${i}].signingBonus 오류`);
+      if (!isFiniteNum(a.skill) || a.skill < 0 || a.skill > 100) return fail(`applicants[${i}].skill 오류`);
+      if (!isFiniteNum(a.experience) || a.experience < 0 || a.experience > 600) return fail(`applicants[${i}].experience 오류`);
+      if (!VALID_PERSONALITIES.includes(a.personality as EmployeePersonality)) return fail(`applicants[${i}].personality 오류`);
+      return {
+        id: a.id,
+        name: a.name,
+        age: a.age,
+        role: a.role as EmployeeRole,
+        rank: a.rank as EmployeeRank,
+        department: a.department as DepartmentId,
+        payType: a.payType as EmployeePayType,
+        expectedSalary: a.expectedSalary,
+        signingBonus: a.signingBonus,
+        skill: a.skill,
+        experience: a.experience,
+        personality: a.personality as EmployeePersonality,
+      } satisfies ApplicantState;
+    });
+  }
+  let applicantSeq: number = INITIAL_APPLICANT_SEQ;
+  if (raw.applicantSeq !== undefined) {
+    if (!isFiniteNum(raw.applicantSeq) || !Number.isInteger(raw.applicantSeq) || raw.applicantSeq < 0 || raw.applicantSeq > 1_000_000) {
+      return fail("applicantSeq 오류");
+    }
+    applicantSeq = raw.applicantSeq;
+  }
+
   return {
     schema: "factory-empire-state",
     version: 1,
@@ -274,6 +409,7 @@ export function validateStateObject(raw: unknown): FactoryEmpireState {
         capital,
         power,
         maintenance,
+        payroll,
       },
     },
     clock: {
@@ -309,6 +445,9 @@ export function validateStateObject(raw: unknown): FactoryEmpireState {
     settings,
     built,
     expansion,
+    employees,
+    applicants,
+    applicantSeq,
   };
 }
 

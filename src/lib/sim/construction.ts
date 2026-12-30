@@ -16,6 +16,7 @@ import {
 } from "./constants";
 import { aabb2, aabb2FromCenter, type AABB2 } from "./collision";
 import { appendLog, cloneState } from "./engine";
+import { recomputeStatus } from "./employees";
 import { formatWon } from "./format";
 import { getBuildingBounds, getInteriorPlacementBounds } from "./layout";
 import type {
@@ -238,6 +239,15 @@ export function demolishStructure(state: FactoryEmpireState, builtId: string): P
     : `${def.baseName} #${draft.built.filter((b) => b.kind === obj.kind).length}`;
   draft.built = draft.built.filter((b) => b.id !== builtId);
   if (machine) draft.machines = draft.machines.filter((m) => m.id !== machine.id);
+  // Phase 6: 철거된 기계에 배정된 직원은 배정 해제 (저장 검증상 존재하지 않는 기계 배정 불가)
+  if (machine) {
+    for (const e of draft.employees) {
+      if (e.assignedMachineId === machine.id) {
+        e.assignedMachineId = null;
+        e.status = recomputeStatus(e, draft);
+      }
+    }
+  }
   draft.company.cash += refund;
   draft.company.expenseBreakdown.capital = Math.max(0, draft.company.expenseBreakdown.capital - refund);
   draft.company.totalExpenses = Math.max(0, draft.company.totalExpenses - refund);

@@ -166,6 +166,93 @@ export const MACHINE_ECONOMY = {
   manualOrderQuantities: [50, 100] as const,
 } as const;
 
+/* ────────────────────────── Phase 6: 직원 · 인사 시스템 ────────────────────────── */
+export const EMPLOYEE_ROLES: { id: "production" | "quality" | "maintenance" | "office"; label: string; short: string; hatHex: number; hatLabel: string }[] = [
+  { id: "production", label: "생산직", short: "생산", hatHex: 0xf6c71c, hatLabel: "노랑" },
+  { id: "quality", label: "품질검사", short: "품질", hatHex: 0x2f7fe0, hatLabel: "파랑" },
+  { id: "maintenance", label: "설비정비", short: "정비", hatHex: 0xf08a24, hatLabel: "주황" },
+  { id: "office", label: "사무관리", short: "관리", hatHex: 0xeef2f5, hatLabel: "흰색" },
+];
+
+export const DEPARTMENTS: { id: "production" | "quality" | "maintenance" | "office"; label: string; role: "production" | "quality" | "maintenance" | "office" }[] = [
+  { id: "production", label: "생산부", role: "production" },
+  { id: "quality", label: "품질관리부", role: "quality" },
+  { id: "maintenance", label: "설비보전", role: "maintenance" },
+  { id: "office", label: "인사·사무", role: "office" },
+];
+
+export const RANKS = ["사원", "대리", "과장", "팀장"] as const;
+export const PERSONALITIES = ["성실", "활발", "신중", "까다로움", "낙천적"] as const;
+export const SHIFT_OPTIONS: { id: "day" | "night" | "rest"; label: string }[] = [
+  { id: "day", label: "주간" },
+  { id: "night", label: "야간" },
+  { id: "rest", label: "휴식" },
+];
+
+export const EMPLOYEE_ECONOMY = {
+  /** 1회 교육 비용 (원) */
+  trainingCost: 150_000,
+  trainingSkillGain: 12,
+  trainingSatisfactionGain: 5,
+  /** 급여 협상 인상률 */
+  raiseRate: 0.1,
+  raiseSatisfactionGain: 14,
+  /** 해고 시 퇴직금 = 일 급여 × 일수 */
+  severanceDays: 10,
+  /** 지원자 풀 기본 인원 */
+  applicantPoolSize: 4,
+  /** 지원자 풀 최소 유지 인원 (채용 후 자동 충원) */
+  applicantPoolMin: 4,
+  skillMax: 100,
+  efficiencyMin: 0.7,
+  efficiencyMax: 1.4,
+  /** 직급 인덱스(사원→대리→과장→팀장)별 승진 조건 */
+  promotionSkill: [55, 72, 86] as const,
+  promotionExpMonths: [12, 30, 60] as const,
+  /** 승진 시 급여 인상률 */
+  promotionSalaryRate: [1.15, 1.18, 1.22] as const,
+  /** 직급별 효율 배율 */
+  rankEfficiency: [1.0, 1.06, 1.12, 1.18] as const,
+  /** 성격별 효율 배율 */
+  personalityEfficiency: { 성실: 1.04, 활발: 1.02, 신중: 1.0, 까다로움: 0.94, 낙천적: 0.98 } as Record<string, number>,
+  /** 시간당 피로도 변화 (틱당 = ÷240) */
+  fatiguePerHourWork: 7.5,
+  fatiguePerHourIdle: 3,
+  fatiguePerHourRest: 9,
+  /** 피로 휴식(휴게실) 진입/복귀 기준 */
+  fatigueBreakEnter: 85,
+  fatigueBreakExit: 50,
+  /** 시간당 만족도 변화 */
+  satisfactionDriftWork: 0.15,
+  satisfactionDriftRest: 0.5,
+  satisfactionPenaltyHighFatigue: 1.2,
+  satisfactionPenaltyLowPay: 0.35,
+  /** 퇴사 위험 조건 */
+  dangerSatisfaction: 20,
+  dangerFatigue: 99.5,
+  /** 경고까지 지속 시간(게임 시간), 자발 퇴사까지 지속 시간(게임 시간) */
+  warnHours: 4,
+  quitHours: 10,
+  /** 초기 직원 기본값 대비 희망 급여 계수 */
+  roleBaseDaily: { production: 115_000, quality: 125_000, maintenance: 135_000, office: 110_000 } as Record<string, number>,
+  rankBaseFactor: [1.0, 1.18, 1.4, 1.7] as const,
+  /** 기계 인력 효과: 속도 = 1 + (평균효율 − 0.85) × weight (0.8~1.3) */
+  speedEffBase: 0.85,
+  speedEffWeight: 0.6,
+  speedMin: 0.8,
+  speedMax: 1.3,
+  /** 불량률 배율 = 1.15 − 숙련도×0.0055 (0.6~1.25) */
+  defectBase: 1.15,
+  defectSkillSlope: 0.0055,
+  defectMin: 0.6,
+  defectMax: 1.25,
+  /** 마모 배율 = 1.22 − 숙련도×0.0045 (0.75~1.25) */
+  wearBase: 1.22,
+  wearSkillSlope: 0.0045,
+  wearMin: 0.75,
+  wearMax: 1.25,
+} as const;
+
 /* ────────────────────────── 14단계 로드맵 ────────────────────────── */
 export interface RoadmapPhase {
   phase: number;
@@ -180,8 +267,8 @@ export const ROADMAP: RoadmapPhase[] = [
   { phase: 3, title: "카메라 3종 & 산업용 UI", summary: "1인칭·3인칭·관리 카메라, 상단·좌측·상세·하단 UI, 저장 슬롯", status: "done" },
   { phase: 4, title: "건설 · 부지 확장", summary: "터치 건설·배치 편집기, 동·북측 공장 증축, 모바일 우선 UI", status: "done" },
   { phase: 5, title: "기계 설비 투자 · 업그레이드", summary: "내구도·고장·정비, Lv1~3 업그레이드, 생산라인·재고·품질(불량률), 전력·유지보수", status: "done" },
-  { phase: 6, title: "생산 라인 · 제품 · 품질", summary: "제품 언락, 공정 밸런스, 불량률·품질 등급", status: "planned" },
-  { phase: 7, title: "직원 채용 · 교육 · 근태", summary: "작업자·기술자·관리자 채용, 급여와 숙련도", status: "planned" },
+  { phase: 6, title: "직원 채용 · 교육 · 승진 · 3D 작업자", summary: "개별 직원 데이터·성장, 채용·교육·승진·부서/기계 배치·급여 협상·해고, 기계별 인력 효과, 일일 급여 정산, 3D 작업자 NPC", status: "done" },
+  { phase: 7, title: "생산 라인 고도화 · 제품 · 품질 등급", summary: "제품 언락, 공정 밸런스, 불량률·품질 등급", status: "planned" },
   { phase: 8, title: "연구개발 · 기술 트리", summary: "자동화·소재·공정 기술 연구와 설비 해금", status: "planned" },
   { phase: 9, title: "AI 경영 비서", summary: "시장 분석·생산 조언·자동 보고 (AI 연동)", status: "planned" },
   { phase: 10, title: "거래처 · 계약 · 수주", summary: "B2B 거래처, 납기 계약, 신뢰도와 단가 협상", status: "planned" },
@@ -474,12 +561,12 @@ export const LEFT_MENUS: LeftMenuDef[] = [
   {
     id: "staff",
     label: "직원",
-    activePhase: 3,
-    phaseTitle: "Phase 7 예정 — 채용 · 교육 · 근태",
+    activePhase: 6,
+    phaseTitle: "Phase 6 구현 — 채용 · 교육 · 승진 · 배치",
     phaseSummary: [
-      "작업자·기술자·관리자 채용",
-      "교육과 숙련도, 급여·근태 관리",
-      "교대 근무와 생산성 향상",
+      "지원자 풀에서 채용·교육·승진·급여 협상·해고",
+      "부서·기계 배치로 생산 속도·불량률·내구도 반영",
+      "3D 작업자 NPC와 일일 급여 정산",
     ],
   },
   {

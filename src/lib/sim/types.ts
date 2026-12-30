@@ -22,6 +22,103 @@ export type MachineStatus = "running" | "idle" | "starved" | "blocked" | "off" |
 export type FacilityCategory = "machine" | "zone" | "room" | "facility" | "exterior";
 export type Tone = "good" | "warn" | "bad" | "neutral" | "info";
 
+/* ────────────────────────── Phase 6: 직원(인사) 시스템 ────────────────────────── */
+export type EmployeeRole = "production" | "quality" | "maintenance" | "office";
+export type EmployeeRank = "사원" | "대리" | "과장" | "팀장";
+/** 부서 id: 생산부 / 품질관리부 / 설비보전 / 인사·사무 */
+export type DepartmentId = "production" | "quality" | "maintenance" | "office";
+export type EmployeePayType = "daily" | "monthly";
+export type EmployeePersonality = "성실" | "활발" | "신중" | "까다로움" | "낙천적";
+export type EmployeeShift = "day" | "night" | "rest";
+export type EmployeeStatus = "working" | "resting" | "idle" | "resign_risk";
+
+/** Phase 6: 개별 직원 상태 */
+export interface EmployeeState {
+  id: string; // 'emp-1' …
+  name: string;
+  age: number;
+  role: EmployeeRole;
+  rank: EmployeeRank;
+  department: DepartmentId;
+  /** 일급(daily)은 원/일, 월급(monthly)은 원/월 */
+  salary: number;
+  payType: EmployeePayType;
+  /** 경력 개월 */
+  experience: number;
+  /** 숙련도 0~100 */
+  skill: number;
+  /** 업무 능력 0.7~1.4 (숙련도·직급·만족도·피로도·성격으로 산출) */
+  efficiency: number;
+  personality: EmployeePersonality;
+  /** 만족도 0~100 */
+  satisfaction: number;
+  /** 피로도 0~100 */
+  fatigue: number;
+  shift: EmployeeShift;
+  /** 배정된 기계 id (없으면 null) */
+  assignedMachineId: string | null;
+  status: EmployeeStatus;
+  /** 피로 휴식(휴게실) 중 여부 */
+  onBreak: boolean;
+  /** 퇴사 위험(피로 100 지속 또는 만족도 20 미만 지속) 누적 게임 시간 */
+  dangerHours: number;
+  hiredDay: number;
+}
+
+/** Phase 6: 채용 지원자 (결정적 시드 생성 풀) */
+export interface ApplicantState {
+  id: string; // 'app-1' …
+  name: string;
+  age: number;
+  role: EmployeeRole;
+  rank: EmployeeRank;
+  department: DepartmentId;
+  payType: EmployeePayType;
+  /** 희망 급여 (payType 단위 — 일급은 원/일, 월급은 원/월) */
+  expectedSalary: number;
+  /** 채용 계약금 (원) */
+  signingBonus: number;
+  skill: number;
+  experience: number;
+  personality: EmployeePersonality;
+}
+
+/** Phase 6: 직원 상세 시트 데이터 */
+export interface EmployeeDetailView {
+  employee: EmployeeState;
+  roleLabel: string;
+  departmentLabel: string;
+  statusLabel: string;
+  statusTone: Tone;
+  dailyPay: number;
+  expectedDailyPay: number;
+  assignedMachineName: string | null;
+  nextRank: EmployeeRank | null;
+  promoteReady: boolean;
+  promoteSkillNeed: number | null;
+  promoteExpNeed: number | null;
+  trainCost: number;
+  trainDisabled: boolean;
+  trainReason?: string;
+  raiseTarget: number;
+  raiseTargetDaily: number;
+  fireSeverance: number;
+  fireDisabled: boolean;
+  fireReason?: string;
+  warning?: string;
+}
+
+/** Phase 6: 직원 상세 시트·직원 패널에서 실행하는 조작 */
+export type StaffOp =
+  | { type: "hire"; applicantId: string }
+  | { type: "train"; employeeId: string }
+  | { type: "promote"; employeeId: string }
+  | { type: "raise"; employeeId: string }
+  | { type: "fire"; employeeId: string }
+  | { type: "assign-machine"; employeeId: string; machineId: string | null }
+  | { type: "assign-dept"; employeeId: string; department: DepartmentId }
+  | { type: "set-shift"; employeeId: string; shift: EmployeeShift };
+
 export interface SpecItem {
   label: string;
   value: string;
@@ -114,6 +211,8 @@ export interface CompanyState {
     power: number;
     /** Phase 5: 정비·수리비 + 일일 유지보수비 */
     maintenance: number;
+    /** Phase 6: 인건비 (일일 급여 정산 + 채용 계약금 + 교육비 + 퇴직금) */
+    payroll: number;
   };
 }
 
@@ -215,6 +314,12 @@ export interface FactoryEmpireState {
   built: PlacedObject[];
   /** Phase 4: 부지 확장(증축) 상태 */
   expansion: ExpansionState;
+  /** Phase 6: 재직 직원 목록 */
+  employees: EmployeeState[];
+  /** Phase 6: 채용 지원자 풀 */
+  applicants: ApplicantState[];
+  /** Phase 6: 지원자 결정적 생성 시퀀스 (다음 지원자 id 번호) */
+  applicantSeq: number;
 }
 
 /** Phase 5: 기계 상세 조작 정보 (수리·업그레이드) */
@@ -228,10 +333,18 @@ export interface MachineOpsDetail {
   powerKw: number;
   /** Lv1 기준 정격 전력 (kW) */
   basePowerKw: number;
-  /** 현재 불량률 (0~1) */
+  /** 현재 불량률 (0~1) — 배정 직원 효과 반영 */
   defectRate: number;
   /** Lv1 · 내구도 100% 기준 불량률 (0~1) */
   baseDefectRate: number;
+  /** Phase 6: 배정 직원 인력 효과 */
+  workforce: {
+    count: number;
+    names: string[];
+    speedFactor: number;
+    defectMultiplier: number;
+    wearMultiplier: number;
+  };
   repairCost: number;
   repairDisabled: boolean;
   repairReason?: string;

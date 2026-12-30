@@ -1,0 +1,364 @@
+{
+  "base": "http://127.0.0.1:3100",
+  "startedAt": "2026-12-31 02:15:00",
+  "checks": [
+    {
+      "name": "[가로] 레이아웃 = landscape · v0.6.0 핸들",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] v0.5.0 세이브 마이그레이션: 초기 직원 2명 (생산직 김민수 · 품질검사 박지훈) · 기계 미배정 · 일급",
+      "pass": true,
+      "detail": "[('emp-1', '김민수', 'production', 120000), ('emp-2', '박지훈', 'quality', 135000)]"
+    },
+    {
+      "name": "[가로] 마이그레이션: 지원자 풀 4명 (app-1~4) · applicantSeq 4 · payroll 0 · 효율 0.7~1.4",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 3D 작업자 NPC 2명 생성 · 안전모 색상 구분 (생산 노랑 #f6c71c · 품질 파랑 #2f7fe0)",
+      "pass": true,
+      "detail": "[('emp-1', '#f6c71c', 'idle'), ('emp-2', '#2f7fe0', 'idle')]"
+    },
+    {
+      "name": "[가로] 초기 작업자 상태: 08시 근무시간 · 미배정 → 대기 (입고/출하 존)",
+      "pass": true,
+      "detail": "({'id': 'emp-1', 'name': '김민수', 'role': 'production', 'status': 'idle', 'hat': '#f6c71c', 'hatLabel': '노랑', 'x': -8.7, 'z': -5.4, 'targetX': -8.7, 'targetZ': -5.4, 'moving': False, 'working': False, 'resting': False, 'assignedMachineId': None}, {'id': 'emp-2', 'name': '박지훈', 'role': 'quality', 'status': 'idle', 'hat': '#2f7fe0', 'hatLabel': '파랑', 'x': 7.35, 'z': 4.8, 'targetX': 7.35, 'targetZ': 4.8, 'moving': False, 'working': False, 'resting': False, 'assignedMachineId': None})"
+    },
+    {
+      "name": "[가로] 직원 패널: 재직 2명 · 일 급여 ₩255,000 · 부서 요약(생산부/품질관리부/설비보전/인사·사무)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 직원 목록 2명 · 지원자 풀 4명 · 기계 배치 현황 표시",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 직원 패널에 'Phase 7 예정' 잠금 안내 없음 (실제 동작)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 채용 버튼 44px 터치 규격",
+      "pass": true,
+      "detail": "h=44"
+    },
+    {
+      "name": "[가로] 채용: 직원 2→3명 · 계약금만큼 자금 차감 · 인건비(payroll) 반영",
+      "pass": true,
+      "detail": "cash 50000000→49810000 bonus=190000"
+    },
+    {
+      "name": "[가로] 채용 직원: 지원자 정보 이전 (이름·직무·직급·급여·숙련도) · 만족도 70 · 피로 5 · 미배정",
+      "pass": true,
+      "detail": "{'id': 'emp-3', 'name': '권민재', 'age': 48, 'role': 'production', 'rank': '사원', 'department': 'production', 'salary': 3450000, 'payType': 'monthly', 'experience': 36, 'skill': 47, 'efficiency': 0.87, 'personality': '까다로움', 'satisfaction': 70, 'fatigue': 5, 'shift': 'day', 'assignedMachineId': None, 'status': 'idle', 'onBreak': False, 'dangerHours': 0, 'hiredDay': 1}"
+    },
+    {
+      "name": "[가로] 채용 후 지원자 풀 4명 유지 · 새 지원자 app-5 자동 충원 · app-1 제외",
+      "pass": true,
+      "detail": "['app-2', 'app-3', 'app-4', 'app-5']"
+    },
+    {
+      "name": "[가로] 채용 이벤트 로그 기록",
+      "pass": true,
+      "detail": "권민재 채용 완료 — 생산직 사원 · 월급 ₩3,450,000 · 계약금 ₩190,000"
+    },
+    {
+      "name": "[가로] 채용 직원 3D 작업자 NPC 추가 (안전모 색상 = 직무 색)",
+      "pass": true,
+      "detail": "{'id': 'emp-3', 'name': '권민재', 'role': 'production', 'status': 'idle', 'hat': '#f6c71c', 'hatLabel': '노랑', 'x': -9, 'z': 1.15, 'targetX': -9, 'targetZ': 1.15, 'moving': False, 'working': False, 'resting': False, 'assignedMachineId': None}"
+    },
+    {
+      "name": "[가로] 직원 탭 → 드로어 닫힘 · 우측 직원 상세 시트 표시",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 직원 상세: 이름·직무/직급·숙련도·만족도·피로도·효율·성격·급여·담당 기계·교대",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 직원 상세 5버튼(교육·승진·급여 협상·배치·해고) 존재 · 44px 터치 규격",
+      "pass": true,
+      "detail": "{'emp-train-btn': 44, 'emp-promote-btn': 44, 'emp-raise-btn': 44, 'emp-assign-btn': 44, 'emp-fire-btn': 44}"
+    },
+    {
+      "name": "[가로] 승진 버튼 초기 비활성 (숙련 42 < 55) · 교육비 ₩150,000 표시",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 1차 교육: 숙련도 42→54 · 만족도 72→77 · 자금 ₩150,000 차감 · 인건비 기록 · 효율 상승",
+      "pass": true,
+      "detail": "skill=54 sat=77 eff 0.939→0.996"
+    },
+    {
+      "name": "[가로] 1차 교육 후(숙련 54 < 55) 승진 버튼 여전히 비활성",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 2차 교육: 숙련도 66 · 만족도 82 · 승진 버튼 활성 (숙련 66≥55 · 경력 18≥12개월)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 승진: 사원→대리 · 급여 ₩120,000→₩138,000(×1.15) · 만족도 82→90 · 효율 상승",
+      "pass": true,
+      "detail": "rank=대리 salary=138000 eff 1.053→1.129"
+    },
+    {
+      "name": "[가로] 승진 후 상세: 직급 '대리' · 다음 조건 '과장' 표시",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 급여 협상: 일급 ₩138,000→₩152,000(+10%) · 만족도 90→100(상한) · 즉시 자금 차감 없음",
+      "pass": true,
+      "detail": "salary=152000 sat=100"
+    },
+    {
+      "name": "[가로] 배치 패널: 기계(절단기/조립기/해제) · 부서(4개) 버튼 44px",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 기계 배치: emp-1 → cutter-1 · 상태 근무중 · 이벤트 로그",
+      "pass": true,
+      "detail": "status=working"
+    },
+    {
+      "name": "[가로] 3D 작업자 emp-1 → 절단기 앞으로 이동 후 작업 애니메이션 (x≈-3.7, z≈-2.68)",
+      "pass": true,
+      "detail": "{'id': 'emp-1', 'name': '김민수', 'role': 'production', 'status': 'working', 'hat': '#f6c71c', 'hatLabel': '노랑', 'x': -3.76, 'z': -2.71, 'targetX': -3.7, 'targetZ': -2.68, 'moving': False, 'working': True, 'resting': False, 'assignedMachineId': 'cutter-1'}"
+    },
+    {
+      "name": "[가로] 절단기 상세: 담당 작업자 '김민수' · 인력 효과 (속도>1 · 불량<1 · 마모<1) 표시",
+      "pass": true,
+      "detail": "speed=1.18 defect=0.79 wear=0.92"
+    },
+    {
+      "name": "[가로] 400틱(100분) 가동: 배치 직원 피로도 상승 (시간당 +7.5) · 여전히 근무중",
+      "pass": true,
+      "detail": "fatigue 8.0→21.3 ticks=425"
+    },
+    {
+      "name": "[가로] 가동 후 현금 불변식 유지 (현금 = 초기 + 매출 − 비용)",
+      "pass": true,
+      "detail": "cash=49835415 rev=525000 exp=689585"
+    },
+    {
+      "name": "[가로] 3D 작업자 emp-2(박지훈) 화면 투영 좌표 계산",
+      "pass": true,
+      "detail": "{'x': 495.75784882935216, 'y': 199.23585837834008, 'visible': True, 'inViewport': True}"
+    },
+    {
+      "name": "[가로] 3D 작업자 클릭/탭 → 우측 직원 상세 시트 (박지훈 · 품질검사)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 품질검사 직원 박지훈 → 자동 조립기 #1 배치 · 상태 근무중",
+      "pass": true,
+      "detail": "assigned=assembler-1 status=working"
+    },
+    {
+      "name": "[가로] 3D 작업자 박지훈 → 조립기 앞으로 이동·작업 (파란 안전모 #2f7fe0)",
+      "pass": true,
+      "detail": "{'id': 'emp-2', 'name': '박지훈', 'role': 'quality', 'status': 'working', 'hat': '#2f7fe0', 'hatLabel': '파랑', 'x': 0.9, 'z': -2.68, 'targetX': 0.9, 'targetZ': -2.68, 'moving': False, 'working': True, 'resting': False, 'assignedMachineId': 'assembler-1'}"
+    },
+    {
+      "name": "[가로] 조립기 상세: 담당 작업자 '박지훈' · 품질 인력으로 불량률 감소 (기본 3.50% 미만)",
+      "pass": true,
+      "detail": "불량률 3.13% (기본 3.50%)"
+    },
+    {
+      "name": "[가로] 3D 공장 내 작업자: 근무중 2명(김민수 절단기 · 박지훈 조립기) + 대기 1명 · 안전모 색상 구분",
+      "pass": true,
+      "detail": "[('김민수', '#f6c71c', 'working', True), ('박지훈', '#2f7fe0', 'working', True), ('권민재', '#f6c71c', 'idle', False)]"
+    },
+    {
+      "name": "[가로] 해고 버튼에 퇴직금 10일분 표시",
+      "pass": true,
+      "detail": "해고 퇴직금 ₩1,150,000"
+    },
+    {
+      "name": "[가로] 해고: 직원 3→2명 · 퇴직금 차감 · 인건비 기록 · 로그",
+      "pass": true,
+      "detail": "cash 49835415→48685415 severance=1150000"
+    },
+    {
+      "name": "[가로] 해고 후 직원 상세 시트 닫힘 (선택 해제)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 해고 직원 3D 작업자 제거 (2명 유지)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] pageerror 0 · console.error 0",
+      "pass": true,
+      "detail": "console=0 page=0"
+    },
+    {
+      "name": "[복원] 승진·급여·교육 결과 유지: 김민수 대리 · 숙련 66 · 일급 ₩152,000 · 만족 100",
+      "pass": true,
+      "detail": "{'rank': '대리', 'skill': 66, 'salary': 152000, 'satisfaction': 100}"
+    },
+    {
+      "name": "[복원] 기계 배치·피로도 유지: emp-1 → cutter-1 · 피로도 > 8",
+      "pass": true,
+      "detail": "assigned=cutter-1 fatigue=21.28125"
+    },
+    {
+      "name": "[복원] 직원 2명 (해고 반영) · 지원자 풀 4명(app-5 포함, app-1 제외) · applicantSeq 5",
+      "pass": true,
+      "detail": "['app-2', 'app-3', 'app-4', 'app-5']"
+    },
+    {
+      "name": "[복원] 3D 작업자 2명 복원 · 누적 인건비(payroll) 유지",
+      "pass": true,
+      "detail": "workers=2 payroll=1640000"
+    },
+    {
+      "name": "[복원] pageerror 0 · console.error 0",
+      "pass": true,
+      "detail": "console=0 page=0"
+    },
+    {
+      "name": "[정산] 23:58:20 시작 · 마이그레이션 직원 2명 (일 급여 합계 ₩255,000) · payroll 0",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[정산] 자정 정산: expenseBreakdown.payroll += 직원 2명 일 급여 합계 ₩255,000",
+      "pass": true,
+      "detail": "payroll=255000 expected=255000 day=2"
+    },
+    {
+      "name": "[정산] 급여 정산 이벤트 로그 기록 (finance · −₩255,000)",
+      "pass": true,
+      "detail": "완제품 5개 출하 — ₩75,000 입금"
+    },
+    {
+      "name": "[정산] 총비용 = 세부 비용 합계(인건비 포함) · 현금 불변식 유지",
+      "pass": true,
+      "detail": "expenses=563635 sum=563635 cash=49511365 rev=75000"
+    },
+    {
+      "name": "[정산] pageerror 0 · console.error 0",
+      "pass": true,
+      "detail": "console=0 page=0"
+    },
+    {
+      "name": "[변조] employees.skill = 150 세이브 거부 → 새 게임(1일차 08시대 · 초기 직원 2명 · 숙련 42)으로 시작",
+      "pass": true,
+      "detail": "ticks=1 day=1 tickOfDay=1921 skill=42"
+    },
+    {
+      "name": "[변조] pageerror 0 · console.error 0",
+      "pass": true,
+      "detail": "console=0 page=0"
+    },
+    {
+      "name": "[세로] 레이아웃 = portrait · 직원 2명 마이그레이션",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[세로] 직원 패널: 요약·직원 목록·지원자 풀·채용 버튼 표시",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[세로] 직원 상세 하단 시트: 5버튼 44px · 화면 안에 표시",
+      "pass": true,
+      "detail": "{'emp-train-btn': 44, 'emp-promote-btn': 44, 'emp-raise-btn': 44, 'emp-assign-btn': 44, 'emp-fire-btn': 44}"
+    },
+    {
+      "name": "[세로] 교육 동작: 숙련 42→54 · 자금 −₩150,000",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[세로] pageerror 0 · console.error 0",
+      "pass": true,
+      "detail": "console=0 page=0"
+    },
+    {
+      "name": "[PC] 레이아웃 = desktop · 좌측 레일 표시 · 모바일 조이스틱 없음",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[PC] 가로 오버플로 없음",
+      "pass": true,
+      "detail": "overflow=0"
+    },
+    {
+      "name": "[PC] 좌측 직원 패널 열림: 직원 목록·지원자 풀·배치 현황",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[PC] 우측 직원 상세 패널 334px · 5버튼 44px · 승진 대리 유지",
+      "pass": true,
+      "detail": "w=334"
+    },
+    {
+      "name": "[PC] 부서 배치: 생산부 → 설비보전 (직무 설비정비) · 이벤트 로그",
+      "pass": true,
+      "detail": "dept=maintenance role=maintenance"
+    },
+    {
+      "name": "[PC] 통계 모달 Phase 6 지표: 재직 직원 · 인건비 · 평균 숙련도/효율 · 만족도/피로도",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[PC] pageerror 0 · console.error 0",
+      "pass": true,
+      "detail": "console=0 page=0"
+    },
+    {
+      "name": "프로덕션 서버 종료 확인 (포트 3100 닫힘)",
+      "pass": true,
+      "detail": "port_open=False"
+    }
+  ],
+  "steps": [
+    "프로덕션 서버 시작 (next start -p 3100)…",
+    "서버 준비 완료: http://127.0.0.1:3100",
+    "═══ [1] 모바일 가로 844×390 (1순위) — Phase 6 검증 시작 ═══",
+    "스크린샷 저장: screenshots/v6-employees/mobile-landscape-employees-panel.png",
+    "스크린샷 저장: screenshots/v6-employees/mobile-landscape-employee-detail.png",
+    "스크린샷 저장: screenshots/v6-employees/mobile-landscape-3d-workers.png",
+    "═══ [2] 새 브라우저 프로세스로 새로고침 복원 검증 ═══",
+    "═══ [3] 자정 일일 급여 정산 · 변조 세이브 거부 ═══",
+    "═══ [4] 모바일 세로 390×844 회귀 ═══",
+    "═══ [5] PC 1280×800 회귀 검증 ═══",
+    "스크린샷 저장: screenshots/v6-employees/desktop-phase6.png"
+  ],
+  "console_errors": [],
+  "page_errors": [],
+  "screenshots": [
+    "screenshots/v6-employees/mobile-landscape-employees-panel.png",
+    "screenshots/v6-employees/mobile-landscape-employee-detail.png",
+    "screenshots/v6-employees/mobile-landscape-3d-workers.png",
+    "screenshots/v6-employees/desktop-phase6.png"
+  ],
+  "metrics": {},
+  "ok": true,
+  "summary": {
+    "passed": 66,
+    "failed": 0,
+    "total": 66
+  }
+}

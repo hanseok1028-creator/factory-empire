@@ -67,12 +67,15 @@ factory-empire/
 ├─ ARCHITECTURE.md / README.md
 ├─ next.config.ts · tsconfig.json · postcss.config.mjs · package.json
 ├─ scripts/
-│  ├─ sim-core-test.ts          # 시뮬레이션 코어 + Phase 4 단위 테스트 (npx tsx, 252개 단언)
+│  ├─ sim-core-test.ts          # 시뮬레이션 코어 + Phase 4·5·6 단위 테스트 (npx tsx, 436개 단언)
 │  ├─ verify_phase1_3.py        # (이전 단계) PC+모바일+사운드 브라우저 검증
-│  └─ verify_phase4_mobile.py   # Phase 4 모바일 우선·터치 배치·부지 확장 Playwright 검증 (95개 단언)
+│  ├─ verify_phase4_mobile.py   # Phase 4 모바일 우선·터치 배치·부지 확장 Playwright 검증 (95개 단언)
+│  ├─ verify_phase5.py          # Phase 5 생산라인·품질·기계 업그레이드/고장/정비 검증 (91개 단언)
+│  └─ verify_phase6.py          # Phase 6 직원 채용·교육·승진·배치·급여·3D 작업자 검증 (66개 단언)
 ├─ screenshots/
-│  ├─ v1-3/                     # Phase 1~3 검증 스크린샷
-│  └─ v4-mobile/                # Phase 4 스크린샷 6종 + verify-report.json
+│  ├─ v1-3/ · v4-mobile/        # Phase 1~4 검증 스크린샷
+│  ├─ v5-production/            # Phase 5 스크린샷 + verify-report.json
+│  └─ v6-employees/             # Phase 6 스크린샷 4종 + verify-report.json
 └─ src/
    ├─ app/
    │  ├─ layout.tsx · page.tsx · globals.css
@@ -83,6 +86,7 @@ factory-empire/
    │     ├─ CameraSwitcher.tsx  # 1인칭/3인칭/관리 전환 (레이아웃별 위치)
    │     ├─ LeftMenu.tsx        # 좌측 레일 + 카테고리 패널/모바일 드로어 + 건설(Phase 4) UI
    │     ├─ DetailPanel.tsx     # 시설 상세(PC 우측 / 가로 우측 슬림 시트 / 세로 하단 시트) + 철거(50% 환급)
+│     ├─ EmployeeDetail.tsx  # (Phase 6) 직원 상세 시트 — 능력치·교육·승진·급여 협상·배치·해고 44px
    │     ├─ BuildBar.tsx        # 터치 배치 컨트롤 바 (90° 회전 · 취소 · 이 위치에 설치 · 유효성/사유)
    │     ├─ BottomBar.tsx       # 기업 관리·재무·거래처·물류·통계·설정
    │     ├─ Modals.tsx          # 6개 모달 (설정: 카메라·저장·그래픽 프리셋·소리)
@@ -93,6 +97,7 @@ factory-empire/
    │  ├─ factory.ts             # 동적 건물 셸(확장 시 재구축) + 기본 설비 + Phase 4 설치물 3D 모델
    │  ├─ exterior.ts            # 도로·상하차 도크·트럭·주차장·차량·담장·가로등·수목·구릉·하늘·별
    │  ├─ player.ts              # 작업복·안전모 관절형 캐릭터 + 절차적 걷기/달리기 애니메이션
+│  ├─ workers.ts             # (Phase 6) 3D 작업자 NPC — 부서별 안전모 색·기계 앞 작업·휴게실 이동·클릭 선택
    │  ├─ textures.ts            # 절차적 CanvasTexture
    │  ├─ materials.ts           # 공용 PBR 머티리얼 세트
    │  └─ sound.ts               # Web Audio 사운드 매니저
@@ -105,6 +110,7 @@ factory-empire/
       │  ├─ engine.ts           # 결정적 틱 엔진 (advance / advanceTicks / cloneState / 불변식 헬퍼)
       │  ├─ actions.ts          # 시설 조작 액션 (셔터 개폐, 기계 가동/정지)
       │  ├─ construction.ts     # (Phase 4) 배치 검증·설치·철거·부지 확장·동적 FacilityDef
+      │  ├─ employees.ts       # (Phase 6) 직원 데이터·성장·채용/교육/승진/배치/급여/해고·기계 인력 효과·일일 급여 (순수 함수)
       │  ├─ selectors.ts        # 시계·재무·기계 상태·시설 상세(실시간+스펙, 설치물 포함)
       │  ├─ daylight.ts         # 게임 시각 → 낮/노을/밤 조명 파라미터
       │  ├─ collision.ts        # 원-AABB 스윕 이동, Ray-AABB, 3인칭 붐, 오빗 카메라 수학
@@ -191,9 +197,9 @@ factory-empire/
 | 2 | 현실형 3D 공장 & 플레이어 이동 | ✅ 완료 | `factory.ts`, `exterior.ts`, `player.ts`, `collision.ts`, `world.ts`, WASD·Shift·클릭 이동·조이스틱 |
 | 3 | 카메라 3종 & 현대 산업용 UI | ✅ 완료 | `SceneManager.ts` 카메라 3종, `components/ui/*`, 저장 슬롯·JSON, 설정 |
 | 4 | 건설 · 부지 확장 | ✅ 완료 | 모바일 우선 가로 UI, 멀티터치 조이스틱·핀치, 그래픽 프리셋, `construction.ts` 터치 배치(고스트·회전·설치·가동/중지·철거 50% 환급), 동·북 증축 실시간 3D 확장, v0.3.0 마이그레이션 |
-| 5 | 기계 설비 투자 · 업그레이드 | ⏳ 예정 | 기계별 사이클·정밀도 업그레이드, 전력·정비 관리 (신규 기계 구매·배치는 Phase 4에서 부분 구현) |
-| 6 | 생산 라인 · 제품 · 품질 | ⏳ 예정 | 다품종 제품 정의, 공정 밸런스, 불량률·품질 등급 |
-| 7 | 직원 채용 · 교육 · 근태 | ⏳ 예정 | 직원 엔티티, 급여·숙련도, 교대 |
+| 5 | 기계 설비 투자 · 업그레이드 | ✅ 완료 | 내구도·고장·정비·Lv1~3 업그레이드, 생산라인·재고·품질(불량률), 전력·유지보수 (`machines.ts`) |
+| 6 | 직원 채용 · 교육 · 승진 · 3D 작업자 | ✅ 완료 | 개별 직원·성장, 채용·교육·승진·부서/기계 배치·급여 협상·교대·해고, 기계별 인력 효과, 일일 급여 정산, 3D 작업자 NPC (`employees.ts`, `workers.ts`, `EmployeeDetail.tsx`) |
+| 7 | 생산 라인 고도화 · 제품 · 품질 등급 | ⏳ 예정 | 다품종 제품 정의, 공정 밸런스, 품질 등급 |
 | 8 | 연구개발 · 기술 트리 | ⏳ 예정 | 연구 포인트, 기술 해금 |
 | 9 | AI 경영 비서 | ⏳ 예정 | 서버 경유 AI 조언(키는 서버 환경 변수로만 주입) |
 | 10 | 거래처 · 계약 · 수주 | ⏳ 예정 | 거래처·납기·신뢰도·단가 협상 (현재는 기본 판로 1곳 자동 정산) |
@@ -203,9 +209,9 @@ factory-empire/
 | 14 | 다중 공장 · 기업 그룹 · 승급 | ⏳ 예정 | 2호 공장, 지주회사, 최종 목표 |
 
 ### 가짜 버튼 금지 원칙
-- 아직 구현되지 않은 기능(Phase 5~14)은 **눌러도 아무 일도 없는 버튼으로 만들지 않는다.**
-  - 좌측 `건설`(Phase 4)은 실제로 동작하는 배치·확장·철거 버튼만 제공한다.
-  - `기계`(Phase 5)는 설치된 모든 기계의 실시간 상태 목록 + Phase 5 예정 안내, `생산`·`직원`·`연구`는 현재 데이터(제품·흐름·인원·기술 트리 미리보기)와 `Phase 6/7/8 예정` 배지의 비활성 목록.
+- 아직 구현되지 않은 기능(Phase 7~14)은 **눌러도 아무 일도 없는 버튼으로 만들지 않는다.**
+  - 좌측 `건설`(Phase 4)·`기계`(Phase 5)·`생산`(Phase 5)·`직원`(Phase 6)은 모두 실제로 동작하는 조작만 제공한다.
+  - `연구`는 기술 트리 미리보기와 `Phase 8 예정` 배지의 비활성 목록.
   - 하단 `거래처`·`물류` 모달은 현재의 실제 데이터와 `Phase 10/11 예정` 안내 배너.
   - 설정 모달의 모든 항목(카메라 3종·FOV·감도·자동 저장·3슬롯 저장/불러오기/삭제·JSON 내보내기/불러오기·그래픽 프리셋 3종·소리·새 게임)은 실제 동작한다.
 - 새 게임 초기화·슬롯 삭제는 2단계 확인(한 번 더 누르기)으로 실수를 막는다.
@@ -317,3 +323,40 @@ SaveFile (format: "factory-empire-save", version: 1)
 ### 검증
 - 단위 테스트 `scripts/sim-core-test.ts` 섹션 7 (82개 단언): 내구도 감소·고장 결정성·수리·업그레이드 Lv1→3·불량률/품질 검사·원자재 부족 정지·수동/자동 발주·전력/유지보수비·지표 셀렉터·상세 데이터·v0.4.0 마이그레이션·변조 거부.
 - 브라우저 검증 `scripts/verify_phase5.py` (91개 단언): 모바일 가로 844×390 최우선(마이그레이션·내구도 감소·생산 패널·수동 발주·업그레이드·확장 후 내부 나무 0그루·통계/재무·저장) + 고장/수리 시나리오(빨간 비컨·경고 UI·수리 후 초록 비컨) + 새 프로세스 복원 + 세로 390×844 + PC 1280×800.
+
+## 11. Phase 6 — 직원(인사) · 3D 작업자 NPC
+
+### 데이터 모델 추가 필드 (저장 스키마 version 1 유지 · v0.5.0 세이브는 기본값으로 마이그레이션)
+- `EmployeeState`: `id('emp-N') · name · age · role(production|quality|maintenance|office) · rank(사원|대리|과장|팀장) · department(production|quality|maintenance|office) · salary · payType(daily|monthly) · experience(개월) · skill(0~100) · efficiency(0.7~1.4) · personality(성실|활발|신중|까다로움|낙천적) · satisfaction(0~100) · fatigue(0~100) · shift(day|night|rest) · assignedMachineId(string|null) · status(working|resting|idle|resign_risk) · onBreak · dangerHours · hiredDay`
+- `ApplicantState`: `id('app-N') · name · age · role · rank · department · payType · expectedSalary · signingBonus · skill · experience · personality`
+- `FactoryEmpireState`: `employees: EmployeeState[]` · `applicants: ApplicantState[]` · `applicantSeq: number`
+- `CompanyState.expenseBreakdown.payroll`: 인건비 (일일 급여 정산 + 채용 계약금 + 교육비 + 퇴직금)
+- 초기값: 직원 2명(김민수 생산직 사원 일급 ₩120,000 · 박지훈 품질검사 사원 일급 ₩135,000 → 일 ₩255,000) · 지원자 풀 4명(`generateApplicant(seq)` 결정적 시드) · `applicantSeq = 4`
+- v0.5.0 세이브(직원 필드 없음): 초기 직원 2명 · 지원자 풀 4명 · applicantSeq 4 · payroll 0 으로 보강. 직원/지원자 필드가 있으면 타입·범위·중복 id·존재하지 않는 기계 배정까지 검증해 변조를 거부(`validateStateObject`).
+
+### 규칙 (`src/lib/sim/employees.ts` — 순수 함수, `EMPLOYEE_ECONOMY`)
+| 항목 | 공식 / 값 |
+|---|---|
+| 효율 | `clamp(0.7, 1.4, skillF(0.78+0.42·skill/100) × rankF(1/1.06/1.12/1.18) × satF(0.86+0.14·만족/100) × fatF(1−0.22·피로/100) × 성격F(성실1.04·활발1.02·신중1.0·까다로움0.94·낙천적0.98))` |
+| 채용 | 지원자 `signingBonus` 차감(`payroll`) · 직원 등록(만족 70·피로 5·미배정) · 지원자 제거 후 `applicantSeq+1` 로 결정적 충원 |
+| 교육 | ₩150,000(`payroll`) · 숙련 +12(상한 100) · 만족 +5 |
+| 승진 | 사원→대리(숙련 55·경력 12개월, 급여 ×1.15) / 대리→과장(72·30, ×1.18) / 과장→팀장(86·60, ×1.22) · 만족 +8 · 효율↑ |
+| 급여 협상 | 급여 +10%(1,000원 단위) · 만족 +14 |
+| 부서 이동 | 부서와 직무(role) 동시 변경 · 만족 −3 |
+| 교대 | 주간 08–20시 / 야간 20–08시 / 휴식 · 근무 시간 외에는 휴식중 |
+| 해고 | 퇴직금 = 일 급여 × 10일 차감(`payroll`) · 직원 제거 (배정 기계 해제) |
+| 피로 | 근무(배정) +7.5/h · 대기 +3/h · 휴식 −9/h · 근무 시간 중 85 이상 → `onBreak`(휴게실) · 50 이하 회복 시 복귀 |
+| 만족도 | 근무(피로<60) +0.15/h · 휴식 +0.5/h · 피로>85 −1.2/h · 희망 일급 미만 −0.35/h |
+| 퇴사 위험 | 피로 ≥ 99.5 또는 만족도 < 20 이 매시 정각 누적(`dangerHours`) · 4시간 → 경고 로그 · 10시간 → 자발 퇴사(직원 제거) · 위험 해소 시 −1/h |
+| 기계 인력 효과 | 배정·근무 중 직원이 있을 때만: 속도 `clamp(0.8,1.3, 1+(평균효율−0.85)×0.6)` · 불량률 배율 `clamp(0.6,1.25, 1.15−평균숙련×0.0055)` · 마모 배율 `clamp(0.75,1.25, 1.22−평균숙련×0.0045)` · 없으면 모두 1.0(기존 동작 유지) |
+| 생산 속도 적용 | 매 틱 `hash01(elapsedTicks, 기계인덱스, 7)` 로 0/1/2틱 진행(정수 `progressTicks` 유지) |
+| 일일 급여 | 자정 정산: Σ(일급제 salary + 월급제 salary/30) → `payroll` 차감 · 로그 `직원 급여 N명 일일 정산` |
+
+### 3D · UI
+- `src/game/workers.ts`: 직원 수만큼 관절형 작업자 리그 생성(어깨·팔꿈치·고관절·무릎). 부서별 안전모 색 — 생산 `#f6c71c`(노랑) · 품질 `#2f7fe0`(파랑) · 설비보전 `#f08a24`(주황) · 인사·사무 `#eef2f5`(흰색). 배정 기계 앞(작업 애니메이션), 미배정은 입고/출하 존·작업대, 휴식은 휴게실 좌석(문 경유 이동). `userData.selectableId = 'emp-N'` → 레이캐스트 선택 → 우측 직원 상세 시트. `SceneDebug.workers` 로 상태·위치 확인.
+- 좌측 `직원` 패널(모바일 드로어 300px / PC 336px): 재직 요약(인원·일 급여·평균 숙련/만족/피로·부서별 인원·위험 경고) · 직원 목록(상태·승진가능·배치 기계) · 채용 지원자 풀(44px `채용`) · 기계 배치 현황.
+- `EmployeeDetail.tsx`: 능력치 바(숙련도·만족도·피로도·효율) · 실시간 현황(성격·나이·부서·경력·급여·담당 기계·교대) · 승진 조건 · 교대(주간/야간/휴식) · 배치 패널(기계·부서) · 하단 5버튼(교육·승진→직급·급여 협상·배치·해고) 모두 44px 터치 규격.
+
+### 검증
+- 단위 테스트 `scripts/sim-core-test.ts` 섹션 8 (102개 단언): 초기 직원·지원자 결정성·v0.5.0 마이그레이션·저장 왕복 일치·변조 거부 17종·채용·교육·승진·기계 배치(속도·불량·마모·피로도)·부서/교대·피로/휴게실/만족도·일일 급여 정산·현금 불변식·퇴사 위험/경고/자발 퇴사·급여 협상·해고·상세 뷰·철거 시 배정 해제.
+- 브라우저 검증 `scripts/verify_phase6.py` (66개 단언): 모바일 가로 844×390 최우선(마이그레이션·3D 작업자 색상·직원 패널·채용·상세 시트 5버튼 44px·교육 2회→승진→급여 협상→배치→3D 이동·기계 상세 인력 효과·피로 상승·3D 작업자 클릭·해고·저장) + 새 프로세스 복원 + 자정 급여 정산 + 변조 세이브 거부 + 세로 390×844 + PC 1280×800.

@@ -1,4 +1,10 @@
 import { ECONOMY, getMachineStage, MACHINE_ECONOMY, PRODUCT, TICKS_PER_DAY, TICKS_PER_HOUR, TICKS_PER_MINUTE } from "./constants";
+import {
+  getDailyPayrollTotal,
+  getEffectiveDefectRate,
+  getMachineWorkforce,
+  tickEmployees,
+} from "./employees";
 import { formatWon } from "./format";
 import {
   getDefectRate,
@@ -28,6 +34,8 @@ export function cloneState(s: FactoryEmpireState): FactoryEmpireState {
     settings: { ...s.settings },
     built: s.built.map((b) => ({ ...b })),
     expansion: { ...s.expansion },
+    employees: s.employees.map((e) => ({ ...e })),
+    applicants: s.applicants.map((a) => ({ ...a })),
   };
 }
 
@@ -99,7 +107,16 @@ function tickOnce(s: FactoryEmpireState): void {
       charge(s, "maintenance", maintenance);
       pushLog(s, "finance", `설비 유지보수비 ${s.machines.length}대 일괄 부과 (${clock.day - 1}일차 마감)`, -maintenance);
     }
+    // Phase 6: 일일 직원 급여 정산 (일급 + 월급÷30 합계 → expenseBreakdown.payroll)
+    const payroll = getDailyPayrollTotal(s);
+    if (payroll > 0) {
+      charge(s, "payroll", payroll);
+      pushLog(s, "finance", `직원 급여 ${s.employees.length}명 일일 정산 (${clock.day - 1}일차 마감)`, -payroll);
+    }
   }
+
+  // ── Phase 6: 직원 피로·만족도·효율 갱신 + 매시 상태 판정(휴식·퇴사 위험) ──
+  tickEmployees(s);
 
   // ── 매시 정각: 관리·전기료 + 설비 전력비 (실측 kWh) ──
   if (clock.tickOfDay % TICKS_PER_HOUR === 0) {
@@ -131,8 +148,11 @@ function tickOnce(s: FactoryEmpireState): void {
     const ev = evaluateMachine(s, m);
     if (!ev.canRun) continue;
 
-    // Phase 5: 가동 시 내구도 서서히 감소 + 전력 누적
-    m.durability = Math.max(0, m.durability - MACHINE_ECONOMY.wearPerTick);
+    // Phase 6: 배정 직원 효과 (배정 없으면 모두 1.0 — 기존 동작 유지)
+    const wf = getMachineWorkforce(s, m.id);
+
+    // Phase 5: 가동 시 내구도 서서히 감소(직원 숙련도에 따라 마모 배율) + 전력 누적
+    m.durability = Math.max(0, m.durability - MACHINE_ECONOMY.wearPerTick * wf.wearMultiplier);
     s.production.powerKwTicks += getEffectivePowerKw(m);
 
     // Phase 5: 내구도가 낮을수록 고장 확률 상승 (결정적 시드 난수)
@@ -148,8 +168,16 @@ function tickOnce(s: FactoryEmpireState): void {
       continue;
     }
 
-    m.progressTicks += 1;
+    // Phase 6: 직원 효율 → 생산 속도 (정수 진행 틱 유지, 결정적 난수로 0/1/2틱 진행)
+    let step = 1;
+    if (wf.count > 0 && wf.speedFactor !== 1) {
+      const r = hash01(clock.elapsedTicks, mi, 7);
+      if (wf.speedFactor > 1) step = 1 + (r < wf.speedFactor - 1 ? 1 : 0);
+      else step = r < wf.speedFactor ? 1 : 0;
+    }
     m.runtimeTicks += 1;
+    if (step === 0) continue;
+    m.progressTicks += step;
     if (m.progressTicks < m.cycleTicks) continue;
 
     m.progressTicks = 0;
@@ -164,7 +192,8 @@ function tickOnce(s: FactoryEmpireState): void {
       s.inventory.cutParts -= 1;
       s.production.inspected += 1;
       charge(s, "assembly", PRODUCT.assemblyCost);
-      const defectRate = getDefectRate(m);
+      // Phase 6: 배정 직원 숙련도에 따른 불량률 배율 반영
+      const defectRate = wf.count > 0 ? getEffectiveDefectRate(s, m) : getDefectRate(m);
       const isDefect = hash01(clock.elapsedTicks, mi, 2) < defectRate;
       if (isDefect) {
         s.production.defects += 1;
@@ -243,6 +272,7 @@ export function isStateFinite(s: FactoryEmpireState): boolean {
     s.company.expenseBreakdown.capital,
     s.company.expenseBreakdown.power,
     s.company.expenseBreakdown.maintenance,
+    s.company.expenseBreakdown.payroll,
     s.clock.day,
     s.clock.tickOfDay,
     s.clock.elapsedTicks,
@@ -272,6 +302,9 @@ export function isStateFinite(s: FactoryEmpireState): boolean {
       m.powerKw,
     ]),
     ...s.built.flatMap((b) => [b.x, b.z, b.rot, b.purchasePrice, b.installedDay]),
+    ...s.employees.flatMap((e) => [e.age, e.salary, e.experience, e.skill, e.efficiency, e.satisfaction, e.fatigue, e.dangerHours, e.hiredDay]),
+    ...s.applicants.flatMap((a) => [a.age, a.expectedSalary, a.signingBonus, a.skill, a.experience]),
+    s.applicantSeq,
   ];
   return nums.every((n) => Number.isFinite(n));
 }

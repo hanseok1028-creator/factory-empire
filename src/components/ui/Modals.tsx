@@ -20,6 +20,7 @@ import {
   getUnitMargin,
   getUtilization,
 } from "@/lib/sim/selectors";
+import { getDailyPayrollTotal, getStaffSummary } from "@/lib/sim/employees";
 import type { CameraMode, FactoryEmpireState, GraphicsPreset, SettingsState, Tone } from "@/lib/sim/types";
 import type { SlotMeta } from "@/lib/save/saveManager";
 import { Icon, type IconName } from "./Icons";
@@ -44,7 +45,7 @@ interface ModalHostProps {
 }
 
 const MODAL_META: Record<ModalId, { title: string; subtitle: string; icon: IconName }> = {
-  company: { title: "기업 관리", subtitle: "한빛정밀 · 기업 현황과 14단계 로드맵 (Phase 1~5 완료)", icon: "company" },
+  company: { title: "기업 관리", subtitle: "한빛정밀 · 기업 현황과 14단계 로드맵 (Phase 1~6 완료)", icon: "company" },
   finance: { title: "재무", subtitle: "매출 · 비용 · 손익 요약 (실시간)", icon: "finance" },
   contacts: { title: "거래처", subtitle: "기본 판로 현황 + Phase 10 예정 안내", icon: "contacts" },
   logistics: { title: "물류", subtitle: "재고 · 도크 현황 + Phase 11 예정 안내", icon: "logistics" },
@@ -259,6 +260,7 @@ function CompanyContent({ state }: { state: FactoryEmpireState }) {
             })()}
           />
           <KV k="설비" v={`기계 ${state.machines.length}대 · 설치 시설 ${state.built.length}개 · 컨베이어 1`} />
+          <KV k="직원" v={`${getStaffSummary(state).count}명 (일 급여 ${formatWon(getDailyPayrollTotal(state))}/일) · 3D 작업자 ${getStaffSummary(state).count}명`} />
           <KV k="구역" v="입고 존 · 생산 라인 · 출하 존 · 사무실 · 휴게실" />
           <KV k="야드" v="주차장 4면 · 상하차 도크 · 5톤 트럭 1대" />
         </Card>
@@ -270,7 +272,7 @@ function CompanyContent({ state }: { state: FactoryEmpireState }) {
         </Card>
       </div>
 
-      <Card title="개발 로드맵 — 14단계 (Phase 1~5 구현 완료)">
+      <Card title="개발 로드맵 — 14단계 (Phase 1~6 구현 완료)">
         <div className="grid grid-cols-1 gap-1.5 md:grid-cols-2">
           {ROADMAP.map((p) => {
             const done = p.status === "done";
@@ -361,6 +363,10 @@ function FinanceContent({ state }: { state: FactoryEmpireState }) {
           <KV
             k="설비 전력·유지보수 (실측)"
             v={`전력 ${formatWon(state.company.expenseBreakdown.power)} · 정비 ${formatWon(state.company.expenseBreakdown.maintenance)} · 일 유지보수 ${formatWon(getDailyMaintenanceCost(state))}`}
+          />
+          <KV
+            k="인건비 (급여·채용·교육)"
+            v={`누적 ${formatWon(state.company.expenseBreakdown.payroll)} · 일 급여 ${formatWon(getDailyPayrollTotal(state))}/일`}
           />
         </Card>
         <Card title="최근 재무 이벤트" right={<span className="text-[10px] text-[var(--dim)]">최신 14건</span>}>
@@ -536,6 +542,35 @@ function StatsContent({ state }: { state: FactoryEmpireState }) {
           value={formatWon(state.company.expenseBreakdown.maintenance)}
           sub={`일 유지보수 ${formatWon(maintenanceDay)}/일 · 고장 ${state.machines.filter((m) => m.broken).length}대`}
           testId="stats-maintenance"
+        />
+      </div>
+      <div className="grid grid-cols-2 gap-2 md:grid-cols-4" data-testid="stats-phase6">
+        <Stat
+          label="재직 직원"
+          value={`${getStaffSummary(state).count}명`}
+          sub={`근무 ${getStaffSummary(state).workingCount} · 휴식 ${getStaffSummary(state).restingCount} · 위험 ${getStaffSummary(state).riskCount}`}
+          tone="cyan"
+          testId="stats-staff-count"
+        />
+        <Stat
+          label="인건비 (누적 / 일)"
+          value={formatWon(state.company.expenseBreakdown.payroll)}
+          sub={`일 급여 ${formatWon(getDailyPayrollTotal(state))}/일 · 일일 정산`}
+          tone="amber"
+          testId="stats-payroll"
+        />
+        <Stat
+          label="평균 숙련도 · 효율"
+          value={`${getStaffSummary(state).avgSkill.toFixed(0)} · ×${getStaffSummary(state).avgEfficiency.toFixed(2)}`}
+          sub={`평균 경력·직급 반영`}
+          testId="stats-staff-skill"
+        />
+        <Stat
+          label="평균 만족도 · 피로도"
+          value={`${getStaffSummary(state).avgSatisfaction.toFixed(0)} / ${getStaffSummary(state).avgFatigue.toFixed(0)}`}
+          sub={`위험 기준: 만족도 20 미만 · 피로 100 지속`}
+          tone={getStaffSummary(state).riskCount > 0 ? "bad" : "plain"}
+          testId="stats-staff-mood"
         />
       </div>
       <Card title="설비별 실적">
@@ -854,7 +889,7 @@ function SettingsContent({
       {/* 게임 정보 */}
       <section className="flex flex-col gap-2 rounded-xl border border-white/8 bg-white/[0.025] p-3.5 md:flex-row md:items-center">
         <div className="flex-1 text-[10.5px] leading-relaxed text-[var(--dim)]">
-          FACTORY EMPIRE v0.5.0 — Phase 1~5 구현 (모바일 우선 가로 UI · 터치 건설·배치 · 부지 확장 · 설비 내구도·고장·정비·업그레이드 · 생산라인·품질·수동 발주 · 그래픽 프리셋).<br />
+          FACTORY EMPIRE v0.6.0 — Phase 1~6 구현 (모바일 우선 가로 UI · 터치 건설·배치 · 부지 확장 · 설비 내구도·고장·정비·업그레이드 · 생산라인·품질·수동 발주 · 직원 채용·교육·승진·배치·급여·해고 · 3D 작업자 NPC · 그래픽 프리셋).<br />
           저장 스키마 v1 · 저장 데이터는 브라우저 localStorage에만 보관되며 외부로 전송되지 않습니다.
         </div>
         <button

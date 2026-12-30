@@ -30,6 +30,7 @@ import { buildExterior, type ExteriorBuild, type TreeDebugInfo } from "./exterio
 import { buildFactory, type FactoryBuild } from "./factory";
 import { createMats, type Mats } from "./materials";
 import { createPlayer, type PlayerRig } from "./player";
+import { buildWorkers, type WorkerBuild, type WorkerDebug } from "./workers";
 
 export interface GhostInfo {
   active: boolean;
@@ -85,6 +86,8 @@ export interface SceneDebug {
   ghost: GhostInfo;
   /** Phase 5: 기계별 상태 비컨 색 */
   beacons: Record<string, string>;
+  /** Phase 6: 3D 작업자 NPC (직원) 상태·위치 */
+  workers: WorkerDebug[];
   /** Phase 5: 외부 나무 배치 (확장 경계 기준 재배치 결과) */
   trees: TreeDebugInfo[];
   drawCalls: number;
@@ -129,6 +132,7 @@ export class SceneManager {
   private factory!: FactoryBuild;
   private exterior!: ExteriorBuild;
   private playerRig!: PlayerRig;
+  private workers!: WorkerBuild;
 
   private hemi!: THREE.HemisphereLight;
   private sun!: THREE.DirectionalLight;
@@ -311,6 +315,9 @@ export class SceneManager {
     this.playerRig.group.position.set(this.px, 0, this.pz);
     this.playerRig.group.rotation.y = this.yaw;
     scene.add(this.playerRig.group);
+    // Phase 6: 3D 작업자 NPC (직원 수만큼 — 직무별 안전모 색상)
+    this.workers = buildWorkers(this.mats);
+    scene.add(this.workers.group);
 
     // ── 선택 마커 (기존 컴파일된 재질 계열 clone — 새 셰이더 프로그램을 만들지 않아 SwiftShader에서도 안전) ──
     this.marker = new THREE.Group();
@@ -527,6 +534,11 @@ export class SceneManager {
       this.markerAnchor.set(def.anchor.x, def.anchor.y + 0.75, def.anchor.z);
       this.marker.position.copy(this.markerAnchor);
       this.marker.visible = true;
+    } else if (root) {
+      // Phase 6: 직원(3D 작업자) 선택 — 시설 def가 없으므로 작업자 머리 위에 마커 표시
+      this.markerAnchor.set(root.position.x, 2.15, root.position.z);
+      this.marker.position.copy(this.markerAnchor);
+      this.marker.visible = true;
     }
   }
 
@@ -551,7 +563,7 @@ export class SceneManager {
   }
 
   private allPickables(): THREE.Object3D[] {
-    return [...this.factory.pickables, ...this.exterior.pickables];
+    return [...this.factory.pickables, ...this.exterior.pickables, ...(this.workers ? this.workers.pickables : [])];
   }
 
   /* ────────────────────────── Phase 4: 건설 배치 모드 ────────────────────────── */
@@ -717,6 +729,7 @@ export class SceneManager {
       built3d: this.factory ? this.factory.getBuiltCount() : 0,
       ghost: this.getGhostInfo(),
       beacons: this.factory ? this.factory.getBeacons() : {},
+      workers: this.workers ? this.workers.getDebug() : [],
       trees: this.exterior ? this.exterior.getTrees() : [],
       drawCalls: info ? info.render.calls : 0,
       renderInfo: info
@@ -787,6 +800,7 @@ export class SceneManager {
     const daylight = getDaylight(state.clock.tickOfDay / 4);
     this.updateLights(daylight);
     this.factory.update(state, dt, this.timeSec);
+    this.workers.update(state, dt, this.timeSec);
     this.exterior.update(daylight, this.timeSec);
     this.playerRig.update(dt, { moving: this.isMoving, running: this.isRunning }, this.timeSec);
     this.updateMarker(dt);

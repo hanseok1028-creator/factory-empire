@@ -2,7 +2,9 @@
 
 import {
   COMPANY_INITIAL,
+  DEPARTMENTS,
   ECONOMY,
+  EMPLOYEE_ROLES,
   EXPANSIONS,
   FACILITIES,
   getMachineStage,
@@ -14,6 +16,16 @@ import {
 } from "@/lib/sim/constants";
 import { getBuildingBounds } from "@/lib/sim/layout";
 import { getFacilityDef } from "@/lib/sim/construction";
+import {
+  departmentLabel,
+  getExpectedDailyPay,
+  getMachineAssignments,
+  getPromotionCheck,
+  getStaffSummary,
+  roleLabel,
+  statusLabel,
+  statusTone,
+} from "@/lib/sim/employees";
 import { formatDurationMinutes, formatNumber, formatWon } from "@/lib/sim/format";
 import {
   getAverageDesignDefectRate,
@@ -28,7 +40,7 @@ import {
   getUnitMargin,
   getUtilization,
 } from "@/lib/sim/selectors";
-import type { ExpansionSide, FactoryEmpireState, PlaceableKind, Tone } from "@/lib/sim/types";
+import type { ExpansionSide, FactoryEmpireState, PlaceableKind, StaffOp, Tone } from "@/lib/sim/types";
 import { Icon, type IconName } from "./Icons";
 import type { LayoutMode } from "./TopBar";
 
@@ -46,7 +58,7 @@ const MENU_PHASE: Record<LeftMenuId, string> = {
   construct: "Phase 4 구현",
   machine: "Phase 5 구현",
   production: "Phase 5 구현",
-  staff: "Phase 7 예정",
+  staff: "Phase 6 구현",
   research: "Phase 8 예정",
 };
 
@@ -152,6 +164,8 @@ interface CategoryPanelProps {
   onPurchaseExpansion: (side: ExpansionSide) => void;
   /** Phase 5: 생산 패널의 수동 발주·자동 발주 토글 */
   onDetailOp?: (op: { type: "buy-raw" | "toggle-auto-order"; qty?: number }) => void;
+  /** Phase 6: 직원 패널의 채용 등 인사 조작 */
+  onStaffOp?: (op: StaffOp) => void;
 }
 
 export default function CategoryPanel({
@@ -166,6 +180,7 @@ export default function CategoryPanel({
   onStartBuild,
   onPurchaseExpansion,
   onDetailOp,
+  onStaffOp,
 }: CategoryPanelProps) {
   const menuDef = LEFT_MENUS.find((m) => m.id === menu)!;
   const landscape = layout === "landscape";
@@ -183,7 +198,7 @@ export default function CategoryPanel({
       )}
       {menu === "machine" && <MachineContent state={state} selectedId={selectedId} onSelectFacility={onSelectFacility} />}
       {menu === "production" && <ProductionContent state={state} onSelectFacility={onSelectFacility} onDetailOp={onDetailOp} />}
-      {menu === "staff" && <StaffContent state={state} />}
+      {menu === "staff" && <StaffContent state={state} onSelectFacility={onSelectFacility} onStaffOp={onStaffOp} />}
       {menu === "research" && <ResearchContent />}
     </>
   );
@@ -205,7 +220,7 @@ export default function CategoryPanel({
             </div>
             <div className="leading-tight">
               <div className="text-[14px] font-bold">공장 메뉴</div>
-              <div className="text-[10px] text-[var(--muted)]">{state.company.factoryName} · Phase 1~5</div>
+              <div className="text-[10px] text-[var(--muted)]">{state.company.factoryName} · Phase 1~6</div>
             </div>
             <button
               data-testid="category-close"
@@ -778,39 +793,201 @@ function ProductionContent({
   );
 }
 
-/* ────────────────────────── 직원 ────────────────────────── */
-function StaffContent({ state }: { state: FactoryEmpireState }) {
-  const menu = LEFT_MENUS.find((m) => m.id === "staff")!;
+/* ────────────────────────── 직원 (Phase 6: 채용 · 교육 · 승진 · 배치 · 3D 작업자) ────────────────────────── */
+function StaffContent({
+  state,
+  onSelectFacility,
+  onStaffOp,
+}: {
+  state: FactoryEmpireState;
+  onSelectFacility: (id: string) => void;
+  onStaffOp?: (op: StaffOp) => void;
+}) {
+  const summary = getStaffSummary(state);
+  const assignments = getMachineAssignments(state);
+  const cash = state.company.cash;
   return (
-    <div className="space-y-3">
-      <div className="rounded-xl border border-white/8 bg-white/[0.03] p-3">
-        <SectionTitle>현재 인원 (기본 구성 · Phase 2)</SectionTitle>
-        <div className="space-y-2">
-          <div className="flex items-center gap-2.5 rounded-lg bg-black/20 px-2.5 py-2">
-            <span className="grid h-8 w-8 place-items-center rounded-full bg-[var(--amber)]/15 text-[var(--amber)]">
-              <Icon name="cameraThird" size={16} />
-            </span>
-            <div className="leading-tight">
-              <div className="text-[12px] font-bold">대표 1명 (오너)</div>
-              <div className="text-[10px] text-[var(--muted)]">사무실 · 경영 총괄</div>
-            </div>
+    <div className="space-y-3" data-testid="staff-panel">
+      {/* 요약 */}
+      <div className="rounded-xl border border-[var(--good)]/25 bg-[var(--good)]/[0.06] p-3" data-testid="staff-summary">
+        <div className="flex items-center justify-between">
+          <span className="text-[11.5px] font-bold text-[var(--text)]">재직 직원 {summary.count}명</span>
+          <span className="font-num text-[11.5px] font-bold text-[var(--amber-strong)]">일 급여 {formatWon(summary.dailyPayroll)}/일</span>
+        </div>
+        <div className="mt-2 grid grid-cols-3 gap-1.5 text-center">
+          <div className="rounded-lg bg-black/25 px-1 py-1.5">
+            <div className="text-[9px] text-[var(--dim)]">평균 숙련도</div>
+            <div className="font-num text-[12px] font-bold text-[var(--cyan)]">{summary.avgSkill.toFixed(0)}</div>
           </div>
-          <div className="flex items-center gap-2.5 rounded-lg bg-black/20 px-2.5 py-2">
-            <span className="grid h-8 w-8 place-items-center rounded-full bg-[var(--cyan)]/15 text-[var(--cyan)]">
-              <Icon name="staff" size={16} />
-            </span>
-            <div className="leading-tight">
-              <div className="text-[12px] font-bold">현장 작업자 2명 (기본 인력)</div>
-              <div className="text-[10px] text-[var(--muted)]">생산 라인 운영 · 휴게실 이용</div>
-            </div>
+          <div className="rounded-lg bg-black/25 px-1 py-1.5">
+            <div className="text-[9px] text-[var(--dim)]">평균 만족도</div>
+            <div className="font-num text-[12px] font-bold text-[var(--good)]">{summary.avgSatisfaction.toFixed(0)}</div>
+          </div>
+          <div className="rounded-lg bg-black/25 px-1 py-1.5">
+            <div className="text-[9px] text-[var(--dim)]">평균 피로도</div>
+            <div className="font-num text-[12px] font-bold text-[var(--amber)]">{summary.avgFatigue.toFixed(0)}</div>
           </div>
         </div>
-        <div className="mt-2.5 text-[10.5px] leading-relaxed text-[var(--dim)]">
-          기본 인건비는 조립 공정비(개당 {formatWon(PRODUCT.assemblyCost)})에 포함되어 있습니다. 근무 {state.clock.day}일차 · 인건비 누적{" "}
-          {formatWon(state.company.expenseBreakdown.assembly)}
+        <div className="mt-2 flex flex-wrap items-center gap-1" data-testid="staff-dept-summary">
+          {DEPARTMENTS.map((d) => (
+            <span
+              key={d.id}
+              className="rounded-md border border-white/10 bg-black/25 px-1.5 py-0.5 text-[9.5px] font-semibold text-[var(--muted)]"
+            >
+              {d.label} {summary.byDepartment[d.id]}명
+            </span>
+          ))}
         </div>
+        {summary.riskCount > 0 && (
+          <div className="mt-2 rounded-lg border border-[var(--bad)]/45 bg-[var(--bad)]/10 px-2 py-1.5 text-[10px] font-semibold text-[var(--bad)]">
+            퇴사 위험 {summary.riskCount}명 — 만족도·피로도를 확인하고 급여 협상·휴식을 시키세요.
+          </div>
+        )}
       </div>
-      <PlannedBlock menu={menu} />
+
+      {/* 직원 목록 */}
+      <section data-testid="employee-list">
+        <SectionTitle right={<span className="text-[10px] text-[var(--dim)]">누르면 상세 시트</span>}>직원 목록</SectionTitle>
+        <div className="space-y-1.5">
+          {state.employees.length === 0 && (
+            <div className="rounded-lg border border-dashed border-white/10 px-2.5 py-3 text-center text-[11px] text-[var(--dim)]">
+              재직 직원이 없습니다 — 지원자를 채용하세요.
+            </div>
+          )}
+          {state.employees.map((e) => {
+            const role = EMPLOYEE_ROLES.find((r) => r.id === e.role) ?? EMPLOYEE_ROLES[0];
+            const hat = `#${role.hatHex.toString(16).padStart(6, "0")}`;
+            const machine = e.assignedMachineId ? state.machines.find((m) => m.id === e.assignedMachineId) : null;
+            const promo = getPromotionCheck(e);
+            let stLabel = statusLabel(e.status);
+            if (e.status === "idle" && e.shift === "day" && !e.onBreak) stLabel = "대기";
+            return (
+              <button
+                key={e.id}
+                data-testid={`employee-item-${e.id}`}
+                onClick={() => onSelectFacility(e.id)}
+                className="hud-btn w-full rounded-xl border border-white/8 bg-white/[0.03] p-2.5 text-left hover:border-white/20 hover:bg-white/[0.05]"
+              >
+                <div className="flex items-center gap-2">
+                  <span
+                    className="grid h-7 w-7 shrink-0 place-items-center rounded-full border border-white/10"
+                    style={{ background: `${hat}22`, color: hat }}
+                  >
+                    <Icon name="staff" size={14} />
+                  </span>
+                  <span className="text-[12.5px] font-bold text-[var(--text)]">{e.name}</span>
+                  <span className="rounded border border-white/10 bg-white/5 px-1 py-0.5 text-[9px] font-bold text-[var(--muted)]">
+                    {role.label} · {e.rank}
+                  </span>
+                  <ToneChip label={stLabel} tone={statusTone(e.status)} small />
+                  {promo.ready && (
+                    <span className="rounded border border-[var(--amber)]/40 bg-[var(--amber)]/10 px-1 py-0.5 text-[9px] font-bold text-[var(--amber)]">
+                      승진가능
+                    </span>
+                  )}
+                  <Icon name="chevronRight" size={14} className="ml-auto shrink-0 text-[var(--dim)]" />
+                </div>
+                <div className="mt-1.5 grid grid-cols-3 gap-2 text-[9.5px] text-[var(--muted)]">
+                  <span>숙련 {Math.round(e.skill)}</span>
+                  <span>만족 {Math.round(e.satisfaction)}</span>
+                  <span>피로 {Math.round(e.fatigue)}</span>
+                </div>
+                <div className="mt-1 flex items-center justify-between text-[10px] text-[var(--muted)]">
+                  <span className="truncate">{machine ? `배치: ${machine.name}` : "배치: 미배정"}</span>
+                  <span className="font-num shrink-0 font-semibold text-[var(--dim)]">
+                    {departmentLabel(e.department)} · {e.payType === "daily" ? formatWon(e.salary) + "/일" : formatWon(e.salary) + "/월"}
+                  </span>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* 채용 지원자 풀 */}
+      <section data-testid="applicant-pool">
+        <SectionTitle right={<span className="text-[10px] text-[var(--dim)]">결정적 시드 · 채용 시 자동 충원</span>}>
+          채용 지원자 ({state.applicants.length}명)
+        </SectionTitle>
+        <div className="space-y-1.5">
+          {state.applicants.map((a) => {
+            const affordable = cash >= a.signingBonus;
+            const role = EMPLOYEE_ROLES.find((r) => r.id === a.role) ?? EMPLOYEE_ROLES[0];
+            const hat = `#${role.hatHex.toString(16).padStart(6, "0")}`;
+            const expDaily = a.payType === "daily" ? a.expectedSalary : Math.round(a.expectedSalary / 30);
+            return (
+              <div
+                key={a.id}
+                data-testid={`applicant-item-${a.id}`}
+                className="rounded-xl border border-white/8 bg-white/[0.03] p-2.5"
+              >
+                <div className="flex items-center gap-2">
+                  <span
+                    className="grid h-7 w-7 shrink-0 place-items-center rounded-full border border-white/10"
+                    style={{ background: `${hat}22`, color: hat }}
+                  >
+                    <Icon name="staff" size={14} />
+                  </span>
+                  <span className="text-[12px] font-bold text-[var(--text)]">{a.name}</span>
+                  <span className="text-[10px] text-[var(--muted)]">{a.age}세</span>
+                  <span className="rounded border border-white/10 bg-white/5 px-1 py-0.5 text-[9px] font-bold text-[var(--muted)]">
+                    {role.label} · {a.rank}
+                  </span>
+                  <span className="ml-auto text-[9.5px] text-[var(--dim)]">{a.personality}</span>
+                </div>
+                <div className="mt-1.5 grid grid-cols-3 gap-1 text-[9.5px] text-[var(--muted)]">
+                  <span>숙련도 {a.skill}</span>
+                  <span>경력 {a.experience}개월</span>
+                  <span>{departmentLabel(a.department)}</span>
+                </div>
+                <div className="mt-1.5 flex items-center justify-between gap-2">
+                  <span className="font-num min-w-0 text-[10px] font-semibold text-[var(--muted)]">
+                    희망 <span className="text-[var(--text)]">{a.payType === "daily" ? formatWon(a.expectedSalary) + "/일" : formatWon(a.expectedSalary) + "/월"}</span>
+                    <span className="text-[var(--dim)]"> (일 {formatWon(expDaily)}) · 계약금 {formatWon(a.signingBonus)}</span>
+                  </span>
+                  <button
+                    data-testid={`hire-applicant-${a.id}`}
+                    disabled={!affordable}
+                    onClick={() => onStaffOp?.({ type: "hire", applicantId: a.id })}
+                    className={`hud-btn flex h-11 min-h-[44px] shrink-0 items-center gap-1 rounded-xl border px-3 text-[11.5px] font-bold ${
+                      affordable
+                        ? "border-[var(--good)]/50 bg-[var(--good)]/12 text-[var(--good)] hover:bg-[var(--good)]/20"
+                        : "border-white/8 bg-black/25 text-[var(--dim)] opacity-60"
+                    }`}
+                  >
+                    <Icon name="staff" size={13} />
+                    채용
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* 배치 현황 */}
+      <section data-testid="assignment-summary">
+        <SectionTitle right={<span className="text-[10px] text-[var(--dim)]">배정 직원이 속도·불량·마모 결정</span>}>기계 배치 현황</SectionTitle>
+        <div className="space-y-1">
+          {assignments.map(({ machine, employeeNames }) => (
+            <div
+              key={machine.id}
+              data-testid={`assignment-${machine.id}`}
+              className="flex items-center justify-between gap-2 rounded-lg border border-white/8 bg-white/[0.025] px-2.5 py-2 text-[11px]"
+            >
+              <span className="truncate font-semibold text-[var(--text)]">{machine.name}</span>
+              <span className={`shrink-0 text-right text-[10px] font-semibold ${employeeNames.length ? "text-[var(--good)]" : "text-[var(--dim)]"}`}>
+                {employeeNames.length ? employeeNames.join(", ") : "미배정 (자동 운전)"}
+              </span>
+            </div>
+          ))}
+        </div>
+        <div className="mt-2 rounded-lg border border-white/6 bg-black/20 px-3 py-2 text-[10.5px] leading-relaxed text-[var(--dim)]">
+          직원을 누르면 상세 시트에서 <b className="text-[var(--cyan)]">교육·승진·급여 협상·부서/기계 배치·해고</b>를 실제로 실행할 수 있습니다.
+          숙련도가 높은 직원을 배치하면 생산 속도가 빨라지고 불량·마모가 줄며, 피로가 쌓이면 효율이 떨어집니다.
+          일일 급여는 매일 자정 <b className="text-[var(--amber-strong)]">인건비</b>로 정산됩니다.
+        </div>
+      </section>
     </div>
   );
 }

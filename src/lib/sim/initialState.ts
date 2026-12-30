@@ -8,6 +8,7 @@ import {
   START_TICK_OF_DAY,
 } from "./constants";
 import { formatWon } from "./format";
+import { createInitialApplicants, createInitialEmployees, INITIAL_APPLICANT_SEQ } from "./employees";
 import type { EventLogEntry, FactoryEmpireState, MachineKind, MachineState } from "./types";
 
 function createMachine(kind: "cutter" | "assembler"): MachineState {
@@ -73,6 +74,7 @@ export function createInitialState(): FactoryEmpireState {
         capital: 0,
         power: 0,
         maintenance: 0,
+        payroll: 0,
       },
     },
     clock: {
@@ -110,5 +112,8 @@ export function createInitialState(): FactoryEmpireState {
     settings: { ...DEFAULT_SETTINGS },
     built: [],
     expansion: { east: false, north: false },
+    employees: createInitialEmployees(),
+    applicants: createInitialApplicants(),
+    applicantSeq: INITIAL_APPLICANT_SEQ,
   };
 }

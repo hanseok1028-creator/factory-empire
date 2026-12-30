@@ -13,6 +13,11 @@ import {
   WEEKDAYS_KR,
 } from "./constants";
 import { getFacilityDef } from "./construction";
+import {
+  getEffectiveDefectRate,
+  getMachineWorkforce,
+  getStaffSummary,
+} from "./employees";
 import { evaluateMachine } from "./engine";
 import { formatDurationMinutes, formatNumber, formatPercent, formatWon } from "./format";
 import {
@@ -164,6 +169,7 @@ export function getMachineOpsDetail(s: FactoryEmpireState, m: MachineState): Mac
   let upgradeReason: string | undefined;
   if (upgradeCost === null) upgradeReason = "최대 레벨 (Lv 3)";
   else if (s.company.cash < upgradeCost) upgradeReason = `자금 부족 (${formatWon(upgradeCost)})`;
+  const wf = getMachineWorkforce(s, m.id);
   return {
     machineId: m.id,
     level: m.level,
@@ -172,8 +178,15 @@ export function getMachineOpsDetail(s: FactoryEmpireState, m: MachineState): Mac
     broken: m.broken,
     powerKw: getEffectivePowerKw(m),
     basePowerKw: m.powerKw,
-    defectRate: getDefectRate(m),
+    defectRate: wf.count > 0 ? getEffectiveDefectRate(s, m) : getDefectRate(m),
     baseDefectRate: getBaseDefectRate(m.kind),
+    workforce: {
+      count: wf.count,
+      names: wf.names,
+      speedFactor: wf.speedFactor,
+      defectMultiplier: wf.defectMultiplier,
+      wearMultiplier: wf.wearMultiplier,
+    },
     repairCost,
     repairDisabled: !needsRepair || s.company.cash < repairCost,
     repairReason,
@@ -199,8 +212,22 @@ function buildMachineRuntimeRows(
   extra: RuntimeItem[] = [],
 ): RuntimeItem[] {
   const isCut = getMachineStage(m.kind) === "cut";
-  const defectRate = getDefectRate(m);
+  const wf = getMachineWorkforce(s, m.id);
+  const defectRate = wf.count > 0 ? getEffectiveDefectRate(s, m) : getDefectRate(m);
   return [
+    {
+      label: "담당 작업자",
+      value: wf.count > 0 ? `${wf.names.join(", ")} (${wf.count}명)` : "미배정 — 자동 운전",
+      tone: wf.count > 0 ? "good" : undefined,
+    },
+    {
+      label: "인력 효과",
+      value:
+        wf.count > 0
+          ? `속도 ×${wf.speedFactor.toFixed(2)} · 불량 ×${wf.defectMultiplier.toFixed(2)} · 마모 ×${wf.wearMultiplier.toFixed(2)}`
+          : "배정 없음 — 기준 속도·불량·마모",
+      tone: wf.count > 0 ? "info" : undefined,
+    },
     {
       label: "내구도",
       value: `${m.durability.toFixed(1)}%${m.broken ? " · 고장" : m.durability < 60 ? " · 정비 권장" : ""}`,
@@ -405,23 +432,27 @@ export function getFacilityDetail(s: FactoryEmpireState, id: string): FacilityDe
         statusTone: "good",
         runtime: [
           { label: "사용 인원", value: COMPANY_INITIAL.representative },
+          { label: "사무관리 인원", value: `${s.employees.filter((e) => e.role === "office").length}명` },
           { label: "경과 일수", value: `${s.clock.day}일차 (${getClockView(s).dateLabel})` },
           { label: "집기", value: "책상 · 의자 · 모니터 · 서류함 · 화이트보드" },
           { label: "현재 상태", value: "대표 재실" },
         ],
       };
-    case "room-break":
+    case "room-break": {
+      const staff = getStaffSummary(s);
       return {
         ...base,
         statusLabel: "정상",
         statusTone: "good",
         runtime: [
-          { label: "사용 인원", value: "현장 작업자 2명" },
+          { label: "사용 인원", value: `현장 작업자 ${staff.count}명 (재직)` },
+          { label: "휴식 중", value: `${staff.restingCount}명 · 평균 피로도 ${staff.avgFatigue.toFixed(0)}%` },
           { label: "가구", value: "테이블 1 · 의자 4 · 사물함 4칸" },
           { label: "비품", value: "자판기 1 · 정수기 1 · 벽시계" },
           { label: "정리 상태", value: "양호" },
         ],
       };
+    }
     case "workbench-1":
       return {
         ...base,
@@ -502,6 +533,7 @@ export function getFinanceSummary(s: FactoryEmpireState) {
     { key: "utilities", label: "관리·기본 전기료", amount: b.utilities },
     { key: "power", label: "설비 전력비 (실측 kWh)", amount: b.power ?? 0 },
     { key: "maintenance", label: "정비·유지보수비", amount: b.maintenance ?? 0 },
+    { key: "payroll", label: "인건비 (급여·채용·교육)", amount: b.payroll ?? 0 },
     { key: "rent", label: "임대료", amount: b.rent },
     { key: "capital", label: "시설·기계 투자", amount: b.capital ?? 0 },
   ];
@@ -526,7 +558,10 @@ export function getObservedDefectRate(s: FactoryEmpireState): number {
 export function getAverageDesignDefectRate(s: FactoryEmpireState): number {
   const asm = s.machines.filter((m) => getMachineStage(m.kind) === "assemble");
   if (asm.length === 0) return 0;
-  return asm.reduce((n, m) => n + getDefectRate(m), 0) / asm.length;
+  return (
+    asm.reduce((n, m) => n + (getMachineWorkforce(s, m.id).count > 0 ? getEffectiveDefectRate(s, m) : getDefectRate(m)), 0) /
+    asm.length
+  );
 }
 
 /** 현재 가동 중인 기계들의 전력 소비 합계 (kW) */

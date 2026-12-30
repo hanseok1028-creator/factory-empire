@@ -11,3 +11,4 @@ export * from "./world";
 export * from "./layout";
 export * from "./construction";
 export * from "./machines";
+export * from "./employees";
