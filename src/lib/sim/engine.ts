@@ -17,7 +17,8 @@ import {
 } from "./machines";
 import { accrueResearchDay, getResearchModifiers, tickResearch } from "./research";
 import { dispatchTransport, processAutoOrder, tickLogistics, tickLogisticsDay } from "./logistics";
-import { tickAccountingDay } from "./accounting";
+import { getMarketCostMult, tickMarketDay } from "./market";
+import { getValuation, tickAccountingDay } from "./accounting";
 import { appendLog, cloneState, pushLog } from "./stateUtils";
 import type { FactoryEmpireState, MachineState } from "./types";
 
@@ -75,11 +76,13 @@ function tickOnce(s: FactoryEmpireState): void {
     const rent = ECONOMY.rentPerDay;
     charge(s, "rent", rent);
     pushLog(s, "finance", `임대료 일할 부과 (${clock.day - 1}일차 마감)`, -rent);
-    // Phase 5: 설비 일일 유지보수비 (모든 보유 기계 합산) · Phase 10: 친환경 자가발전 −35%
+    // Phase 5: 설비 일일 유지보수비 (모든 보유 기계 합산) · Phase 10: 친환경 자가발전 −35% · Phase 13: 전력 피크 요금 등 돌발 이벤트 배율
     let maintenance = 0;
     for (const m of s.machines) maintenance += getMaintenancePerDay(m);
     const maintenanceMult = getResearchModifiers(s).maintenanceMult;
     if (maintenanceMult !== 1) maintenance = Math.round((maintenance * maintenanceMult) / 100) * 100;
+    const marketCostMult = getMarketCostMult(s);
+    if (marketCostMult !== 1) maintenance = Math.round(maintenance * marketCostMult);
     if (maintenance > 0) {
       charge(s, "maintenance", maintenance);
       pushLog(s, "finance", `설비 유지보수비 ${s.machines.length}대 일괄 부과 (${clock.day - 1}일차 마감)`, -maintenance);
@@ -97,6 +100,9 @@ function tickOnce(s: FactoryEmpireState): void {
     tickFinanceDay(s);
     // Phase 8: 거래처 계약 기한 초과 정산 (위약금 · 신뢰도 −12 · 신용도 −1.5) + 제안 풀 보충
     tickContractsDay(s);
+    // Phase 13: 돌발 시장 이벤트 만료·발생(보조금 즉시 입금)·시장 점유율 재계산 (합계 100.0)
+    // (만료 이벤트는 이 자정의 마감 비용까지 적용된 뒤 해제되고, 새 이벤트는 이 자정부터 효력)
+    tickMarketDay(s, getValuation(s).enterpriseValue);
   }
 
   // ── Phase 11: 운송 이력 도착 처리 (arriveTick 도달 시 완료) ──
@@ -111,15 +117,16 @@ function tickOnce(s: FactoryEmpireState): void {
   // Phase 10: 완료 기술 수정자 (속도·마모·고장·불량률·비용)
   const mods = getResearchModifiers(s);
 
-  // ── 매시 정각: 관리·전기료 + 설비 전력비 (실측 kWh) ──
+  // ── 매시 정각: 관리·전기료 + 설비 전력비 (실측 kWh) — Phase 13: 전력 피크 요금 등 돌발 이벤트 배율 반영 ──
   if (clock.tickOfDay % TICKS_PER_HOUR === 0) {
-    const util = Math.round(ECONOMY.utilitiesPerHour * mods.utilitiesMult);
+    const evCostMult = getMarketCostMult(s);
+    const util = Math.round(ECONOMY.utilitiesPerHour * mods.utilitiesMult * evCostMult);
     charge(s, "utilities", util);
     // powerKwTicks(kW·틱) ÷ 시간당 틱 수(240) = 지난 1시간 소비 전력량(kWh)
     const kwh = s.production.powerKwTicks / TICKS_PER_HOUR;
     s.production.powerKwTicks = 0;
     s.production.powerKwh += kwh;
-    const powerCost = Math.round(kwh * MACHINE_ECONOMY.electricityWonPerKwh * mods.powerCostMult);
+    const powerCost = Math.round(kwh * MACHINE_ECONOMY.electricityWonPerKwh * mods.powerCostMult * evCostMult);
     if (powerCost > 0) {
       charge(s, "power", powerCost);
     }
@@ -362,6 +369,14 @@ export function isStateFinite(s: FactoryEmpireState): boolean {
     s.accounting.lastCloseExpenses,
     ...s.accounting.dailySnapshots.flatMap((d) => [d.day, d.revenue, d.expenses, d.netProfit, d.cash, d.loanBalance, d.enterpriseValue]),
     ...s.accounting.deposits.flatMap((d) => [d.principal, d.openedDay, d.openedTick, d.accrued, ...(d.maturityDay !== null ? [d.maturityDay] : [])]),
+    // Phase 13: 시장 · 경쟁 · 돌발 이벤트
+    s.market.playerShare,
+    ...s.market.competitors.flatMap((c) => [c.share, c.priceIndex, c.qualityScore, c.growthDelta]),
+    ...(s.market.activeEvent ? [s.market.activeEvent.startDay, s.market.activeEvent.endDay, s.market.activeEvent.seq] : []),
+    s.market.totalSubsidy,
+    s.market.nextEventSeq,
+    s.market.lastEventDay,
+    ...s.market.eventHistory.flatMap((e) => [e.startDay, e.endDay, ...(e.amount !== undefined ? [e.amount] : [])]),
   ];
   return nums.every((n) => Number.isFinite(n));
 }

@@ -10,6 +10,7 @@ import { approveProposal, dismissProposal, getPendingProposalCount } from "@/lib
 import { applyResearchOp, TECH_BY_ID } from "@/lib/sim/research";
 import { applyLogisticsOp } from "@/lib/sim/logistics";
 import { applyAccountingOp } from "@/lib/sim/accounting";
+import { applyMarketOp, getActiveCrisisEvent } from "@/lib/sim/marketActions";
 import { demolishStructure, placeStructure, purchaseExpansion } from "@/lib/sim/construction";
 import { GAME_MINUTES_PER_REAL_SECOND, PLACEABLES } from "@/lib/sim/constants";
 import { applyStaffOp, getEmployeeDetail } from "@/lib/sim/employees";
@@ -27,6 +28,7 @@ import type {
   FinanceOp,
   GameSpeed,
   LogisticsOp,
+  MarketOp,
   PlaceableKind,
   ProductId,
   ResearchOp,
@@ -397,7 +399,7 @@ export default function GameShell() {
   useEffect(() => {
     const w = window as unknown as { __FACTORY_EMPIRE__?: Record<string, unknown> };
     w.__FACTORY_EMPIRE__ = {
-      version: "0.12.0",
+      version: "0.13.0",
       getState: () => stateRef.current,
       getScene: () => sceneRef.current?.getDebug() ?? null,
       getSound: () => soundRef.current?.getDebug() ?? null,
@@ -728,6 +730,24 @@ export default function GameShell() {
     [commit, getSound, showToast],
   );
 
+  /* ─────────────── Phase 13: 돌발 시장 이벤트 위기 대응 조치 핸들러 ─────────────── */
+  const handleMarketOp = useCallback(
+    (op: MarketOp) => {
+      const cur = stateRef.current;
+      if (!cur) return;
+      const res = applyMarketOp(cur, op);
+      if (!res.ok) {
+        showToast(res.reason ?? "시장 대응 조치에 실패했습니다", "warn");
+        getSound().playError();
+        return;
+      }
+      commit(() => res.state);
+      showToast(res.message ?? "대응 조치를 실행했습니다", "good");
+      getSound().playSuccess();
+    },
+    [commit, getSound, showToast],
+  );
+
   /* ─────────────── Phase 6: 직원(인사) 조작 핸들러 ─────────────── */
   const handleStaffOp = useCallback(
     (op: StaffOp) => {
@@ -1042,6 +1062,7 @@ export default function GameShell() {
   const bankruptcyRisk = snap ? isBankruptcyRisk(snap) : false;
   const dueSoonContracts = snap ? getDueSoonContracts(snap) : [];
   const pendingProposalCount = snap ? getPendingProposalCount(snap) : 0;
+  const marketCrisis = snap ? getActiveCrisisEvent(snap) : null;
   const landscape = layout === "landscape";
   const portrait = layout === "portrait";
 
@@ -1153,6 +1174,50 @@ export default function GameShell() {
               <span className="animate-blink h-2 w-2 rounded-full bg-[var(--amber)]" />
               <span className="whitespace-nowrap">
                 ⏰ 납품 임박 {dueSoonContracts.length}건 · {dueSoonContracts[0] ? `D-${Math.max(0, dueSoonContracts[0].dueDay - (snap?.clock.day ?? 1))}` : ""} — 거래처
+              </span>
+            </button>
+          )}
+
+          {/* Phase 13: 돌발 위기 이벤트 경고 배지 — 탭하면 재무·시장·경기 탭 열기 */}
+          {marketCrisis && (
+            <button
+              data-testid="market-event-alert"
+              data-event-id={marketCrisis.id}
+              data-responded={marketCrisis.responded ? "true" : "false"}
+              onClick={() => {
+                setActiveMenu(null);
+                setFinanceTab("market");
+                setActiveModal("finance");
+                getSound().playClick();
+              }}
+              className={`glass hud-btn pointer-events-auto absolute z-30 flex items-center gap-1.5 rounded-full border px-2.5 text-[10.5px] font-bold ${
+                marketCrisis.responded
+                  ? "border-[var(--amber)]/55 bg-[var(--amber)]/15 text-[var(--amber)]"
+                  : "border-[var(--bad)]/60 bg-[var(--bad)]/20 text-[var(--bad)]"
+              }`}
+              style={
+                landscape
+                  ? {
+                      left: "calc(8px + env(safe-area-inset-left))",
+                      top: `calc(${84 + (brokenMachines.length > 0 ? 34 : 0) + (bankruptcyRisk ? 34 : 0) + (dueSoonContracts.length > 0 ? 34 : 0)}px + env(safe-area-inset-top))`,
+                      height: 30,
+                    }
+                  : portrait
+                    ? {
+                        left: "8px",
+                        top: `calc(${160 + (brokenMachines.length > 0 ? 34 : 0) + (bankruptcyRisk ? 34 : 0) + (dueSoonContracts.length > 0 ? 34 : 0)}px + env(safe-area-inset-top))`,
+                        height: 30,
+                      }
+                    : {
+                        left: "84px",
+                        top: `${70 + (brokenMachines.length > 0 ? 36 : 0) + (bankruptcyRisk ? 36 : 0) + (dueSoonContracts.length > 0 ? 36 : 0)}px`,
+                        height: 32,
+                      }
+              }
+            >
+              <span className={`animate-blink h-2 w-2 rounded-full ${marketCrisis.responded ? "bg-[var(--amber)]" : "bg-[var(--bad)]"}`} />
+              <span className="whitespace-nowrap">
+                ⚠ 돌발 {marketCrisis.name} · {marketCrisis.responded ? "대응 완료" : `${marketCrisis.endDay}일차까지 · 대응 필요`}
               </span>
             </button>
           )}
@@ -1317,6 +1382,7 @@ export default function GameShell() {
               onFinanceTab={setFinanceTab}
               onFinanceOp={handleFinanceOp}
               onAccountingOp={handleAccountingOp}
+              onMarketOp={handleMarketOp}
               contactsTab={contactsTab}
               onContactsTab={setContactsTab}
               onContractsOp={handleContractsOp}

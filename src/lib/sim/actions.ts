@@ -1,6 +1,7 @@
 import { appendLog, cloneState } from "./engine";
 import { formatWon } from "./format";
 import { dispatchTransport, getTransportQuote, getWarehouseUsage } from "./logistics";
+import { getEffectiveMaterialPrice } from "./market";
 import {
   getCycleTicksForLevel,
   getRepairCost,
@@ -110,7 +111,8 @@ export function buyRawMaterial(state: FactoryEmpireState, qty: number): MachineO
       state,
     };
   }
-  const unitPrice = state.economy.materialPrice;
+  // Phase 13: 돌발 이벤트(원자재 공급난 ×1.20 · 관세 인하 ×0.85)가 반영된 오늘 유효 시세
+  const unitPrice = getEffectiveMaterialPrice(state);
   const cost = qty * unitPrice;
   // Phase 11: 운송비 (차량 수·급행 옵션 반영)
   const quote = getTransportQuote(state, "raw_order", qty);

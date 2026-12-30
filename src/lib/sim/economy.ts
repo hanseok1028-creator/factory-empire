@@ -5,6 +5,16 @@
 import { PRODUCTS, type ProductDef } from "./constants";
 import { formatWon } from "./format";
 import { hash01 } from "./machines";
+import {
+  getEffectiveDemandMultiplier,
+  getEffectiveMaterialPrice,
+  getEventDemandMult,
+  getEventMaterialMult,
+  getMarketCostMult,
+  getMarketRanking,
+  getPlayerMarketRank,
+  type MarketRankingRow,
+} from "./market";
 import { getResearchModifiers } from "./research";
 import { appendLog, cloneState } from "./stateUtils";
 import type {
@@ -13,6 +23,7 @@ import type {
   FinanceOp,
   FinanceState,
   MarketCycle,
+  MarketEventLogEntry,
   ProductId,
   QualityGrade,
 } from "./types";
@@ -157,9 +168,13 @@ export interface EffectivePrice {
   batchRevenue: number;
 }
 
-export function getEffectiveUnitPrice(s: Pick<FactoryEmpireState, "production" | "economy" | "research">, productId?: ProductId): EffectivePrice {
+export function getEffectiveUnitPrice(
+  s: Pick<FactoryEmpireState, "production" | "economy" | "research"> & { market?: FactoryEmpireState["market"] },
+  productId?: ProductId,
+): EffectivePrice {
   const p = productId ? getProduct(productId) ?? PRODUCTS[0] : getActiveProduct(s);
-  const demandMult = s.economy.demandMultiplier;
+  // Phase 13: 돌발 이벤트(특수 수주 붐 ×1.18 · 경쟁사 덤핑 공세 ×0.88)가 수요 배율에 실제 반영된다
+  const demandMult = s.market ? getEffectiveDemandMultiplier({ economy: s.economy, market: s.market }) : s.economy.demandMultiplier;
   const grade = s.economy.qualityGrade;
   const gradeMult = QUALITY_GRADE_MULTIPLIER[grade];
   // Phase 10: 합금 가공 최적화(+6%) · 정밀 나노 코팅(+12%) → 출하 단가 배율
@@ -205,10 +220,15 @@ export interface ProductMargin {
   researchPriceMult: number;
 }
 
-export function getProductMargin(s: Pick<FactoryEmpireState, "production" | "economy" | "research">, productId?: ProductId): ProductMargin {
+export function getProductMargin(
+  s: Pick<FactoryEmpireState, "production" | "economy" | "research"> & { market?: FactoryEmpireState["market"] },
+  productId?: ProductId,
+): ProductMargin {
   const p = productId ? getProduct(productId) ?? PRODUCTS[0] : getActiveProduct(s);
   const eff = getEffectiveUnitPrice(s, p.id);
-  const materialCost = p.rawPerUnit * s.economy.materialPrice;
+  // Phase 13: 원자재 공급난 ×1.20 · 관세 인하 ×0.85가 오늘 원자재비에 실제 반영된다
+  const materialUnit = s.market ? getEffectiveMaterialPrice({ economy: s.economy, market: s.market }) : s.economy.materialPrice;
+  const materialCost = p.rawPerUnit * materialUnit;
   const unitCost = materialCost + p.processingCost + p.assemblyCost;
   const margin = eff.unitPrice - unitCost;
   return {
@@ -683,6 +703,25 @@ export interface MarketSummary {
   daysLeft: number;
   materialPrice: number;
   demandMultiplier: number;
+  /** Phase 13: 돌발 이벤트까지 반영한 오늘 실제 원자재 시세 (원/개) */
+  effectiveMaterialPrice: number;
+  /** Phase 13: 돌발 이벤트까지 반영한 오늘 실제 완제품 수요 배율 */
+  effectiveDemandMultiplier: number;
+  /** Phase 13: 활성 이벤트의 원자재 시세 배율 (없으면 1) */
+  eventMaterialMult: number;
+  /** Phase 13: 활성 이벤트의 수요 배율 (없으면 1) */
+  eventDemandMult: number;
+  /** Phase 13: 전력·관리·유지비 배율 (피크 요금 ×1.25 · 긴급 절감 ×0.80 반영, 없으면 1) */
+  marketCostMult: number;
+  /** Phase 13: 한빛정밀 시장 점유율 (%) · 순위 (1~4위) */
+  playerShare: number;
+  playerRank: number;
+  /** Phase 13: 점유율 내림차순 랭킹 (한빛정밀 + 경쟁기업 3곳) */
+  ranking: MarketRankingRow[];
+  /** Phase 13: 최근 돌발 이벤트 이력 (최신이 앞) */
+  eventHistory: MarketEventLogEntry[];
+  /** Phase 13: 누적 정부 제조 보조금 (원) */
+  totalSubsidy: number;
   qualityGrade: QualityGrade;
   gradeMult: number;
   qualitySkill: number;
@@ -704,6 +743,16 @@ export function getMarketSummary(s: FactoryEmpireState): MarketSummary {
     daysLeft: Math.max(1, e.cycleEndDay - s.clock.day + 1),
     materialPrice: e.materialPrice,
     demandMultiplier: e.demandMultiplier,
+    effectiveMaterialPrice: getEffectiveMaterialPrice(s),
+    effectiveDemandMultiplier: getEffectiveDemandMultiplier(s),
+    eventMaterialMult: getEventMaterialMult(s),
+    eventDemandMult: getEventDemandMult(s),
+    marketCostMult: getMarketCostMult(s),
+    playerShare: s.market.playerShare,
+    playerRank: getPlayerMarketRank(s),
+    ranking: getMarketRanking(s),
+    eventHistory: s.market.eventHistory.slice(),
+    totalSubsidy: s.market.totalSubsidy,
     qualityGrade: e.qualityGrade,
     gradeMult: QUALITY_GRADE_MULTIPLIER[e.qualityGrade],
     qualitySkill: getQualityStaffSkill(s),

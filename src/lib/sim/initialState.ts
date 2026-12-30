@@ -13,7 +13,8 @@ import { createInitialClients, createInitialContracts } from "./clients";
 import { createInitialApplicants, createInitialEmployees, INITIAL_APPLICANT_SEQ } from "./employees";
 import { createInitialResearch } from "./research";
 import { createInitialLogistics } from "./logistics";
-import { createInitialAccounting } from "./accounting";
+import { createInitialAccounting, getValuation } from "./accounting";
+import { createInitialMarket, recalcMarketShares } from "./market";
 import type { EventLogEntry, FactoryEmpireState, MachineKind, MachineState } from "./types";
 
 function createMachine(kind: "cutter" | "assembler"): MachineState {
@@ -59,7 +60,7 @@ export function createInitialState(): FactoryEmpireState {
     },
   ];
 
-  return {
+  const state: FactoryEmpireState = {
     schema: "factory-empire-state",
     version: 1,
     company: {
@@ -135,5 +136,9 @@ export function createInitialState(): FactoryEmpireState {
     research: createInitialResearch(),
     logistics: createInitialLogistics(),
     accounting: createInitialAccounting(),
+    market: createInitialMarket(),
   };
+  // Phase 13: 1일차 기준 시장 점유율 초기 계산 (기업가치·품질등급·완료 계약·기술 수 vs 경쟁사 성장률 · 합계 100.0)
+  recalcMarketShares(state, getValuation(state).enterpriseValue, false);
+  return state;
 }

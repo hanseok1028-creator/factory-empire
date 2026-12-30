@@ -1,12 +1,14 @@
 import type {
   AccountingState,
   ActiveContract,
+  ActiveMarketEvent,
   AiLogEntry,
   AiLogStatus,
   AiProposalKind,
   ApplicantState,
   CameraMode,
   ClientState,
+  CompetitorState,
   ContractsState,
   ContractOffer,
   DailySnapshot,
@@ -29,6 +31,10 @@ import type {
   LogisticsState,
   MachineState,
   MarketCycle,
+  MarketEventId,
+  MarketEventLogEntry,
+  MarketEventResponse,
+  MarketState,
   PlaceableKind,
   PlacedObject,
   ProductId,
@@ -76,8 +82,18 @@ import {
   ACCOUNTING,
   createInitialAccounting,
   getBondMaturityDay,
+  getValuation,
   INVESTMENT_PRODUCT_IDS,
 } from "../sim/accounting";
+import {
+  COMPETITOR_DEFS,
+  createInitialMarket,
+  isMarketEventId,
+  isMarketResponse,
+  MARKET_ENGINE,
+  MARKET_EVENT_BY_ID,
+  recalcMarketShares,
+} from "../sim/market";
 import type { StorageAdapter } from "./storage";
 
 export const SAVE_FORMAT = "factory-empire-save" as const;
@@ -1108,7 +1124,210 @@ export function validateStateObject(raw: unknown): FactoryEmpireState {
     };
   }
 
-  return {
+  /* ── Phase 13: 시장 · 경쟁 · 돌발 이벤트(market) ──
+   * v0.12.0 세이브에는 없다 → 경쟁기업 3곳 · 점유율 재계산 · activeEvent null · eventHistory [] · totalSubsidy 0 으로 기본값 보강.
+   * 존재하면 경쟁사 3곳(정의 순서·이름·스타일), 점유율 합계 100.0(0.1% 단위), 활성 이벤트(종류·기간·대응),
+   * 이력(최대 10건 · evt-N 시퀀스 연속), 누적 보조금을 엄격히 검증(변조 거부)하고 고정 키 순서로 재구성한다. */
+  let market: MarketState;
+  let marketMigrated = false;
+  if (raw.market === undefined) {
+    market = createInitialMarket();
+    marketMigrated = true;
+  } else {
+    if (!isObj(raw.market)) return fail("market 형식 오류");
+    const mk = raw.market;
+    if (!Array.isArray(mk.competitors)) return fail("market.competitors 형식 오류");
+    if (mk.competitors.length !== COMPETITOR_DEFS.length) {
+      return fail(`market.competitors 개수 오류 (${COMPETITOR_DEFS.length}곳)`);
+    }
+    const competitors: CompetitorState[] = (mk.competitors as unknown[]).map((c, i) => {
+      if (!isObj(c)) return fail(`market.competitors[${i}] 오류`);
+      const def = COMPETITOR_DEFS[i];
+      if (c.id !== def.id) return fail(`market.competitors[${i}].id 오류 (${def.id} 이어야 합니다)`);
+      if (c.name !== def.name) return fail(`market.competitors[${i}].name 오류`);
+      if (c.style !== def.style) return fail(`market.competitors[${i}].style 오류`);
+      if (!isFiniteNum(c.share) || c.share < 0 || c.share > 100) return fail(`market.competitors[${i}].share 오류`);
+      if (Math.abs(c.share * 10 - Math.round(c.share * 10)) > 1e-6) return fail(`market.competitors[${i}].share 오류 (0.1% 단위)`);
+      if (!isFiniteNum(c.priceIndex) || c.priceIndex < MARKET_ENGINE.priceIndexMin || c.priceIndex > MARKET_ENGINE.priceIndexMax) {
+        return fail(`market.competitors[${i}].priceIndex 오류 (${MARKET_ENGINE.priceIndexMin}~${MARKET_ENGINE.priceIndexMax})`);
+      }
+      if (!isFiniteNum(c.qualityScore) || c.qualityScore < 0 || c.qualityScore > 100) return fail(`market.competitors[${i}].qualityScore 오류`);
+      if (!isFiniteNum(c.growthDelta) || c.growthDelta < -100 || c.growthDelta > 100) return fail(`market.competitors[${i}].growthDelta 오류`);
+      if (Math.abs(c.growthDelta * 10 - Math.round(c.growthDelta * 10)) > 1e-6) return fail(`market.competitors[${i}].growthDelta 오류 (0.1% 단위)`);
+      return {
+        id: def.id,
+        name: def.name,
+        style: def.style,
+        share: c.share,
+        priceIndex: c.priceIndex,
+        qualityScore: c.qualityScore,
+        growthDelta: c.growthDelta,
+      } satisfies CompetitorState;
+    });
+    if (!isFiniteNum(mk.playerShare) || mk.playerShare < 0 || mk.playerShare > 100) return fail("market.playerShare 오류 (0~100)");
+    if (Math.abs(mk.playerShare * 10 - Math.round(mk.playerShare * 10)) > 1e-6) return fail("market.playerShare 오류 (0.1% 단위)");
+    const shareUnitsSum = Math.round(mk.playerShare * 10) + competitors.reduce((n, c) => n + Math.round(c.share * 10), 0);
+    if (shareUnitsSum !== MARKET_ENGINE.shareUnits) return fail("market 점유율 합계 오류 (한빛정밀 + 경쟁사 3곳 = 100.0%)");
+
+    if (!isFiniteNum(mk.nextEventSeq) || !Number.isInteger(mk.nextEventSeq) || mk.nextEventSeq < 1 || mk.nextEventSeq > 1_000_000) {
+      return fail("market.nextEventSeq 오류");
+    }
+    const nextEventSeq = mk.nextEventSeq as number;
+    if (
+      !isFiniteNum(mk.lastEventDay) ||
+      !Number.isInteger(mk.lastEventDay) ||
+      mk.lastEventDay < 0 ||
+      mk.lastEventDay > clockDay + MARKET_ENGINE.maxDurationDays - 1
+    ) {
+      return fail("market.lastEventDay 오류");
+    }
+    const lastEventDay = mk.lastEventDay as number;
+
+    let activeEvent: ActiveMarketEvent | null = null;
+    if (mk.activeEvent !== null) {
+      if (!isObj(mk.activeEvent)) return fail("market.activeEvent 형식 오류");
+      const ae = mk.activeEvent;
+      if (!isMarketEventId(ae.id)) return fail("market.activeEvent.id 알 수 없는 돌발 이벤트");
+      if (!isFiniteNum(ae.startDay) || !Number.isInteger(ae.startDay) || ae.startDay < 1 || ae.startDay > clockDay) {
+        return fail("market.activeEvent.startDay 오류");
+      }
+      if (
+        !isFiniteNum(ae.endDay) ||
+        !Number.isInteger(ae.endDay) ||
+        ae.endDay < ae.startDay ||
+        ae.endDay - ae.startDay > MARKET_ENGINE.maxDurationDays - 1
+      ) {
+        return fail("market.activeEvent.endDay 오류 (지속 1~2일)");
+      }
+      if (ae.endDay < clockDay) return fail("market.activeEvent.endDay 오류 (이미 만료된 이벤트)");
+      if (!isFiniteNum(ae.seq) || !Number.isInteger(ae.seq) || ae.seq < 1 || ae.seq >= nextEventSeq) {
+        return fail("market.activeEvent.seq 오류");
+      }
+      let response: MarketEventResponse | null = null;
+      if (ae.response !== null) {
+        if (!isMarketResponse(ae.response)) return fail("market.activeEvent.response 오류");
+        const def = MARKET_EVENT_BY_ID[ae.id as MarketEventId];
+        if (!def.responses.includes(ae.response)) return fail(`market.activeEvent.response 오류 (${def.name}에 없는 대응)`);
+        response = ae.response;
+      }
+      if (lastEventDay !== ae.endDay) return fail("market.lastEventDay 불일치 (활성 이벤트 종료 일차와 다름)");
+      activeEvent = {
+        id: ae.id as MarketEventId,
+        startDay: ae.startDay,
+        endDay: ae.endDay,
+        response,
+        seq: ae.seq,
+      };
+    }
+
+    if (!Array.isArray(mk.eventHistory)) return fail("market.eventHistory 형식 오류");
+    if (mk.eventHistory.length > MARKET_ENGINE.maxHistory) {
+      return fail(`market.eventHistory 개수 상한 초과 (최대 ${MARKET_ENGINE.maxHistory}건)`);
+    }
+    const seenEvt = new Set<string>();
+    const rawHistory = mk.eventHistory as unknown[];
+    const eventHistory: MarketEventLogEntry[] = rawHistory.map((e, i) => {
+      if (!isObj(e)) return fail(`market.eventHistory[${i}] 오류`);
+      if (typeof e.id !== "string") return fail(`market.eventHistory[${i}].id 오류`);
+      const m = /^evt-(\d+)$/.exec(e.id);
+      if (!m || seenEvt.has(e.id) || e.id.length > 24) return fail(`market.eventHistory[${i}].id 오류`);
+      seenEvt.add(e.id);
+      const seqNum = Number(m[1]);
+      if (!Number.isInteger(seqNum) || seqNum < 1 || seqNum >= nextEventSeq) return fail(`market.eventHistory[${i}].id 시퀀스 오류`);
+      if (!isMarketEventId(e.eventId)) return fail(`market.eventHistory[${i}].eventId 오류`);
+      const def = MARKET_EVENT_BY_ID[e.eventId];
+      if (e.name !== def.name) return fail(`market.eventHistory[${i}].name 오류`);
+      if (e.kind !== def.kind) return fail(`market.eventHistory[${i}].kind 오류`);
+      if (!isFiniteNum(e.startDay) || !Number.isInteger(e.startDay) || e.startDay < 1 || e.startDay > clockDay) {
+        return fail(`market.eventHistory[${i}].startDay 오류`);
+      }
+      if (
+        !isFiniteNum(e.endDay) ||
+        !Number.isInteger(e.endDay) ||
+        e.endDay < e.startDay ||
+        e.endDay - e.startDay > MARKET_ENGINE.maxDurationDays - 1 ||
+        e.endDay > clockDay + MARKET_ENGINE.maxDurationDays - 1
+      ) {
+        return fail(`market.eventHistory[${i}].endDay 오류 (지속 1~2일)`);
+      }
+      if (i > 0) {
+        const prev = rawHistory[i - 1] as Record<string, unknown>;
+        if (!((e.startDay as number) < (prev.startDay as number))) return fail(`market.eventHistory[${i}] 순서 오류 (최신이 앞 · 발생 일차 내림차순)`);
+        if ((seqNum as number) !== (Number(/^evt-(\d+)$/.exec(prev.id as string)![1]) - 1)) {
+          return fail(`market.eventHistory[${i}] 시퀀스 연속 오류`);
+        }
+      } else if (seqNum !== nextEventSeq - 1) {
+        return fail("market.eventHistory 최신 시퀀스 오류 (nextEventSeq − 1 이어야 합니다)");
+      }
+      let response: MarketEventResponse | null = null;
+      if (e.response !== null) {
+        if (!isMarketResponse(e.response)) return fail(`market.eventHistory[${i}].response 오류`);
+        if (!def.responses.includes(e.response)) return fail(`market.eventHistory[${i}].response 오류 (${def.name}에 없는 대응)`);
+        response = e.response;
+      }
+      if (typeof e.effectSummary !== "string" || e.effectSummary.length === 0 || e.effectSummary.length > 120) {
+        return fail(`market.eventHistory[${i}].effectSummary 오류`);
+      }
+      if (def.subsidy > 0) {
+        if (!isFiniteNum(e.amount) || e.amount !== def.subsidy) return fail(`market.eventHistory[${i}].amount 오류 (${def.name} = ₩${def.subsidy})`);
+      } else if (e.amount !== undefined) {
+        return fail(`market.eventHistory[${i}].amount 오류 (보조금 없는 이벤트)`);
+      }
+      return {
+        id: e.id,
+        eventId: e.eventId,
+        name: def.name,
+        kind: def.kind,
+        startDay: e.startDay,
+        endDay: e.endDay,
+        response,
+        effectSummary: e.effectSummary,
+        ...(e.amount !== undefined ? { amount: e.amount as number } : {}),
+      } satisfies MarketEventLogEntry;
+    });
+    if (lastEventDay !== (eventHistory.length > 0 ? eventHistory[0].endDay : 0)) {
+      return fail("market.lastEventDay 불일치 (최신 이벤트 종료 일차와 다름)");
+    }
+    if (activeEvent) {
+      const head = eventHistory[0];
+      if (
+        !head ||
+        activeEvent.seq !== nextEventSeq - 1 ||
+        head.eventId !== activeEvent.id ||
+        head.startDay !== activeEvent.startDay ||
+        head.endDay !== activeEvent.endDay ||
+        head.response !== activeEvent.response
+      ) {
+        return fail("market.activeEvent 가 최신 이력(evt-N)과 일치하지 않습니다");
+      }
+    }
+    if (eventHistory.length === 0 && nextEventSeq !== 1) return fail("market.nextEventSeq 오류 (이력 없음 = 1)");
+    if (!isFiniteNum(mk.totalSubsidy) || !Number.isInteger(mk.totalSubsidy) || mk.totalSubsidy < 0 || mk.totalSubsidy > 1_000_000_000_000) {
+      return fail("market.totalSubsidy 오류");
+    }
+    if ((mk.totalSubsidy as number) % MARKET_ENGINE.subsidy !== 0) {
+      return fail(`market.totalSubsidy 오류 (보조금 ₩${MARKET_ENGINE.subsidy}의 배수여야 합니다)`);
+    }
+    const subsidyInHistory = eventHistory.filter((e) => e.eventId === "gov_subsidy").length;
+    if ((mk.totalSubsidy as number) < subsidyInHistory * MARKET_ENGINE.subsidy) {
+      return fail("market.totalSubsidy 오류 (이력의 보조금 건수보다 작음)");
+    }
+    if ((mk.totalSubsidy as number) > (nextEventSeq - 1) * MARKET_ENGINE.subsidy) {
+      return fail("market.totalSubsidy 오류 (발생 이벤트 수 × 보조금 상한 초과)");
+    }
+
+    market = {
+      competitors,
+      playerShare: mk.playerShare,
+      activeEvent,
+      eventHistory,
+      totalSubsidy: mk.totalSubsidy as number,
+      nextEventSeq,
+      lastEventDay,
+    };
+  }
+
+  const state: FactoryEmpireState = {
     schema: "factory-empire-state",
     version: 1,
     company: {
@@ -1182,7 +1401,13 @@ export function validateStateObject(raw: unknown): FactoryEmpireState {
     research,
     logistics,
     accounting,
+    market,
   };
+  // v0.12.0 세이브 마이그레이션 — 현재 일차 기준으로 경쟁사·한빛정밀 점유율을 결정적으로 재계산(합계 100.0)
+  if (marketMigrated) {
+    recalcMarketShares(state, getValuation(state).enterpriseValue, false);
+  }
+  return state;
 }
 
 function summarize(state: FactoryEmpireState): SaveSummary {

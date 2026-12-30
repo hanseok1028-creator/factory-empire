@@ -341,7 +341,7 @@ export const ROADMAP: RoadmapPhase[] = [
   { phase: 10, title: "연구개발 · 기술 트리", summary: "자동화·소재·품질·공정·경영 3트랙 9개 기술 연구(RP·연구비·게임 시간)와 실제 효과 반영", status: "done" },
   { phase: 11, title: "물류 · 창고 · 운송", summary: "통합 창고 용량·확장(Lv1~4), 안전재고 자동 발주, 5톤 트럭 배차·운송비·급행 옵션, 최근 12건 운송 이력", status: "done" },
   { phase: 12, title: "재무 · 회계 · 투자", summary: "일별 재무 스냅샷(최근 30일), 재무 비율(순이익률·부채비율·ROE/ROA), 대차대조표·기업가치(EV), 기업 투자 상품 3종(MMF·채권형·산업 인덱스 펀드)", status: "done" },
-  { phase: 13, title: "시장 · 경쟁 · 이벤트", summary: "원자재 시세, 경쟁사, 돌발 이벤트와 위기 관리", status: "planned" },
+  { phase: 13, title: "시장 · 경쟁 · 이벤트", summary: "경쟁기업 3곳과 한빛정밀 시장 점유율 랭킹(합계 100%), 돌발 시장 이벤트 6종(긍정·위기), 위기 대응 조치(비축·긴급 절감·보류)", status: "done" },
   { phase: 14, title: "다중 공장 · 기업 그룹 · 승급", summary: "2호 공장 설립, 지주회사, 최종 목표와 엔딩", status: "planned" },
 ];
 

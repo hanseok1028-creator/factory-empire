@@ -33,6 +33,8 @@ import { formatWon } from "./format";
 import { getMaintenancePerDay, getRepairCost } from "./machines";
 import { LOGISTICS, getInTransitCount, getLogisticsSummary, getWarehouseUsage } from "./logistics";
 import { getAccountingSummary } from "./accounting";
+import { getEffectiveDemandMultiplier, getEffectiveMaterialPrice, getMarketRanking, getPlayerMarketRank, MARKET_EVENT_BY_ID, PLAYER_MARKET_NAME } from "./market";
+import { getActiveCrisisEvent } from "./marketActions";
 import { TECH_BY_ID, TECH_COUNT } from "./research";
 import { appendLog, cloneState } from "./stateUtils";
 import type {
@@ -338,11 +340,11 @@ export function generateProposals(s: FactoryEmpireState): AiProposal[] {
     });
   }
 
-  /* 4) 원자재 재고 부족 → 오늘 시세로 100개 발주 */
+  /* 4) 원자재 재고 부족 → 오늘 시세(돌발 이벤트 반영 유효 시세)로 100개 발주 */
   const raw = s.inventory.rawMaterial;
   if (raw <= AI_BRIEFING.lowRawThreshold) {
     const qty = AI_BRIEFING.buyRawQty;
-    const unitPrice = s.economy.materialPrice;
+    const unitPrice = getEffectiveMaterialPrice(s);
     const cost = qty * unitPrice;
     if (s.company.cash >= cost) {
       add({
@@ -582,6 +584,19 @@ export function buildAiBriefing(s: FactoryEmpireState): AiBriefing {
   const lgSummary = getLogisticsSummary(s);
   // Phase 12: 재무 · 기업가치 (대차대조표 · 비율 · 투자 상품)
   const acct = getAccountingSummary(s);
+  // Phase 13: 돌발 시장 이벤트 · 시장 점유율/경쟁 순위
+  const crisisEvent = getActiveCrisisEvent(s);
+  const playerShare = s.market.playerShare;
+  const playerRank = getPlayerMarketRank(s);
+  const marketRanking = getMarketRanking(s);
+  const effectiveMaterial = getEffectiveMaterialPrice(s);
+  const effectiveDemand = getEffectiveDemandMultiplier(s);
+  if (crisisEvent) {
+    alerts.push({
+      tone: crisisEvent.responded ? "warn" : "bad",
+      text: `돌발 이벤트 — ${crisisEvent.name}: ${crisisEvent.effectText} (${crisisEvent.endDay}일차까지 · ${crisisEvent.responded ? "대응 완료" : "시장·경기에서 위기 대응 필요"})`,
+    });
+  }
   if (lgSummary.usage.full) {
     alerts.push({
       tone: "bad",
@@ -617,8 +632,8 @@ export function buildAiBriefing(s: FactoryEmpireState): AiBriefing {
     { label: "보유 자금", value: formatWon(s.company.cash), sub: `누적 매출 ${formatWon(s.company.totalRevenue)} · 비용 ${formatWon(s.company.totalExpenses)}`, tone: "amber" },
     {
       label: "경기 · 원자재 시세",
-      value: `${cycle.label} · ${formatWon(s.economy.materialPrice)}/개`,
-      sub: `수요 ×${s.economy.demandMultiplier.toFixed(2)} · 사이클 ${s.economy.cycleStartDay}~${s.economy.cycleEndDay}일차`,
+      value: `${cycle.label} · ${formatWon(effectiveMaterial)}/개`,
+      sub: `수요 ×${effectiveDemand.toFixed(2)} · 사이클 ${s.economy.cycleStartDay}~${s.economy.cycleEndDay}일차 · 시장 점유율 ${playerShare.toFixed(1)}% (${playerRank}위/${marketRanking.length})` + (s.market.activeEvent ? ` · 돌발 ${MARKET_EVENT_BY_ID[s.market.activeEvent.id]?.name ?? s.market.activeEvent.id} 진행 중` : ""),
       tone: "cyan",
     },
     {
@@ -667,7 +682,7 @@ export function buildAiBriefing(s: FactoryEmpireState): AiBriefing {
     },
   ];
 
-  const headline = `${s.clock.day}일차 ${timeLabel} · 자금 ${formatWon(s.company.cash)} · ${cycle.label} · 원자재 시세 ${formatWon(s.economy.materialPrice)}/개 · 품질 ${s.economy.qualityGrade} · 활성 생산 ${prod.code} ${prod.shortName} · 대기 제안 ${proposals.length}건`;
+  const headline = `${s.clock.day}일차 ${timeLabel} · 자금 ${formatWon(s.company.cash)} · ${cycle.label} · 원자재 시세 ${formatWon(effectiveMaterial)}/개 · 품질 ${s.economy.qualityGrade} · 활성 생산 ${prod.code} ${prod.shortName} · 시장 점유율 ${playerShare.toFixed(1)}% (${playerRank}위) · 대기 제안 ${proposals.length}건`;
 
   return { day: s.clock.day, timeLabel, headline, alerts, proposals, staff, stats };
 }
@@ -835,6 +850,16 @@ export interface AiStateSummary {
     totalInvestmentIncome: number;
     unrealizedIncome: number;
     deposits: { id: string; product: string; principal: number; currentValue: number; accrued: number; openedDay: number; maturityDay: number | null }[];
+  };
+  /** Phase 13: 시장 점유율 · 경쟁 순위 · 돌발 이벤트 상태 */
+  market: {
+    playerShare: number;
+    playerRank: number;
+    totalCompetitors: number;
+    competitors: { id: string; name: string; style: string; share: number; priceIndex: number; qualityScore: number; growthDelta: number }[];
+    activeEvent: { id: string; name: string; kind: string; startDay: number; endDay: number; response: string | null; effectText: string } | null;
+    totalSubsidy: number;
+    eventHistoryCount: number;
   };
   pendingProposals: { id: string; kind: AiProposalKind; title: string; evidence: string }[];
 }
@@ -1005,6 +1030,33 @@ export function buildAiStateSummary(s: FactoryEmpireState): AiStateSummary {
         openedDay: d.openedDay,
         maturityDay: d.maturityDay,
       })),
+    },
+    market: {
+      playerShare: s.market.playerShare,
+      playerRank: getPlayerMarketRank(s),
+      totalCompetitors: s.market.competitors.length,
+      competitors: s.market.competitors.map((c) => ({
+        id: c.id,
+        name: c.name,
+        style: c.style,
+        share: c.share,
+        priceIndex: c.priceIndex,
+        qualityScore: c.qualityScore,
+        growthDelta: c.growthDelta,
+      })),
+      activeEvent: s.market.activeEvent
+        ? {
+            id: s.market.activeEvent.id,
+            name: MARKET_EVENT_BY_ID[s.market.activeEvent.id]?.name ?? s.market.activeEvent.id,
+            kind: MARKET_EVENT_BY_ID[s.market.activeEvent.id]?.kind ?? "crisis",
+            startDay: s.market.activeEvent.startDay,
+            endDay: s.market.activeEvent.endDay,
+            response: s.market.activeEvent.response,
+            effectText: MARKET_EVENT_BY_ID[s.market.activeEvent.id]?.effectText ?? "",
+          }
+        : null,
+      totalSubsidy: s.market.totalSubsidy,
+      eventHistoryCount: s.market.eventHistory.length,
     },
     pendingProposals: generateProposals(s).map((p) => ({ id: p.id, kind: p.kind, title: p.title, evidence: p.evidence })),
   };

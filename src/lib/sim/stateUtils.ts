@@ -50,6 +50,13 @@ export function cloneState(s: FactoryEmpireState): FactoryEmpireState {
       dailySnapshots: s.accounting.dailySnapshots.map((d) => ({ ...d })),
       deposits: s.accounting.deposits.map((d) => ({ ...d })),
     },
+    // Phase 13: 시장 · 경쟁기업 · 돌발 이벤트 — 경쟁사·활성 이벤트·이력은 항목까지 깊은 복제
+    market: {
+      ...s.market,
+      competitors: s.market.competitors.map((c) => ({ ...c })),
+      activeEvent: s.market.activeEvent ? { ...s.market.activeEvent } : null,
+      eventHistory: s.market.eventHistory.map((e) => ({ ...e })),
+    },
   };
 }
 

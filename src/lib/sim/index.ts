@@ -18,4 +18,6 @@ export * from "./aiBriefing";
 export * from "./research";
 export * from "./logistics";
 export * from "./accounting";
+export * from "./market";
+export * from "./marketActions";
 export * from "./stateUtils";

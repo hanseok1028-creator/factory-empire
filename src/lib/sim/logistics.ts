@@ -16,6 +16,7 @@
  */
 import { ECONOMY, TICKS_PER_MINUTE } from "./constants";
 import { formatWon } from "./format";
+import { getEffectiveMaterialPrice } from "./market";
 import { appendLog, cloneState } from "./stateUtils";
 import type {
   FactoryEmpireState,
@@ -335,7 +336,8 @@ export function processAutoOrder(s: FactoryEmpireState): { ordered: number; bloc
     return { ordered: 0, blocked: true };
   }
 
-  const unitPrice = s.economy.materialPrice;
+  // Phase 13: 원자재 공급난 ×1.20 · 관세 인하 ×0.85가 자동 발주 단가에도 적용
+  const unitPrice = getEffectiveMaterialPrice(s);
   const materialCost = qty * unitPrice;
   s.inventory.rawMaterial += qty;
   s.production.deliveriesReceived += 1;

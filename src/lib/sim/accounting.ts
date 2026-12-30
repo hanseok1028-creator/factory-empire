@@ -20,6 +20,7 @@ import { formatSignedWon, formatWon } from "./format";
 import { getActiveProduct, getCycleAtDay, getEffectiveUnitPrice, PRODUCT_BY_ID } from "./economy";
 import { hash01 } from "./machines";
 import { LOGISTICS, WAREHOUSE_LEVELS } from "./logistics";
+import { getEffectiveMaterialPrice } from "./market";
 import { appendLog, cloneState } from "./stateUtils";
 import type {
   AccountingOp,
@@ -253,7 +254,8 @@ export function getWarehouseBookValue(level: number): number {
 /** 대차대조표 · 기업가치 평가 (순수) — dailyProfitOverride 는 자정 스냅샷 기록 시 당일 순이익 주입용 */
 export function getValuation(s: FactoryEmpireState, dailyProfitOverride?: number): ValuationDetails {
   const prod = getActiveProduct(s);
-  const matPrice = s.economy.materialPrice;
+  // Phase 13: 돌발 이벤트(원자재 공급난 ×1.20 · 관세 인하 ×0.85)가 반영된 오늘 유효 시세로 재고를 평가한다
+  const matPrice = getEffectiveMaterialPrice(s);
   const rawValue = s.inventory.rawMaterial * matPrice;
   const cutPartsValue = s.inventory.cutParts * (matPrice * prod.rawPerUnit + prod.processingCost);
   const activeUnit = getEffectiveUnitPrice(s, prod.id).unitPrice;

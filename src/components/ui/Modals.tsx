@@ -53,7 +53,9 @@ import {
   getAccountingSummary,
   INVESTMENT_PRODUCTS,
 } from "@/lib/sim/accounting";
-import type { AccountingOp, CameraMode, ContractsOp, DailySnapshot, FactoryEmpireState, FinanceOp, GraphicsPreset, LogisticsOp, SettingsState, Tone } from "@/lib/sim/types";
+import { MARKET_ENGINE, MARKET_RESPONSES, PLAYER_MARKET_NAME } from "@/lib/sim/market";
+import { getMarketEventView } from "@/lib/sim/marketActions";
+import type { AccountingOp, CameraMode, ContractsOp, DailySnapshot, FactoryEmpireState, FinanceOp, GraphicsPreset, LogisticsOp, MarketOp, SettingsState, Tone } from "@/lib/sim/types";
 import type { SlotMeta } from "@/lib/save/saveManager";
 import { Icon, type IconName } from "./Icons";
 import { ToneChip } from "./LeftMenu";
@@ -89,6 +91,8 @@ interface ModalHostProps {
   onFinanceTab?: (tab: FinanceTab) => void;
   onFinanceOp?: (op: FinanceOp) => void;
   onAccountingOp?: (op: AccountingOp) => void;
+  /** Phase 13: 돌발 이벤트 위기 대응 조치 */
+  onMarketOp?: (op: MarketOp) => void;
   /** Phase 8: 거래처 모달 탭 상태 · 계약 수락/납품/취소 조작 */
   contactsTab?: ContactsTab;
   onContactsTab?: (tab: ContactsTab) => void;
@@ -105,8 +109,8 @@ interface ModalHostProps {
 }
 
 const MODAL_META: Record<ModalId, { title: string; subtitle: string; icon: IconName }> = {
-  company: { title: "기업 관리", subtitle: "한빛정밀 · 기업 현황과 14단계 로드맵 (Phase 1~12 완료)", icon: "company" },
-  finance: { title: "재무", subtitle: "손익·현금흐름 · 대출·신용 · 시장·경기 · 투자·자산 (4탭)", icon: "finance" },
+  company: { title: "기업 관리", subtitle: "한빛정밀 · 기업 현황과 14단계 로드맵 (Phase 1~13 완료)", icon: "company" },
+  finance: { title: "재무", subtitle: "손익·현금흐름 · 대출·신용 · 시장·경기(경쟁·돌발 이벤트) · 투자·자산 (4탭)", icon: "finance" },
   contacts: { title: "거래처", subtitle: "거래처 5곳 · 수주 제안 · 진행 계약 · 납품 (3탭)", icon: "contacts" },
   ai: { title: "AI 보고", subtitle: "실제 상태 기반 결정적 업무 보고·제안 승인 · 직원 대화 (2탭)", icon: "ai" },
   logistics: { title: "물류", subtitle: "통합 창고·안전재고 · 트럭 배차·운송비 · 운송 이력 (2탭)", icon: "logistics" },
@@ -274,6 +278,7 @@ export default function ModalHost(props: ModalHostProps) {
           onTab={props.onFinanceTab ?? (() => undefined)}
           onFinanceOp={props.onFinanceOp}
           onAccountingOp={props.onAccountingOp}
+          onMarketOp={props.onMarketOp}
         />
       )}
       {modal === "contacts" && (
@@ -364,7 +369,7 @@ function CompanyContent({ state }: { state: FactoryEmpireState }) {
         </Card>
       </div>
 
-      <Card title="개발 로드맵 — 14단계 (Phase 1~12 구현 완료)">
+      <Card title="개발 로드맵 — 14단계 (Phase 1~13 구현 완료)">
         <div className="grid grid-cols-1 gap-1.5 md:grid-cols-2">
           {ROADMAP.map((p) => {
             const done = p.status === "done";
@@ -429,12 +434,14 @@ function FinanceContent({
   onTab,
   onFinanceOp,
   onAccountingOp,
+  onMarketOp,
 }: {
   state: FactoryEmpireState;
   tab: FinanceTab;
   onTab: (tab: FinanceTab) => void;
   onFinanceOp?: (op: FinanceOp) => void;
   onAccountingOp?: (op: AccountingOp) => void;
+  onMarketOp?: (op: MarketOp) => void;
 }) {
   return (
     <div className="space-y-3" data-testid="finance-content">
@@ -461,7 +468,7 @@ function FinanceContent({
       </div>
       {tab === "summary" && <FinanceSummaryTab state={state} />}
       {tab === "loan" && <FinanceLoanTab state={state} onFinanceOp={onFinanceOp} />}
-      {tab === "market" && <FinanceMarketTab state={state} />}
+      {tab === "market" && <FinanceMarketTab state={state} onMarketOp={onMarketOp} />}
       {tab === "invest" && <FinanceInvestTab state={state} onAccountingOp={onAccountingOp} />}
     </div>
   );
@@ -1093,27 +1100,140 @@ function FinanceLoanTab({ state, onFinanceOp }: { state: FactoryEmpireState; onF
   );
 }
 
-function FinanceMarketTab({ state }: { state: FactoryEmpireState }) {
+/* ────────────────────────── Phase 13: 돌발 시장 이벤트 배너 (위기 대응 버튼 44px) ────────────────────────── */
+function MarketEventBanner({ state, onMarketOp }: { state: FactoryEmpireState; onMarketOp?: (op: MarketOp) => void }) {
+  const ev = getMarketEventView(state);
+  const mk = state.market;
+  if (!ev) {
+    return (
+      <Card title="돌발 시장 이벤트">
+        <div
+          data-testid="market-event-none"
+          className="rounded-xl border border-dashed border-white/12 bg-black/20 px-3 py-3 text-[11.5px] leading-relaxed text-[var(--muted)]"
+        >
+          현재 활성 돌발 이벤트가 없습니다. 자정마다 결정적 시드로 긍정·위기 이벤트 6종이 돌발 발생합니다 (1건씩 · 지속 1~2일).
+          <span className="mt-1 block text-[10.5px] text-[var(--dim)]">
+            다음 이벤트는 최소 {MARKET_ENGINE.minGapDays}일 휴식 뒤 최대 45% 확률로 발생 · 누적 이벤트 {mk.eventHistory.length}건 · 누적 보조금 {formatWon(mk.totalSubsidy)}
+          </span>
+        </div>
+      </Card>
+    );
+  }
+  const crisis = ev.kind === "crisis";
+  const accent = crisis ? "var(--bad)" : "var(--good)";
+  return (
+    <Card
+      title="돌발 시장 이벤트 — 현재 활성"
+      right={
+        <ToneChip
+          label={`${ev.kindLabel} · ${ev.startDay}~${ev.endDay}일차 · D-${ev.daysLeft}`}
+          tone={crisis ? "bad" : "good"}
+          small
+        />
+      }
+    >
+      <div
+        data-testid="market-event-banner"
+        data-event-id={ev.id}
+        data-event-kind={ev.kind}
+        data-response={ev.response ?? ""}
+        className={`rounded-xl border px-3 py-2.5 ${crisis ? "border-[var(--bad)]/45 bg-[var(--bad)]/[0.08]" : "border-[var(--good)]/40 bg-[var(--good)]/[0.07]"}`}
+      >
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span
+            className={`rounded-md border px-1.5 py-0.5 text-[9.5px] font-bold ${crisis ? "border-[var(--bad)]/50 bg-[var(--bad)]/15 text-[var(--bad)]" : "border-[var(--good)]/50 bg-[var(--good)]/15 text-[var(--good)]"}`}
+          >
+            {crisis ? "⚠ 위기 이벤트" : "★ 긍정 이벤트"}
+          </span>
+          <span data-testid="market-event-name" className="text-[14px] font-extrabold text-[var(--text)]">
+            {ev.name}
+          </span>
+          <span data-testid="market-event-period" className="font-num ml-auto text-[10.5px] font-semibold text-[var(--muted)]">
+            {ev.startDay}~{ev.endDay}일차 · D-{ev.daysLeft}
+          </span>
+        </div>
+        <div data-testid="market-event-effect" className="font-num mt-1 text-[12.5px] font-bold" style={{ color: accent }}>
+          {ev.effectText}
+        </div>
+        <div className="mt-1 text-[10.5px] leading-relaxed text-[var(--muted)]">{ev.description}</div>
+
+        {ev.response ? (
+          <div
+            data-testid="market-event-response"
+            className="mt-2 flex items-center gap-1.5 rounded-lg border border-[var(--cyan)]/35 bg-[var(--cyan)]/[0.08] px-2.5 py-2 text-[11px] font-semibold text-[var(--cyan)]"
+          >
+            <Icon name="check" size={13} />
+            <span>대응 완료 — {ev.responseLabel}</span>
+          </div>
+        ) : ev.options.length > 0 ? (
+          <div className="mt-2 space-y-1.5" data-testid="market-event-options">
+            <div className="text-[10px] font-bold text-[var(--muted)]">위기 대응 선택 (이벤트당 1회 · 즉시 반영)</div>
+            <div className="grid grid-cols-1 gap-1.5 md:grid-cols-3">
+              {ev.options.map((op) => (
+                <button
+                  key={op.type}
+                  data-testid={`market-response-${op.type}`}
+                  disabled={op.disabled || !onMarketOp}
+                  onClick={() => onMarketOp?.({ type: "respond", response: op.type })}
+                  className={`hud-btn flex h-11 min-h-[44px] flex-col items-start justify-center rounded-xl border px-2.5 text-left ${
+                    op.disabled
+                      ? "cursor-not-allowed border-white/8 bg-black/20 text-[var(--dim)]"
+                      : op.type === "hold"
+                        ? "border-white/15 bg-white/[0.04] text-[var(--muted)] hover:text-white"
+                        : "border-[var(--bad)]/50 bg-[var(--bad)]/12 text-[var(--bad)] hover:bg-[var(--bad)]/20"
+                  }`}
+                >
+                  <span className="text-[11.5px] font-extrabold leading-tight">{op.label}</span>
+                  <span className="font-num text-[9.5px] font-semibold opacity-80">
+                    {op.cost > 0 ? `${formatWon(op.cost)}` : "비용 없음"}
+                  </span>
+                </button>
+              ))}
+            </div>
+            <div data-testid="market-event-option-hints" className="space-y-0.5 text-[9.5px] leading-snug text-[var(--dim)]">
+              {ev.options.map((op) => (
+                <div key={op.type} data-testid={`market-response-hint-${op.type}`}>
+                  <b className="text-[var(--muted)]">{op.label}</b> — {op.disabled && op.reason ? op.reason : op.description}
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : (
+          <div data-testid="market-event-no-response" className="mt-2 text-[10.5px] text-[var(--dim)]">
+            이 이벤트는 별도 대응 없이 기간 동안 효과가 적용됩니다.
+          </div>
+        )}
+      </div>
+    </Card>
+  );
+}
+
+function FinanceMarketTab({ state, onMarketOp }: { state: FactoryEmpireState; onMarketOp?: (op: MarketOp) => void }) {
   const m = getMarketSummary(state);
   const matPct = ((m.materialPrice - MARKET.materialMin) / (MARKET.materialMax - MARKET.materialMin)) * 100;
   const demPct = ((m.demandMultiplier - MARKET.demandMin) / (MARKET.demandMax - MARKET.demandMin)) * 100;
   const cycleTone: "good" | "bad" | "cyan" = m.cycle === "boom" ? "good" : m.cycle === "recession" ? "bad" : "cyan";
+  const shareSum = Math.round(m.ranking.reduce((n, r) => n + r.share, 0) * 10) / 10;
+  const completedContracts = state.clients.reduce((n, c) => n + c.completedContracts, 0);
+  const techCount = state.research.unlockedTechs.length;
   return (
     <div className="space-y-3" data-testid="finance-tab-panel-market">
+      <MarketEventBanner state={state} onMarketOp={onMarketOp} />
+
       <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
         <Stat label="경기 사이클" value={m.cycleLabel} tone={cycleTone} sub={`${m.cycleStartDay}~${m.cycleEndDay}일차 · D-${m.daysLeft}`} testId="market-cycle" />
         <Stat
           label="원자재 시세 (오늘)"
-          value={`${formatWon(m.materialPrice)}/개`}
-          tone={m.materialPrice > MARKET.materialBase ? "bad" : m.materialPrice < MARKET.materialBase ? "good" : "plain"}
-          sub={`기준 ₩4,500 · 범위 ₩3,800~₩5,400`}
+          value={`${formatWon(m.effectiveMaterialPrice)}/개`}
+          tone={m.effectiveMaterialPrice > MARKET.materialBase ? "bad" : m.effectiveMaterialPrice < MARKET.materialBase ? "good" : "plain"}
+          sub={m.eventMaterialMult !== 1 ? `돌발 이벤트 반영 — 기본 ${formatWon(m.materialPrice)} ×${m.eventMaterialMult}` : `기준 ₩4,500 · 범위 ₩3,800~₩5,400`}
           testId="market-material-price"
         />
         <Stat
           label="완제품 수요 배율"
-          value={`×${m.demandMultiplier.toFixed(3)}`}
-          tone={m.demandMultiplier >= 1 ? "good" : "bad"}
-          sub="범위 ×0.90 ~ ×1.15"
+          value={`×${m.effectiveDemandMultiplier.toFixed(3)}`}
+          tone={m.effectiveDemandMultiplier >= 1 ? "good" : "bad"}
+          sub={m.eventDemandMult !== 1 ? `돌발 이벤트 반영 — 기본 ×${m.demandMultiplier.toFixed(3)} ×${m.eventDemandMult}` : "범위 ×0.90 ~ ×1.15"}
           testId="market-demand-multiplier"
         />
         <Stat
@@ -1124,6 +1244,66 @@ function FinanceMarketTab({ state }: { state: FactoryEmpireState }) {
           testId="market-quality-grade"
         />
       </div>
+
+      {/* Phase 13: 경쟁기업 3곳 + 한빛정밀 시장 점유율 랭킹 (합계 100.0%) */}
+      <Card
+        title="경쟁기업 3곳 · 시장 점유율 랭킹 (합계 100.0%)"
+        right={<ToneChip label={`${PLAYER_MARKET_NAME} ${m.playerShare.toFixed(1)}% · ${m.playerRank}위 / 4`} tone={m.playerRank === 1 ? "good" : "info"} small />}
+      >
+        <div data-testid="market-competitors" data-share-sum={shareSum.toFixed(1)} className="space-y-1.5">
+          {m.ranking.map((r) => (
+            <div
+              key={r.id}
+              data-testid={`market-rank-${r.id}`}
+              data-rank={r.rank}
+              data-share={r.share.toFixed(1)}
+              className={`rounded-lg border px-2.5 py-2 ${
+                r.isPlayer ? "border-[var(--amber)]/45 bg-[var(--amber)]/[0.07]" : "border-white/8 bg-black/20"
+              }`}
+            >
+              <div className="flex items-center gap-1.5">
+                <span className="font-num grid h-5 w-5 shrink-0 place-items-center rounded bg-white/8 text-[10px] font-extrabold text-[var(--text)]">
+                  {r.rank}
+                </span>
+                <span className="text-[12.5px] font-extrabold text-[var(--text)]">{r.name}</span>
+                {r.isPlayer && (
+                  <span className="rounded bg-[var(--amber)]/20 px-1 py-0.5 text-[9px] font-bold text-[var(--amber)]">내 기업</span>
+                )}
+                <ToneChip label={r.styleLabel} tone={r.isPlayer ? "info" : "neutral"} small />
+                <span data-testid={`market-share-${r.id}`} className="font-num ml-auto text-[13.5px] font-extrabold text-[var(--cyan)]">
+                  {r.share.toFixed(1)}%
+                </span>
+              </div>
+              <Bar pct={r.share} tone={r.isPlayer ? "amber" : "cyan"} />
+              <div className="mt-1 flex flex-wrap items-center gap-x-2 text-[9.5px] text-[var(--dim)]">
+                {r.isPlayer ? (
+                  <span>
+                    기업가치 · 품질 {m.qualityGrade} · 완료 계약 {completedContracts}건 · 완료 기술 {techCount}개 반영
+                  </span>
+                ) : (
+                  <>
+                    <span>가격 지수 {r.priceIndex.toFixed(1)}</span>
+                    <span>품질 점수 {r.qualityScore.toFixed(1)}</span>
+                    <span
+                      data-testid={`market-delta-${r.id}`}
+                      className={r.growthDelta > 0 ? "text-[var(--bad)]" : r.growthDelta < 0 ? "text-[var(--good)]" : ""}
+                    >
+                      전일 {r.growthDelta > 0 ? "+" : ""}
+                      {r.growthDelta.toFixed(1)}%p
+                    </span>
+                  </>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+        <div data-testid="market-share-sum" className="mt-2 text-right text-[10.5px] font-semibold text-[var(--muted)]">
+          점유율 합계 {shareSum.toFixed(1)}% · 0.1% 단위 최대잉여법 배분 (자정마다 재계산)
+        </div>
+        <div className="mt-1 text-[10px] leading-relaxed text-[var(--dim)]">
+          한빛정밀 점수 = 기본 {MARKET_ENGINE.playerBaseScore} + √(기업가치÷100만)×{MARKET_ENGINE.evWeight} + 품질 보너스(S +{MARKET_ENGINE.qualityBonus.S} / B {MARKET_ENGINE.qualityBonus.B}) + 완료 계약×{MARKET_ENGINE.contractWeight} + 완료 기술×{MARKET_ENGINE.techWeight}. 경쟁사는 스타일별 성장률(가격 공세형 · 고품질 프리미엄형 · 기술 혁신형)로 매일 성장합니다.
+        </div>
+      </Card>
 
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
         <Card title="경기 사이클 (3일 / 5일 주기 · 결정적 시드)">
@@ -1154,6 +1334,16 @@ function FinanceMarketTab({ state }: { state: FactoryEmpireState }) {
           </div>
           <div className="mt-2 text-[10px] leading-relaxed text-[var(--dim)]">
             매일 자정 시세와 수요가 결정적 시드로 갱신됩니다. 원자재 자동·수동 발주 모두 오늘 시세로 결제되고, 출하는 오늘 수요 배율과 품질 등급이 적용됩니다.
+            {m.eventMaterialMult !== 1 || m.eventDemandMult !== 1 ? (
+              <span className="mt-1 block font-semibold text-[var(--amber-strong)]">
+                돌발 이벤트 적용 중 — 유효 원자재 시세 {formatWon(m.effectiveMaterialPrice)}/개 (기본 ×{m.eventMaterialMult}) · 유효 수요 ×{m.effectiveDemandMultiplier.toFixed(3)} (기본 ×{m.eventDemandMult})
+              </span>
+            ) : null}
+            {m.marketCostMult !== 1 ? (
+              <span className="mt-1 block font-semibold text-[var(--bad)]">
+                전력·관리·유지비 배율 ×{m.marketCostMult.toFixed(2)} 적용 중 (전력 피크 요금 ×1.25 · 긴급 절감 모드 ×0.80)
+              </span>
+            ) : null}
           </div>
         </Card>
 
@@ -1232,6 +1422,47 @@ function FinanceMarketTab({ state }: { state: FactoryEmpireState }) {
         <div className="mt-2 text-[10px] leading-relaxed text-[var(--dim)]">
           7일마다 자정에 주간 매출 − 주간 비용(세금 제외)의 흑자분에 간이 세율 10%를 부과합니다. 결손이면 0원이며, 세금과 대출 이자는 모두 손익표의 비용에 포함됩니다.
         </div>
+      </Card>
+
+      {/* Phase 13: 최근 돌발 이벤트 이력 */}
+      <Card
+        title="최근 돌발 이벤트 이력"
+        right={
+          <span data-testid="market-event-history-count" className="text-[10px] text-[var(--dim)]">
+            최신 {m.eventHistory.length}건 / 최대 {MARKET_ENGINE.maxHistory}건 · 누적 보조금 {formatWon(m.totalSubsidy)}
+          </span>
+        }
+      >
+        {m.eventHistory.length === 0 ? (
+          <div data-testid="market-event-history-empty" className="rounded-lg border border-dashed border-white/10 bg-black/20 px-3 py-3 text-center text-[11px] text-[var(--dim)]">
+            아직 발생한 돌발 이벤트가 없습니다. 첫 이벤트는 빠르면 3일차 자정에 발생합니다.
+          </div>
+        ) : (
+          <div data-testid="market-event-history" className="space-y-1">
+            {m.eventHistory.map((e) => (
+              <div key={e.id} data-testid={`market-history-${e.id}`} className="flex items-start gap-2 rounded-lg bg-black/20 px-2.5 py-1.5">
+                <span
+                  className={`mt-0.5 shrink-0 rounded px-1 py-0.5 text-[9px] font-bold ${
+                    e.kind === "crisis" ? "bg-[var(--bad)]/15 text-[var(--bad)]" : "bg-[var(--good)]/15 text-[var(--good)]"
+                  }`}
+                >
+                  {e.kind === "crisis" ? "위기" : "긍정"}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="text-[11.5px] font-bold text-[var(--text)]">
+                    {e.name}{" "}
+                    <span className="font-num text-[10px] font-normal text-[var(--muted)]">
+                      {e.startDay}~{e.endDay}일차{e.amount ? ` · +${formatWon(e.amount)}` : ""}
+                    </span>
+                  </div>
+                  <div className="text-[10px] leading-snug text-[var(--dim)]">
+                    {e.effectSummary} · 대응 {e.response ? MARKET_RESPONSES[e.response].label : "없음"}
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </Card>
     </div>
   );
@@ -1956,6 +2187,9 @@ function LogisticsFleetTab({
 /* ────────────────────────── 통계 ────────────────────────── */
 function StatsContent({ state }: { state: FactoryEmpireState }) {
   const acct = getAccountingSummary(state);
+  const mkt = getMarketSummary(state);
+  const evView = getMarketEventView(state);
+  const marketLeader = mkt.ranking[0];
   const elapsedMin = getElapsedMinutes(state);
   const throughput = state.clock.elapsedTicks > 0 ? getThroughputPerHour(state) : 0;
   const utilization = getUtilization(state);
@@ -1972,6 +2206,7 @@ function StatsContent({ state }: { state: FactoryEmpireState }) {
     info: "bg-[var(--dim)]",
     production: "bg-[var(--good)]",
     contract: "bg-[var(--amber-strong)]",
+    market: "bg-[var(--bad)]",
   };
   const log = state.eventLog.slice(0, 18);
   return (
@@ -2157,6 +2392,36 @@ function StatsContent({ state }: { state: FactoryEmpireState }) {
           value={formatWon(acct.depositValue)}
           sub={`보유 ${acct.deposits.length}건 · 평가손익 ${formatSignedWon(acct.unrealizedIncome)} · 누적 실현 ${formatSignedWon(acct.totalInvestmentIncome)} · 일별 스냅샷 ${acct.snapshots.length}일`}
           testId="stats-investment-value"
+        />
+      </div>
+      <div className="grid grid-cols-2 gap-2 md:grid-cols-4" data-testid="stats-phase13">
+        <Stat
+          label="시장 점유율 · 순위"
+          value={`${mkt.playerShare.toFixed(1)}% · ${mkt.playerRank}위/4`}
+          sub={`경쟁기업 3곳 · 점유율 합계 ${mkt.ranking.reduce((n, r) => n + r.share, 0).toFixed(1)}%`}
+          tone={mkt.playerRank === 1 ? "good" : "cyan"}
+          testId="stats-market-share"
+        />
+        <Stat
+          label="시장 1위 기업"
+          value={`${marketLeader ? marketLeader.name : "—"} ${marketLeader ? marketLeader.share.toFixed(1) : "0.0"}%`}
+          sub={marketLeader && !marketLeader.isPlayer ? `${marketLeader.styleLabel} · 가격 지수 ${marketLeader.priceIndex.toFixed(1)} · 품질 ${marketLeader.qualityScore.toFixed(1)}` : "한빛정밀 1위"}
+          tone={marketLeader && marketLeader.isPlayer ? "good" : "plain"}
+          testId="stats-market-leader"
+        />
+        <Stat
+          label="돌발 시장 이벤트"
+          value={evView ? evView.name : "없음"}
+          sub={evView ? `${evView.kindLabel} · ${evView.effectText} · ${evView.endDay}일차까지${evView.response ? ` · 대응 완료 — ${evView.responseLabel}` : ""}` : `누적 돌발 이벤트 ${mkt.eventHistory.length}건 · 1~2일 지속`}
+          tone={evView ? (evView.kind === "crisis" ? (evView.response ? "amber" : "bad") : "good") : "plain"}
+          testId="stats-market-event"
+        />
+        <Stat
+          label="누적 정부 보조금"
+          value={formatWon(mkt.totalSubsidy)}
+          sub={`이력 ${mkt.eventHistory.length}건 / 최대 ${MARKET_ENGINE.maxHistory}건 · 이벤트 기간 1~2일`}
+          tone={mkt.totalSubsidy > 0 ? "good" : "plain"}
+          testId="stats-market-subsidy"
         />
       </div>
       <Card title="설비별 실적">
@@ -2475,7 +2740,7 @@ function SettingsContent({
       {/* 게임 정보 */}
       <section className="flex flex-col gap-2 rounded-xl border border-white/8 bg-white/[0.025] p-3.5 md:flex-row md:items-center">
         <div className="flex-1 text-[10.5px] leading-relaxed text-[var(--dim)]">
-          FACTORY EMPIRE v0.12.0 — Phase 1~12 구현 (모바일 우선 가로 UI · 터치 건설·배치 · 부지 확장 · 설비 내구도·고장·정비·업그레이드 · 생산라인·품질·수동 발주 · 직원 채용·교육·승진·배치·급여·해고 · 3D 작업자 NPC · 다품종 3종·품질 등급(S/A/B)·원자재 시세·경기 사이클·은행 대출·신용도·법인세·현금흐름표·파산 위험 경고 · 거래처 5곳·수주 계약·납품·신뢰도·장기 거래처·위약금 · AI 경영 비서(실제 상태 기반 결정적 보고·제안 승인 실행·선택형 Gemini 직원 대화) · 연구개발·기술 트리(3트랙 9기술 · RP 자정 적립 · 연구비/게임 시간 · 실제 효과 반영) · 물류·창고·운송(통합 창고 Lv1~4 · 안전재고 · 트럭 배차 · 급행 운송) · 재무·회계·투자(일별 재무 스냅샷 30일 · 재무 비율 · 대차대조표·기업가치 · 투자 상품 3종 MMF/채권형/산업 인덱스 펀드)).<br />
+          FACTORY EMPIRE v0.13.0 — Phase 1~13 구현 (모바일 우선 가로 UI · 터치 건설·배치 · 부지 확장 · 설비 내구도·고장·정비·업그레이드 · 생산라인·품질·수동 발주 · 직원 채용·교육·승진·배치·급여·해고 · 3D 작업자 NPC · 다품종 3종·품질 등급(S/A/B)·원자재 시세·경기 사이클·은행 대출·신용도·법인세·현금흐름표·파산 위험 경고 · 거래처 5곳·수주 계약·납품·신뢰도·장기 거래처·위약금 · AI 경영 비서(실제 상태 기반 결정적 보고·제안 승인 실행·선택형 Gemini 직원 대화) · 연구개발·기술 트리(3트랙 9기술 · RP 자정 적립 · 연구비/게임 시간 · 실제 효과 반영) · 물류·창고·운송(통합 창고 Lv1~4 · 안전재고 · 트럭 배차 · 급행 운송) · 재무·회계·투자(일별 재무 스냅샷 30일 · 재무 비율 · 대차대조표·기업가치 · 투자 상품 3종 MMF/채권형/산업 인덱스 펀드) · 시장·경쟁·돌발 이벤트(경쟁기업 3곳 시장 점유율 랭킹 · 돌발 이벤트 6종 · 위기 대응 조치)).<br />
           저장 스키마 v1 · 저장 데이터는 브라우저 localStorage에만 보관되며 외부로 전송되지 않습니다.
         </div>
         <button

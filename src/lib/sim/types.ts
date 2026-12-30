@@ -314,6 +314,87 @@ export type AccountingOp =
   | { type: "invest"; product: InvestmentProductId; amount: number }
   | { type: "withdraw"; depositId: string };
 
+/* ────────────────────────── Phase 13: 시장 · 경쟁기업 · 돌발 이벤트 ────────────────────────── */
+export type CompetitorStyle = "price" | "premium" | "tech";
+
+/** Phase 13: 경쟁기업 1곳 (결정적 상태) */
+export interface CompetitorState {
+  /** 'daesung' | 'seojin' | 'mirae' */
+  id: string;
+  name: string;
+  style: CompetitorStyle;
+  /** 시장 점유율 (%) — 소수 1자리 · 한빛정밀과 합쳐 100.0 */
+  share: number;
+  /** 가격 지수 (한빛정밀 기준 100 · 낮을수록 저가 공세) */
+  priceIndex: number;
+  /** 품질 점수 0~100 */
+  qualityScore: number;
+  /** 직전 자정 대비 점유율 변동 (%p) */
+  growthDelta: number;
+}
+
+/** Phase 13: 돌발 시장 이벤트 id 6종 (긍정 3 · 위기 3) */
+export type MarketEventId =
+  | "special_orders"
+  | "gov_subsidy"
+  | "tariff_cut"
+  | "material_shortage"
+  | "power_peak"
+  | "rival_dumping";
+
+export type MarketEventKind = "positive" | "crisis";
+
+/** Phase 13: 위기 대응 조치 — 원자재 비축 할인 구매 / 긴급 절감 모드 / 대응 보류 */
+export type MarketEventResponse = "stockpile" | "austerity" | "hold";
+
+/** Phase 13: 현재 활성 돌발 이벤트 1건 */
+export interface ActiveMarketEvent {
+  id: MarketEventId;
+  /** 발생 일차 (자정에 발생) */
+  startDay: number;
+  /** 종료 일차 (포함) — 이 일차까지 효과 적용, 다음 자정에 해제 */
+  endDay: number;
+  /** 플레이어가 선택한 대응 조치 (없으면 null) */
+  response: MarketEventResponse | null;
+  /** 발생 시퀀스 — 이력 id `evt-${seq}` */
+  seq: number;
+}
+
+/** Phase 13: 돌발 이벤트 이력 1건 (최신이 앞) */
+export interface MarketEventLogEntry {
+  id: string; // 'evt-1' …
+  eventId: MarketEventId;
+  name: string;
+  kind: MarketEventKind;
+  startDay: number;
+  endDay: number;
+  response: MarketEventResponse | null;
+  effectSummary: string;
+  /** 정부 보조금 등 즉시 현금 유입 (원) */
+  amount?: number;
+}
+
+/** Phase 13: 시장 · 경쟁 · 돌발 이벤트 상태 */
+export interface MarketState {
+  /** 경쟁기업 3곳 (고정 순서: 대성정밀 · 서진테크 · 미래산업) */
+  competitors: CompetitorState[];
+  /** 한빛정밀 시장 점유율 (%) — 소수 1자리 */
+  playerShare: number;
+  /** 현재 활성 돌발 이벤트 (없으면 null) */
+  activeEvent: ActiveMarketEvent | null;
+  /** 최근 이벤트 이력 (최신이 앞 · 최대 10건) */
+  eventHistory: MarketEventLogEntry[];
+  /** 누적 정부 제조 보조금 (원) — totalRevenue 에도 계상 */
+  totalSubsidy: number;
+  /** 다음 이벤트 시퀀스 번호 */
+  nextEventSeq: number;
+  /** 마지막 이벤트 종료 일차 (이력이 없으면 0) */
+  lastEventDay: number;
+}
+
+/** Phase 13: 위기 대응 조작 */
+export type MarketOp = { type: "respond"; response: MarketEventResponse };
+
 /* ────────────────────────── Phase 8: 거래처 · 계약 · 납품 ────────────────────────── */
 export type ClientScale = "소" | "중" | "대";
 
@@ -509,7 +590,8 @@ export type EventType =
   | "finance"
   | "facility"
   | "production"
-  | "contract";
+  | "contract"
+  | "market";
 
 export interface EventLogEntry {
   id: number;
@@ -706,6 +788,8 @@ export interface FactoryEmpireState {
   logistics: LogisticsState;
   /** Phase 12: 재무 · 회계 · 투자 상태 (일별 스냅샷 · 투자 상품) */
   accounting: AccountingState;
+  /** Phase 13: 시장 · 경쟁기업 · 돌발 이벤트 상태 */
+  market: MarketState;
 }
 
 /** Phase 5: 기계 상세 조작 정보 (수리·업그레이드) */

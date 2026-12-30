@@ -255,6 +255,45 @@ import {
   applyAccountingOp,
   tickAccountingDay,
   getAccountingSummary,
+  // Phase 13
+  MARKET_ENGINE,
+  MARKET_EVENTS,
+  MARKET_EVENT_IDS,
+  MARKET_EVENT_BY_ID,
+  MARKET_RESPONSES,
+  MARKET_RESPONSE_IDS,
+  COMPETITOR_DEFS,
+  COMPETITOR_BY_ID,
+  PLAYER_MARKET_ID,
+  PLAYER_MARKET_NAME,
+  createInitialMarket,
+  isMarketEventId,
+  isMarketResponse,
+  getActiveMarketEventDef,
+  getEventMaterialMult,
+  getEventDemandMult,
+  getMarketCostMult,
+  getEffectiveMaterialPrice,
+  getEffectiveDemandMultiplier,
+  shouldSpawnMarketEvent,
+  rollMarketEventId,
+  rollMarketEventDuration,
+  getCompetitorScore,
+  getPlayerMarketScore,
+  distributeShares,
+  getCompetitorPriceIndex,
+  getCompetitorQualityScore,
+  recalcMarketShares,
+  marketShareUnitsSum,
+  spawnMarketEvent,
+  tickMarketDay,
+  getMarketRanking,
+  getPlayerMarketRank,
+  getStockpileQuote,
+  getMarketEventView,
+  respondMarketEvent,
+  applyMarketOp,
+  getActiveCrisisEvent,
   BOTTOM_MENUS,
   type FactoryEmpireState,
   type PlaceableKind,
@@ -262,6 +301,8 @@ import {
   type DailySnapshot,
   type Deposit,
   type InvestmentProductId,
+  type MarketEventId,
+  type MarketEventResponse,
   type Vec3,
 } from "../src/lib/sim/index";
 import { toggleMachine } from "../src/lib/sim/actions";
@@ -359,7 +400,7 @@ section("1. 초기 기업 데이터 일관성");
   check(md.action?.id === "toggle-machine" && md.statusLabel === "가동 중", "절단기 상세: 상태 '가동 중' + 가동 토글 액션");
   const sh = getFacilityDetail(s, "door-shutter")!;
   check(sh.action?.id === "toggle-shutter" && sh.statusLabel === "닫힘", "셔터 상세: 상태 '닫힘' + 열기 액션");
-  check(ROADMAP.length === 14 && ROADMAP.filter((p) => p.status === "done").length === 12 && ROADMAP[7].phase === 8 && ROADMAP[7].title.includes("거래처") && ROADMAP[7].status === "done" && ROADMAP[8].phase === 9 && ROADMAP[8].title.includes("AI") && ROADMAP[8].status === "done" && ROADMAP[9].phase === 10 && ROADMAP[9].title.includes("연구") && ROADMAP[9].status === "done" && ROADMAP[10].phase === 11 && ROADMAP[10].title.includes("물류") && ROADMAP[10].status === "done" && ROADMAP[11].phase === 12 && ROADMAP[11].title.includes("재무") && ROADMAP[11].status === "done" && ROADMAP[12].status === "planned", "14단계 로드맵 · 1~12단계 완료 표기 (Phase 12 재무·회계·투자 완료)");
+  check(ROADMAP.length === 14 && ROADMAP.filter((p) => p.status === "done").length === 13 && ROADMAP[7].phase === 8 && ROADMAP[7].title.includes("거래처") && ROADMAP[7].status === "done" && ROADMAP[8].phase === 9 && ROADMAP[8].title.includes("AI") && ROADMAP[8].status === "done" && ROADMAP[9].phase === 10 && ROADMAP[9].title.includes("연구") && ROADMAP[9].status === "done" && ROADMAP[10].phase === 11 && ROADMAP[10].title.includes("물류") && ROADMAP[10].status === "done" && ROADMAP[11].phase === 12 && ROADMAP[11].title.includes("재무") && ROADMAP[11].status === "done" && ROADMAP[12].phase === 13 && ROADMAP[12].title.includes("시장") && ROADMAP[12].status === "done" && ROADMAP[13].status === "planned", "14단계 로드맵 · 1~13단계 완료 표기 (Phase 13 시장·경쟁·돌발 이벤트 완료)");
   check(CAMERA_MODES.length === 3, "카메라 모드 3종 정의");
   const mapStartId = s.machines[0].facilityId;
   check(FACILITIES.some((f) => f.id === mapStartId), "기계 ↔ 시설 카탈로그 연결");
@@ -4143,6 +4184,677 @@ section("8. Phase 6 — 직원 채용·교육·승진·배치·기계 효과·�
       detInvA.accounting.deposits[0].accrued === 88 * 2 && detInvA.accounting.deposits[1].accrued === 740 * 2 &&
       getFinanceSummary(detInvA).cashBalanced,
     "결정적 시뮬레이션: Phase 12 상태(보유 3건 · 일별 스냅샷 2일 · 이자 누적) 포함 9600틱 완전 동일 · 현금 불변식 유지",
+  );
+}
+
+/* ────────────────────────── 15. Phase 13 — 시장 · 경쟁기업 · 돌발 이벤트 (경쟁사 3곳 · 점유율 100% · 돌발 이벤트 6종 · 위기 대응 · 마이그레이션) ────────────────────────── */
+{
+  const s0 = createInitialState();
+  const clone13 = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
+  /** Phase 13 현금 불변식 (정부 보조금은 totalRevenue 에 계상되므로 Phase 12 식 그대로 성립) */
+  const cashInvariant13 = (s: FactoryEmpireState) =>
+    s.company.cash ===
+    INITIAL_CASH +
+      s.company.totalRevenue -
+      s.company.totalExpenses +
+      s.finance.totalBorrowed -
+      s.finance.totalRepaid -
+      (s.accounting.totalInvested - s.accounting.totalWithdrawn);
+  const shareUnits = (s: FactoryEmpireState) =>
+    Math.round(s.market.playerShare * 10) + s.market.competitors.reduce((n, c) => n + Math.round(c.share * 10), 0);
+  /** 자정 1회를 일으키는 헬퍼 (23:59:45로 당긴 뒤 1틱) */
+  const midnight = (st: FactoryEmpireState): FactoryEmpireState => {
+    const c = clone13(st);
+    c.clock.tickOfDay = TICKS_PER_DAY - 1;
+    return advanceTicks(c, 1);
+  };
+  /** 특정 돌발 이벤트가 활성인 합성 상태 (로직 테스트용 — 저장 검증 대상 아님) */
+  const withEvent = (base: FactoryEmpireState, id: MarketEventId, dur = 1, response: MarketEventResponse | null = null): FactoryEmpireState => {
+    const st = clone13(base);
+    st.market.activeEvent = { id, startDay: st.clock.day, endDay: st.clock.day + dur - 1, response, seq: 1 };
+    st.market.lastEventDay = st.clock.day + dur - 1;
+    return st;
+  };
+  section("15. Phase 13 — 시장 · 경쟁 · 돌발 이벤트: 경쟁사 3곳 · 점유율 100% · 돌발 이벤트 6종 · 위기 대응 · 마이그레이션");
+
+  // 15-1. 규칙 상수 · 카탈로그
+  check(
+    MARKET_ENGINE.firstEventDay === 3 && MARKET_ENGINE.firstEventForceDay === 5 && MARKET_ENGINE.minGapDays === 2 && MARKET_ENGINE.spawnChance === 0.45 &&
+      MARKET_ENGINE.maxDurationDays === 2 && MARKET_ENGINE.maxHistory === 10 && MARKET_ENGINE.subsidy === 1_500_000 && MARKET_ENGINE.stockpileQty === 100 &&
+      MARKET_ENGINE.stockpileDiscount === 0.85 && MARKET_ENGINE.austerityCost === 150_000 && MARKET_ENGINE.austerityMult === 0.8 && MARKET_ENGINE.shareUnits === 1000,
+    "시장 엔진 상수: 첫 이벤트 3일차(5일차 강제) · 휴식 2일 · 발생확률 45% · 지속 1~2일 · 이력 10건 · 보조금 ₩1,500,000 · 비축 100개/85% · 긴급 절감 ₩150,000/×0.80",
+  );
+  check(
+    MARKET_EVENTS.length === 6 && MARKET_EVENT_IDS.join(",") === "special_orders,gov_subsidy,tariff_cut,material_shortage,power_peak,rival_dumping" &&
+      MARKET_EVENTS.map((e) => e.id).join(",") === MARKET_EVENT_IDS.join(",") &&
+      MARKET_EVENTS.filter((e) => e.kind === "positive").length === 3 && MARKET_EVENTS.filter((e) => e.kind === "crisis").length === 3,
+    "돌발 이벤트 6종 카탈로그: 긍정 3(특수 수주 붐 · 정부 제조 보조금 · 원자재 수입 관세 인하) · 위기 3(원자재 공급난 · 전력 피크 요금 · 경쟁사 덤핑 공세)",
+  );
+  check(
+    MARKET_EVENT_BY_ID.special_orders.name === "특수 수주 붐" && MARKET_EVENT_BY_ID.special_orders.demandMult === 1.18 &&
+      MARKET_EVENT_BY_ID.gov_subsidy.name === "정부 제조 보조금" && MARKET_EVENT_BY_ID.gov_subsidy.subsidy === 1_500_000 &&
+      MARKET_EVENT_BY_ID.tariff_cut.name === "원자재 수입 관세 인하" && MARKET_EVENT_BY_ID.tariff_cut.materialMult === 0.85 &&
+      MARKET_EVENT_BY_ID.material_shortage.name === "원자재 공급난" && MARKET_EVENT_BY_ID.material_shortage.materialMult === 1.2 &&
+      MARKET_EVENT_BY_ID.power_peak.name === "전력 피크 요금" && MARKET_EVENT_BY_ID.power_peak.costMult === 1.25 &&
+      MARKET_EVENT_BY_ID.rival_dumping.name === "경쟁사 덤핑 공세" && MARKET_EVENT_BY_ID.rival_dumping.demandMult === 0.88,
+    "이벤트별 효과 수치: 특수 수주 붐 수요 ×1.18 · 보조금 ₩1,500,000 · 관세 인하 시세 ×0.85 · 공급난 시세 ×1.20 · 피크 요금 전력·유지비 ×1.25 · 덤핑 공세 수요 ×0.88",
+  );
+  check(
+    MARKET_EVENT_BY_ID.material_shortage.responses.join(",") === "stockpile,austerity,hold" && MARKET_EVENT_BY_ID.power_peak.responses.join(",") === "austerity,hold" &&
+      MARKET_EVENT_BY_ID.rival_dumping.responses.join(",") === "austerity,hold" && MARKET_EVENT_BY_ID.tariff_cut.responses.join(",") === "stockpile" &&
+      MARKET_EVENT_BY_ID.special_orders.responses.length === 0 && MARKET_EVENT_BY_ID.gov_subsidy.responses.length === 0 &&
+      MARKET_RESPONSE_IDS.join(",") === "stockpile,austerity,hold" && MARKET_RESPONSES.stockpile.label === "원자재 비축 할인 구매" &&
+      MARKET_RESPONSES.austerity.label === "긴급 절감 모드" && MARKET_RESPONSES.hold.label === "대응 보류",
+    "대응 조치 구성: 공급난 3종(비축·긴급 절감·보류) · 피크 요금/덤핑 2종(긴급 절감·보류) · 관세 인하 비축 1종 · 긍정 이벤트(수주 붐·보조금) 없음",
+  );
+  check(
+    COMPETITOR_DEFS.length === 3 && COMPETITOR_DEFS.map((c) => c.id).join(",") === "daesung,seojin,mirae" && COMPETITOR_DEFS.map((c) => c.name).join(",") === "대성정밀,서진테크,미래산업" &&
+      COMPETITOR_DEFS.map((c) => c.style).join(",") === "price,premium,tech" && COMPETITOR_DEFS[0].styleLabel.includes("가격 공세") &&
+      COMPETITOR_DEFS[1].styleLabel.includes("고품질 프리미엄") && COMPETITOR_DEFS[2].styleLabel.includes("기술 혁신") &&
+      COMPETITOR_DEFS[2].growthRate > COMPETITOR_DEFS[0].growthRate && COMPETITOR_DEFS[0].growthRate > COMPETITOR_DEFS[1].growthRate &&
+      COMPETITOR_DEFS[0].basePriceIndex < 100 && COMPETITOR_DEFS[1].basePriceIndex > 100 && COMPETITOR_DEFS[1].baseQuality > COMPETITOR_DEFS[0].baseQuality,
+    "경쟁기업 3곳: 대성정밀(가격 공세형 · 저가) · 서진테크(고품질 프리미엄형 · 최고 품질) · 미래산업(기술 혁신형 · 최고 성장률)",
+  );
+  check(
+    isMarketEventId("power_peak") && !isMarketEventId("gold_rush") && isMarketResponse("hold") && !isMarketResponse("bailout") &&
+      getActiveMarketEventDef(s0) === null && getEventMaterialMult(s0) === 1 && getEventDemandMult(s0) === 1 && getMarketCostMult(s0) === 1,
+    "헬퍼: 이벤트 id/대응 검증 · 이벤트 없을 때 모든 배율 1",
+  );
+
+  // 15-2. 초기 상태 — 경쟁사 3곳 · 점유율 합계 100% · 랭킹
+  check(
+    JSON.stringify(Object.keys(s0.market)) === JSON.stringify(["competitors", "playerShare", "activeEvent", "eventHistory", "totalSubsidy", "nextEventSeq", "lastEventDay"]) &&
+      s0.market.competitors.length === 3 &&
+      JSON.stringify(Object.keys(s0.market.competitors[0])) === JSON.stringify(["id", "name", "style", "share", "priceIndex", "qualityScore", "growthDelta"]) &&
+      s0.market.activeEvent === null && s0.market.eventHistory.length === 0 && s0.market.totalSubsidy === 0 && s0.market.nextEventSeq === 1 && s0.market.lastEventDay === 0,
+    "초기 시장 상태: 경쟁사 3곳 · activeEvent null · 이력 [] · 보조금 0 · nextEventSeq 1 · lastEventDay 0 (키 순서 고정)",
+  );
+  check(
+    s0.market.playerShare === 26.3 && s0.market.competitors[0].share === 25.6 && s0.market.competitors[1].share === 24.6 && s0.market.competitors[2].share === 23.5 &&
+      shareUnits(s0) === 1000 && marketShareUnitsSum(s0) === 1000 && s0.market.competitors.every((c) => c.growthDelta === 0),
+    "초기 점유율: 한빛정밀 26.3% · 대성정밀 25.6% · 서진테크 24.6% · 미래산업 23.5% — 합계 100.0% (0.1% 단위 1000) · growthDelta 0",
+    `player=${s0.market.playerShare} comps=${s0.market.competitors.map((c) => c.share).join("/")}`,
+  );
+  check(
+    approx(getPlayerMarketScore(s0, getValuation(s0).enterpriseValue), 20 + Math.sqrt(73.857) * 12, 1e-6) &&
+      getCompetitorScore(COMPETITOR_DEFS[0], 1) === 120 && getCompetitorScore(COMPETITOR_DEFS[1], 1) === 115 && getCompetitorScore(COMPETITOR_DEFS[2], 1) === 110 &&
+      approx(getCompetitorScore(COMPETITOR_DEFS[0], 11), 120 * Math.pow(1.004, 10), 1e-9),
+    "점수식: 한빛정밀 = 20 + √(기업가치÷100만)×12 (초기 EV ₩73,857,000 → 123.13) · 경쟁사 1일차 120/115/110 · 하루 복리 성장(대성 ×1.004)",
+  );
+  const rank0 = getMarketRanking(s0);
+  check(
+    rank0.length === 4 && rank0[0].id === "hanbit" && rank0[0].name === "한빛정밀" && rank0[0].isPlayer && rank0[0].rank === 1 && rank0[0].share === 26.3 &&
+      rank0[1].id === "daesung" && rank0[2].id === "seojin" && rank0[3].id === "mirae" && rank0[3].rank === 4 && getPlayerMarketRank(s0) === 1 &&
+      rank0.every((r, i) => i === 0 || rank0[i - 1].share >= r.share),
+    "초기 랭킹: 1위 한빛정밀 26.3% → 2위 대성정밀 → 3위 서진테크 → 4위 미래산업 (점유율 내림차순 · 한빛정밀 1위)",
+  );
+  check(
+    s0.market.competitors.every((c) => c.priceIndex >= MARKET_ENGINE.priceIndexMin && c.priceIndex <= MARKET_ENGINE.priceIndexMax && c.qualityScore >= 0 && c.qualityScore <= 100) &&
+      s0.market.competitors[0].priceIndex < 100 && s0.market.competitors[1].priceIndex > 100 && s0.market.competitors[1].qualityScore > s0.market.competitors[0].qualityScore,
+    "경쟁사 지표: 가격 지수 대성정밀 < 100 < 서진테크 · 품질 점수 서진테크 > 대성정밀 (범위 내)",
+  );
+  check(isStateFinite(s0) && JSON.stringify(validateStateObject(clone13(s0))) === JSON.stringify(s0), "초기 상태 유한 · 저장 검증 통과 (키 순서 포함)");
+
+  // 15-3. 최대잉여법 점유율 배분 — 합계 항상 정확히 100.0
+  const eq3 = distributeShares([{ id: "a", score: 1 }, { id: "b", score: 1 }, { id: "c", score: 1 }]);
+  check(
+    eq3.a === 33.4 && eq3.b === 33.3 && eq3.c === 33.3 && Math.round((eq3.a + eq3.b + eq3.c) * 10) === 1000,
+    "최대잉여법 배분: 동점 3팀(1:1:1) → 앞 순서부터 33.4 / 33.3 / 33.3 — 합계 100.0",
+  );
+  let distOk = true;
+  for (let k = 0; k < 60; k++) {
+    const sc = [
+      { id: "hanbit", score: 40 + ((k * 37) % 130) },
+      { id: "daesung", score: 118 + k * 0.41 },
+      { id: "seojin", score: 112 + k * 0.27 },
+      { id: "mirae", score: 108 + k * 0.53 },
+    ];
+    const sh = distributeShares(sc);
+    const units = Math.round(sh.hanbit * 10) + Math.round(sh.daesung * 10) + Math.round(sh.seojin * 10) + Math.round(sh.mirae * 10);
+    if (units !== 1000) distOk = false;
+    for (const v of Object.values(sh)) if (Math.abs(v * 10 - Math.round(v * 10)) > 1e-6) distOk = false;
+  }
+  check(distOk, "배분 불변식: 임의 점수 60조합 → 항상 합계 100.0 · 모든 값이 0.1% 정확 단위");
+  const zeroShare = distributeShares([{ id: "a", score: 0 }, { id: "b", score: 0 }]);
+  check(zeroShare.a === 0 && zeroShare.b === 0 && distributeShares([{ id: "x", score: 5 }]).x === 100, "배분 경계값: 전부 0 → 0% · 단일 팀 → 100%");
+
+  // 15-4. 결정적 이벤트 발생 규칙 (일차·시드)
+  check(
+    !shouldSpawnMarketEvent(1, 0) && !shouldSpawnMarketEvent(2, 0) && shouldSpawnMarketEvent(3, 0) && shouldSpawnMarketEvent(5, 0) &&
+      !shouldSpawnMarketEvent(3, 2) && !shouldSpawnMarketEvent(4, 3) && shouldSpawnMarketEvent(5, 3) && !shouldSpawnMarketEvent(6, 5) && shouldSpawnMarketEvent(7, 5),
+    "발생 규칙: 1~2일차 없음 · 3일차 발생 · 첫 이벤트는 5일차 강제 · 종료 후 2일 휴식(3→2, 4→3, 6→5 거부 · 5→3, 7→5 허용)",
+  );
+  check(
+    rollMarketEventId(3) === "material_shortage" && rollMarketEventDuration(3) === 1 && rollMarketEventId(3) === rollMarketEventId(3) && logRollOk(),
+    "결정적 시드: 3일차 = 원자재 공급난 · 1일 지속 · 같은 일차는 항상 같은 결과 (90일 모두 유효 id · 지속 1~2일)",
+  );
+  function logRollOk(): boolean {
+    const seen = new Set<string>();
+    let kindOk = true;
+    for (let d = 1; d <= 90; d++) {
+      const id = rollMarketEventId(d);
+      if (!isMarketEventId(id)) kindOk = false;
+      seen.add(id);
+      const dur = rollMarketEventDuration(d);
+      if (dur !== 1 && dur !== 2) kindOk = false;
+    }
+    return kindOk && seen.size >= 5;
+  }
+  check(
+    getCompetitorPriceIndex(COMPETITOR_BY_ID.daesung, 3, "rival_dumping") === Math.round((getCompetitorPriceIndex(COMPETITOR_BY_ID.daesung, 3, null) - 8) * 10) / 10 &&
+      getCompetitorPriceIndex(COMPETITOR_BY_ID.seojin, 3, "rival_dumping") === getCompetitorPriceIndex(COMPETITOR_BY_ID.seojin, 3, null) &&
+      getCompetitorQualityScore(COMPETITOR_BY_ID.seojin, 3) !== getCompetitorQualityScore(COMPETITOR_BY_ID.seojin, 4),
+    "경쟁사 지표: 덤핑 공세 중 대성정밀 가격 지수 −8 (서진테크 무변) · 품질 점수는 일차별 결정적 변동",
+  );
+
+  // 15-5. 실제 엔진 진행 — 자정 돌발 이벤트 발생 · 점유율 재계산 · 효과 반영
+  const d2 = advanceTicks(s0, 3840); // 2일차 00:00
+  check(
+    d2.clock.day === 2 && d2.market.activeEvent === null && d2.market.eventHistory.length === 0 && shareUnits(d2) === 1000 &&
+      d2.market.playerShare !== s0.market.playerShare && d2.market.competitors.some((c) => c.growthDelta !== 0 || c.share !== s0.market.competitors.find((x) => x.id === c.id)!.share),
+    "2일차 자정: 돌발 이벤트 없음(첫 이벤트는 3일차) · 시장 점유율 재계산(합계 100.0 · 성장률 반영으로 변동)",
+    `d2 player=${d2.market.playerShare}`,
+  );
+  const d3 = advanceTicks(d2, TICKS_PER_DAY); // 3일차 00:00 — 첫 돌발 이벤트
+  check(
+    d3.clock.day === 3 && d3.market.activeEvent !== null && d3.market.activeEvent!.id === "material_shortage" && d3.market.activeEvent!.startDay === 3 &&
+      d3.market.activeEvent!.endDay === 3 && d3.market.activeEvent!.seq === 1 && d3.market.activeEvent!.response === null &&
+      d3.market.nextEventSeq === 2 && d3.market.lastEventDay === 3 && d3.market.eventHistory.length === 1,
+    "3일차 자정 첫 돌발 이벤트: 원자재 공급난(위기) 3~3일차 · seq 1 · 대응 전 · nextEventSeq 2 · lastEventDay 3",
+    JSON.stringify(d3.market.activeEvent),
+  );
+  check(
+    JSON.stringify(d3.market.eventHistory[0]) ===
+      JSON.stringify({ id: "evt-1", eventId: "material_shortage", name: "원자재 공급난", kind: "crisis", startDay: 3, endDay: 3, response: null, effectSummary: "원자재 시세 ×1.20" }),
+    "이벤트 이력 1건(evt-1): 원자재 공급난 · 위기 · 3~3일차 · 대응 null · 효과 요약 '원자재 시세 ×1.20' (보조금 없는 이벤트는 amount 없음)",
+  );
+  check(
+    d3.eventLog.some((e) => e.type === "market" && e.message.includes("⚠ 돌발 이벤트 — 원자재 공급난") && e.message.includes("3~3일차")) &&
+      d3.eventLog.some((e) => e.message.includes("돌발 이벤트 — 원자재 공급난") && e.message.includes("대응 조치 가능")),
+    "이벤트 로그: type 'market' · '⚠ 돌발 이벤트 — 원자재 공급난: 원자재 시세 ×1.20 (3~3일차 · 대응 조치 가능)'",
+  );
+  check(
+    getEffectiveMaterialPrice(d3) === Math.round((d3.economy.materialPrice * 1.2) / 10) * 10 && getEffectiveMaterialPrice(d3) === 5440 && d3.economy.materialPrice === 4530 &&
+      getEffectiveDemandMultiplier(d3) === d3.economy.demandMultiplier && getMarketCostMult(d3) === 1 && getEventMaterialMult(d3) === 1.2 && getEventDemandMult(d3) === 1,
+    "원자재 공급난 효과: 기본 시세 ₩4,530 → 유효 시세 ₩5,440 (×1.20 · 10원 단위) · 수요·비용 배율 무변",
+    `eff=${getEffectiveMaterialPrice(d3)} base=${d3.economy.materialPrice}`,
+  );
+  check(shareUnits(d3) === 1000 && getPlayerMarketRank(d3) >= 1 && getPlayerMarketRank(d3) <= 4 && d3.market.competitors.every((c) => c.growthDelta >= -100 && c.growthDelta <= 100), "3일차 점유율 합계 100.0 · 순위 1~4위 · growthDelta 범위 내");
+  check(
+    JSON.stringify(validateStateObject(clone13(d3))) === JSON.stringify(d3) && isStateFinite(d3) && cashInvariant13(d3),
+    "3일차(활성 이벤트 포함) 상태 저장 검증 통과 · 유한 · 현금 불변식",
+  );
+
+  // 15-6. 이벤트별 실제 효과 — 수요 · 시세 · 비용
+  const evSpecial = withEvent(s0, "special_orders");
+  check(
+    getEffectiveDemandMultiplier(evSpecial) === Math.round(s0.economy.demandMultiplier * 1.18 * 1000) / 1000 && getEventDemandMult(evSpecial) === 1.18 &&
+      getEffectiveUnitPrice(evSpecial).unitPrice === Math.round(15_000 * s0.economy.demandMultiplier * 1.18 * 1.0 * 1.0) &&
+      getEffectiveUnitPrice(evSpecial).unitPrice > getEffectiveUnitPrice(s0).unitPrice &&
+      getProductMargin(evSpecial).margin > getProductMargin(s0).margin,
+    "특수 수주 붐: 유효 수요 ×1.18 · 개당 출하 단가 ↑ (15,000×수요×1.18) · 개당 마진 ↑",
+  );
+  const evDump = withEvent(s0, "rival_dumping");
+  check(
+    getEffectiveDemandMultiplier(evDump) === Math.round(s0.economy.demandMultiplier * 0.88 * 1000) / 1000 && getEffectiveUnitPrice(evDump).unitPrice === Math.round(15_000 * s0.economy.demandMultiplier * 0.88) &&
+      getEffectiveUnitPrice(evDump).unitPrice < getEffectiveUnitPrice(s0).unitPrice && getEffectiveMaterialPrice(evDump) === s0.economy.materialPrice,
+    "경쟁사 덤핑 공세: 유효 수요 ×0.88 · 출하 단가 ↓ · 원자재 시세 무변",
+  );
+  const evTariff = withEvent(s0, "tariff_cut");
+  check(
+    getEffectiveMaterialPrice(evTariff) === Math.round((s0.economy.materialPrice * 0.85) / 10) * 10 && getEffectiveMaterialPrice(evTariff) === 3830 &&
+      getProductMargin(evTariff).materialCost === 3830 && getProductMargin(evTariff).margin > getProductMargin(s0).margin &&
+      getEffectiveDemandMultiplier(evTariff) === s0.economy.demandMultiplier,
+    "원자재 수입 관세 인하: 기본 ₩4,500 → 유효 ₩3,830 (×0.85 · 10원 단위) · 개당 원자재비 ₩3,830 · 마진 ↑",
+    `eff=${getEffectiveMaterialPrice(evTariff)}`,
+  );
+  const evShort = withEvent(s0, "material_shortage");
+  check(
+    getEffectiveMaterialPrice(evShort) === 5400 && getProductMargin(evShort).materialCost === 5400 && getProductMargin(evShort).margin < getProductMargin(s0).margin,
+    "원자재 공급난: 기본 ₩4,500 → 유효 ₩5,400 (×1.20) · 개당 원자재비 ₩5,400 · 마진 ↓",
+    `eff=${getEffectiveMaterialPrice(evShort)}`,
+  );
+  const autoBase: FactoryEmpireState = { ...clone13(s0), inventory: { ...s0.inventory, rawMaterial: 10, autoOrder: true } };
+  // 이벤트(공급난 · 관세 인하)가 활성인 합성 상태에서 1틱 진행 → 자동 발주 100개가 오늘 유효 시세로 결제된다
+  const autoShort2 = clone13(autoBase);
+  autoShort2.market.activeEvent = { id: "material_shortage", startDay: 1, endDay: 5, response: null, seq: 1 };
+  const autoShortRun = advanceTicks(autoShort2, 1);
+  const autoTariff2 = clone13(autoBase);
+  autoTariff2.market.activeEvent = { id: "tariff_cut", startDay: 1, endDay: 5, response: null, seq: 1 };
+  const autoTariffRun = advanceTicks(autoTariff2, 1);
+  check(
+    autoShortRun.inventory.rawMaterial === 110 && autoShortRun.company.expenseBreakdown.material === 100 * 5400 &&
+      autoTariffRun.inventory.rawMaterial === 110 && autoTariffRun.company.expenseBreakdown.material === 100 * 3830 && autoTariff2.economy.materialPrice === 4500,
+    "자동 발주 실제 결제: 공급난 100×₩5,400=₩540,000 · 관세 인하 100×₩3,830=₩383,000 (기본 시세 필드 ₩4,500 은 그대로)",
+    `short=${autoShortRun.company.expenseBreakdown.material} tariff=${autoTariffRun.company.expenseBreakdown.material}`,
+  );
+  const buyShort = buyRawMaterial(withEvent(clone13(s0), "material_shortage"), 50);
+  const buyTariff = buyRawMaterial(withEvent(clone13(s0), "tariff_cut"), 50);
+  check(
+    buyShort.ok && buyShort.state.company.expenseBreakdown.material === 50 * 5400 && buyTariff.ok && buyTariff.state.company.expenseBreakdown.material === 50 * 3830 &&
+      buyShort.message!.includes("5,400") && buyTariff.message!.includes("3,830"),
+    "수동 발주도 이벤트 시세 반영: 공급난 50×₩5,400=₩270,000 · 관세 인하 50×₩3,830=₩191,500",
+  );
+  // 전력 피크 요금 — 관리·전기료 + 전력비 ×1.25 (1시간 = 240틱 진행)
+  const hourBase = advanceTicks(clone13(s0), 240);
+  const hourPeak = advanceTicks(withEvent(clone13(s0), "power_peak"), 240);
+  check(
+    getMarketCostMult(withEvent(clone13(s0), "power_peak")) === 1.25 && hourBase.company.expenseBreakdown.utilities === 4000 && hourPeak.company.expenseBreakdown.utilities === 5000 &&
+      hourBase.production.powerKwh > 0 && hourPeak.production.powerKwh === hourBase.production.powerKwh &&
+      hourPeak.company.expenseBreakdown.power === Math.round(hourBase.production.powerKwh * MACHINE_ECONOMY.electricityWonPerKwh * 1.25) &&
+      hourBase.company.expenseBreakdown.power === Math.round(hourBase.production.powerKwh * MACHINE_ECONOMY.electricityWonPerKwh),
+    "전력 피크 요금: 관리·전기료 ₩4,000 → ₩5,000 (×1.25) · 같은 소비량의 전력비도 ×1.25 · 소비량 자체는 동일",
+    `peakUtil=${hourPeak.company.expenseBreakdown.utilities} baseUtil=${hourBase.company.expenseBreakdown.utilities} peakPower=${hourPeak.company.expenseBreakdown.power} basePower=${hourBase.company.expenseBreakdown.power}`,
+  );
+  const maintBase = advanceTicks({ ...clone13(s0), clock: { ...s0.clock, tickOfDay: 5759 } }, 1);
+  const peakMidState = withEvent(clone13(s0), "power_peak", 2);
+  const maintPeak = advanceTicks({ ...peakMidState, clock: { ...peakMidState.clock, tickOfDay: 5759 } }, 1);
+  const peakState = withEvent(clone13(s0), "power_peak");
+  check(
+    maintBase.company.expenseBreakdown.maintenance === 54_000 && maintPeak.company.expenseBreakdown.maintenance === 67_500 &&
+      getDailyMaintenanceCost(peakState) === 67_500 && getDailyMaintenanceCost(s0) === 54_000 && getPowerCostPerHour(peakState) === Math.round(getPowerCostPerHour(s0) * 1.25),
+    "전력 피크 요금 자정 유지보수비: ₩54,000 → ₩67,500 (×1.25) · 지표 셀렉터(일 유지보수·시간당 전력비)도 동일 반영",
+  );
+  // 기업가치·대차대조표에도 이벤트 시세 반영
+  check(
+    getValuation(evShort).rawValue === s0.inventory.rawMaterial * 5400 && getValuation(s0).rawValue === s0.inventory.rawMaterial * 4500 &&
+      getValuation(evTariff).rawValue === s0.inventory.rawMaterial * 3830 && getValuation(evShort).enterpriseValue !== getValuation(s0).enterpriseValue,
+    "기업가치·재고 평가: 공급난 원자재 시가 120×₩5,400 · 관세 인하 120×₩3,830 (기본 120×₩4,500) → EV 에도 반영",
+  );
+
+  // 15-7. 위기 대응 조치 — 비축 할인 구매 · 긴급 절감 모드 · 대응 보류
+  const shortAct = withEvent(clone13(s0), "material_shortage");
+  const qShort = getStockpileQuote(shortAct);
+  check(
+    qShort.qty === 100 && qShort.effectiveUnitPrice === 5400 && qShort.unitPrice === 4590 && qShort.cost === 459_000,
+    "비축 견적(공급난): 100개 × 유효 시세 ₩5,400의 85% = ₩4,590 → 총 ₩459,000 (10원 단위 반올림)",
+    JSON.stringify(qShort),
+  );
+  const respStock = respondMarketEvent(shortAct, "stockpile");
+  check(
+    respStock.ok && respStock.state.market.activeEvent!.response === "stockpile" && respStock.state.market.eventHistory.length === 0 &&
+      respStock.state.inventory.rawMaterial === s0.inventory.rawMaterial + 100 &&
+      respStock.state.company.expenseBreakdown.material === s0.company.expenseBreakdown.material + 459_000 &&
+      respStock.state.company.totalExpenses === s0.company.totalExpenses + 459_000 && respStock.state.company.cash === s0.company.cash - 459_000 &&
+      cashInvariant13(respStock.state) && respStock.cost === 459_000 && respStock.state.eventLog[0].type === "market" && respStock.state.eventLog[0].amount === -459_000 &&
+      respStock.state.eventLog[0].message.includes("위기 대응 — 원자재 비축 할인 구매") && respStock.state.eventLog[0].message.includes("₩459,000"),
+    "대응① 원자재 비축 할인 구매: 재고 120→220개 · 원자재비/총비용 +₩459,000 · 현금 −₩459,000 · response 'stockpile' · 로그 −₩459,000 · 현금 불변식",
+    `cash=${respStock.state.company.cash} raw=${respStock.state.inventory.rawMaterial}`,
+  );
+  const againStock = respondMarketEvent(respStock.state, "austerity");
+  check(!againStock.ok && (againStock.reason ?? "").includes("이미 대응을 완료") && againStock.state === respStock.state, "대응은 이벤트당 1회 — 두 번째 대응 거부(사유: 이미 대응 완료) · 상태 불변");
+  const stockOnPeak = respondMarketEvent(withEvent(clone13(s0), "power_peak"), "stockpile");
+  check(!stockOnPeak.ok && (stockOnPeak.reason ?? "").includes("선택할 수 없습니다"), "전력 피크 요금에 비축 구매 선택 거부 (허용되지 않은 대응)");
+
+  const austShort = respondMarketEvent(shortAct, "austerity");
+  check(
+    austShort.ok && austShort.state.market.activeEvent!.response === "austerity" && austShort.state.company.cash === s0.company.cash - 150_000 &&
+      austShort.state.company.expenseBreakdown.maintenance === s0.company.expenseBreakdown.maintenance + 150_000 && austShort.state.company.totalExpenses === s0.company.totalExpenses + 150_000 &&
+      getMarketCostMult(austShort.state) === 0.8 && cashInvariant13(austShort.state) && austShort.state.eventLog[0].amount === -150_000 &&
+      austShort.state.eventLog[0].message.includes("긴급 절감 모드") && austShort.state.eventLog[0].message.includes("×0.80"),
+    "대응② 긴급 절감 모드: 재편성 비용 ₩150,000 차감 · 유지보수 비용 계상 · 전력·관리·유지비 배율 ×0.80 · 현금 불변식",
+  );
+  const austPeak = respondMarketEvent(withEvent(clone13(s0), "power_peak"), "austerity");
+  check(austPeak.ok && getMarketCostMult(austPeak.state) === 1 && Math.round(1.25 * 0.8 * 100) / 100 === 1, "피크 요금 ×1.25 + 긴급 절감 ×0.80 = 실효 배율 ×1.00 (상쇄)");
+  const austHour = advanceTicks(austShort.state, 240);
+  check(
+    austHour.company.expenseBreakdown.utilities === 3200 && getPowerCostPerHour(austShort.state) === Math.round(getCurrentPowerKw(austShort.state) * MACHINE_ECONOMY.electricityWonPerKwh * 0.8),
+    "긴급 절감 실효 반영: 관리·전기료 ₩4,000 → ₩3,200 (×0.80) · 시간당 전력비도 ×0.80",
+  );
+
+  const holdAct = withEvent(clone13(s0), "rival_dumping", 2);
+  const respHold = respondMarketEvent(holdAct, "hold");
+  check(
+    respHold.ok && respHold.state.market.activeEvent!.response === "hold" && respHold.state.company.cash === holdAct.company.cash &&
+      respHold.state.company.totalExpenses === holdAct.company.totalExpenses && getMarketCostMult(respHold.state) === 1 && respHold.cost === undefined &&
+      respHold.state.eventLog[0].message.includes("대응 보류") && respHold.state.eventLog[0].amount === undefined && cashInvariant13(respHold.state),
+    "대응③ 대응 보류: 비용·상태 변화 없음(response 'hold' · 로그만) · 덤핑 공세 비용 배율 무변(×1) · 현금 불변식",
+  );
+  const noEvent = respondMarketEvent(clone13(s0), "hold");
+  check(!noEvent.ok && (noEvent.reason ?? "").includes("활성 돌발 이벤트가 없습니다"), "활성 이벤트 없을 때 대응 거부");
+  const poorStock = clone13(shortAct);
+  poorStock.company.cash = 100_000;
+  const poorRes = respondMarketEvent(poorStock, "stockpile");
+  const poorAust = respondMarketEvent(poorStock, "austerity");
+  check(
+    !poorRes.ok && (poorRes.reason ?? "").includes("자금이 부족") && !poorAust.ok && (poorAust.reason ?? "").includes("자금이 부족"),
+    "자금 부족(₩100,000)이면 비축(₩459,000)·긴급 절감(₩150,000) 모두 거부 · 사유 안내",
+  );
+  const fullStock = clone13(shortAct);
+  fullStock.inventory.rawMaterial = 150;
+  fullStock.inventory.cutParts = 60;
+  fullStock.inventory.finishedGoods = 60;
+  fullStock.productStock = { "hb-100": 0, "hp-200": 0, "he-300": 0 };
+  const fullRes = respondMarketEvent(fullStock, "stockpile");
+  check(!fullRes.ok && (fullRes.reason ?? "").includes("창고 한도 초과"), "창고 만재(270/300 + 100 > 300)이면 비축 거부 · 사유 안내");
+  const dispMarket = applyMarketOp(clone13(shortAct), { type: "respond", response: "stockpile" });
+  const dispBad = applyMarketOp(clone13(shortAct), { type: "nope" } as unknown as Parameters<typeof applyMarketOp>[1]);
+  check(dispMarket.ok && dispMarket.state.market.activeEvent!.response === "stockpile" && !dispBad.ok && dispBad.state.market.activeEvent!.response === null, "applyMarketOp 디스패처: respond 실행 · 알 수 없는 조작 거부");
+
+  // 대응 후 기록 갱신 — 실제 진행 상태(3일차 이력 있음)에서 확인
+  const d3Stock = respondMarketEvent(d3, "stockpile");
+  check(
+    d3Stock.ok && d3Stock.state.market.activeEvent!.response === "stockpile" && d3Stock.state.market.eventHistory[0].response === "stockpile" &&
+      d3Stock.state.inventory.rawMaterial === d3.inventory.rawMaterial + 100 && d3Stock.state.company.cash === d3.company.cash - 462_000 &&
+      d3Stock.state.company.expenseBreakdown.material === d3.company.expenseBreakdown.material + 462_000 && cashInvariant13(d3Stock.state),
+    "3일차 실제 상태 비축: 유효 시세 ₩5,440×85%=₩4,620×100=₩462,000 · 이력 evt-1.response='stockpile' · 재고 73→173 · 현금 불변식",
+    `cash=${d3Stock.state.company.cash} raw=${d3Stock.state.inventory.rawMaterial}`,
+  );
+  check(
+    JSON.stringify(validateStateObject(clone13(d3Stock.state))) === JSON.stringify(d3Stock.state) && isStateFinite(d3Stock.state),
+    "대응 후 상태(활성 이벤트 response · 이력 갱신) 저장 검증 통과 · 유한",
+  );
+  const d3ViewBefore = getMarketEventView(d3);
+  const d3ViewAfter = getMarketEventView(d3Stock.state);
+  const viewPeak = getMarketEventView(withEvent(clone13(s0), "power_peak"))!;
+  const viewSpecial = getMarketEventView(withEvent(clone13(s0), "special_orders"))!;
+  check(
+    !!d3ViewBefore && d3ViewBefore.id === "material_shortage" && d3ViewBefore.kind === "crisis" && d3ViewBefore.kindLabel === "위기" && d3ViewBefore.daysLeft === 1 &&
+      d3ViewBefore.options.length === 3 && d3ViewBefore.options[0].type === "stockpile" && d3ViewBefore.options[0].cost === 462_000 && !d3ViewBefore.options[0].disabled &&
+      d3ViewBefore.options[1].type === "austerity" && d3ViewBefore.options[1].cost === 150_000 && d3ViewBefore.options[2].type === "hold" && d3ViewBefore.options[2].cost === 0 &&
+      !!d3ViewAfter && d3ViewAfter.options.length === 0 && d3ViewAfter.response === "stockpile" && d3ViewAfter.responseLabel === "원자재 비축 할인 구매" &&
+      getMarketEventView(s0) === null && viewPeak.options.length === 2 && viewSpecial.options.length === 0,
+    "이벤트 UI 뷰: 공급난 위기·D-1·대응 3종(비축 ₩462,000 · 절감 ₩150,000 · 보류 ₩0) → 대응 후 옵션 0·완료 라벨 / 피크 요금 2종 / 긍정 이벤트 0종 / 없음 null",
+  );
+  const viewDisabled = getMarketEventView(poorStock);
+  check(
+    !!viewDisabled && viewDisabled.options[0].disabled && (viewDisabled.options[0].reason ?? "").includes("자금 부족") && viewDisabled.options[1].disabled &&
+      !viewDisabled.options[2].disabled,
+    "이벤트 UI 뷰: 자금 부족 시 비축·절감 버튼 비활성 + 사유 표기 · 보류는 항상 활성",
+  );
+  const crisisInfo = getActiveCrisisEvent(d3);
+  check(
+    !!crisisInfo && crisisInfo.id === "material_shortage" && crisisInfo.name === "원자재 공급난" && !crisisInfo.responded && crisisInfo.endDay === 3 &&
+      getActiveCrisisEvent(d3Stock.state)!.responded === true && getActiveCrisisEvent(s0) === null && getActiveCrisisEvent(evSpecial) === null,
+    "HUD 경고 칩용 헬퍼: 활성 위기 이벤트만 반환(긍정 이벤트·없음 → null) · 대응 전후 responded 구분",
+  );
+
+  // 15-8. 정부 제조 보조금 — 즉시 입금 · totalRevenue 계상 · 현금 불변식
+  const subState = clone13(s0);
+  subState.clock.day = 5;
+  subState.clock.tickOfDay = 0;
+  spawnMarketEvent(subState, 5, "gov_subsidy", 1);
+  check(
+    subState.market.activeEvent!.id === "gov_subsidy" && subState.market.activeEvent!.startDay === 5 && subState.market.activeEvent!.endDay === 5 &&
+      subState.company.cash === s0.company.cash + 1_500_000 && subState.company.totalRevenue === 1_500_000 && subState.market.totalSubsidy === 1_500_000 &&
+      subState.company.totalExpenses === 0 && cashInvariant13(subState) && isStateFinite(subState),
+    "정부 제조 보조금: 즉시 현금 +₩1,500,000 · totalRevenue(매출) +₩1,500,000 · totalSubsidy ₩1,500,000 · 비용 무변 · 현금 불변식 유지",
+  );
+  check(
+    subState.market.eventHistory[0].id === "evt-1" && subState.market.eventHistory[0].eventId === "gov_subsidy" && subState.market.eventHistory[0].kind === "positive" &&
+      subState.market.eventHistory[0].amount === 1_500_000 && subState.market.eventHistory[0].effectSummary.includes("₩1,500,000") &&
+      subState.eventLog[0].type === "market" && subState.eventLog[0].amount === 1_500_000 && subState.eventLog[0].message.includes("정부 제조 보조금") &&
+      subState.eventLog[0].message.includes("매출로 계상") && getEffectiveMaterialPrice(subState) === subState.economy.materialPrice && getEffectiveDemandMultiplier(subState) === subState.economy.demandMultiplier,
+    "보조금 이력·로그: evt-1 positive · amount ₩1,500,000 · type 'market' 로그 +₩1,500,000 · 시세·수요 배율은 무변",
+  );
+  check(getFinanceSummary(subState).cashBalanced && getAccountingSummary(subState).cashBalanced && getFinanceSummary(subState).profit === 1_500_000, "보조금 입금 후 재무 요약: 현금 불변식 일치 · 순이익 +₩1,500,000 (영업외수익 계상)");
+  check(getMarketEventView(subState)!.options.length === 0 && getMarketEventView(subState)!.kind === "positive" && getMarketEventView(subState)!.effectText.includes("₩1,500,000"), "보조금 뷰: 긍정 이벤트 · 대응 옵션 없음 · 효과 문구에 ₩1,500,000");
+
+  // 15-9. 만료 · 연속 일정 · 이력 상한 · 장기 결정성
+  const d4 = midnight(d3);
+  check(
+    d4.clock.day === 4 && d4.market.activeEvent === null && d4.market.eventHistory.length === 1 && d4.market.lastEventDay === 3 &&
+      d4.eventLog.some((e) => e.type === "market" && e.message.includes("돌발 이벤트 종료 — 원자재 공급난") && e.message.includes("3~3일차")) && shareUnits(d4) === 1000,
+    "4일차 자정: 공급난 만료(activeEvent null) · '돌발 이벤트 종료' 로그 · 이력 1건 유지 · 휴식(2일 미만)이라 새 이벤트 없음",
+  );
+  const d5 = midnight(d4);
+  check(
+    d5.clock.day === 5 && d5.market.activeEvent !== null && d5.market.activeEvent!.id === "tariff_cut" && d5.market.activeEvent!.startDay === 5 && d5.market.activeEvent!.endDay === 5 &&
+      d5.market.activeEvent!.seq === 2 && d5.market.eventHistory.length === 2 && d5.market.eventHistory[0].id === "evt-2" && d5.market.eventHistory[1].id === "evt-1" &&
+      d5.market.nextEventSeq === 3 && d5.market.lastEventDay === 5 && getEffectiveMaterialPrice(d5) === Math.round((d5.economy.materialPrice * 0.85) / 10) * 10,
+    "5일차 자정 두 번째 이벤트: 원자재 수입 관세 인하(긍정) 5~5일차 · seq 2 · 이력 [evt-2, evt-1] · 유효 시세 ×0.85",
+    JSON.stringify(d5.market.activeEvent),
+  );
+  const d6 = midnight(d5);
+  const d7 = midnight(d6);
+  const d8 = midnight(d7);
+  check(
+    d6.market.activeEvent === null && d7.market.activeEvent !== null && d7.market.activeEvent!.id === "rival_dumping" && d7.market.activeEvent!.endDay === 8 &&
+      d8.market.activeEvent !== null && d8.market.activeEvent!.id === "rival_dumping" && d8.market.activeEvent!.seq === 3 && d8.market.nextEventSeq === 4 &&
+      getEffectiveDemandMultiplier(d8) === Math.round(d8.economy.demandMultiplier * 0.88 * 1000) / 1000,
+    "7~8일차 이틀 이벤트: 경쟁사 덤핑 공세 [7~8] · 둘째 날에도 유지(seq 3) · 유효 수요 ×0.88",
+  );
+  const d9 = midnight(d8);
+  check(d9.clock.day === 9 && d9.market.activeEvent === null && d9.market.eventHistory.length === 3 && d9.market.lastEventDay === 8, "9일차 자정: 이틀 이벤트 만료(activeEvent null) · 이력 3건 · lastEventDay 8");
+
+  let run = clone13(s0);
+  let allSumsOk = true;
+  let allValidShape = true;
+  for (let k = 0; k < 100; k++) {
+    run = midnight(run);
+    if (shareUnits(run) !== 1000) allSumsOk = false;
+    const ae = run.market.activeEvent;
+    if (ae) {
+      if (ae.startDay > run.clock.day || ae.endDay < run.clock.day || ae.endDay - ae.startDay > 1) allValidShape = false;
+      if (run.market.eventHistory[0].id !== `evt-${ae.seq}`) allValidShape = false;
+    }
+    if (run.market.eventHistory.length > MARKET_ENGINE.maxHistory) allValidShape = false;
+    if (run.market.lastEventDay !== (run.market.eventHistory[0]?.endDay ?? 0)) allValidShape = false;
+    if (!cashInvariant13(run)) allValidShape = false;
+  }
+  check(
+    run.clock.day === 101 && allSumsOk && allValidShape && run.market.eventHistory.length === MARKET_ENGINE.maxHistory &&
+      run.market.eventHistory[0].id === `evt-${run.market.nextEventSeq - 1}` && run.market.eventHistory[9].id === `evt-${run.market.nextEventSeq - 10}` &&
+      run.market.nextEventSeq === 27 && run.market.totalSubsidy === 1_500_000 && run.company.totalRevenue >= 1_500_000,
+    "100일 연속 자정: 매일 점유율 합계 100.0 · 활성 이벤트 정합(기간·seq·이력 머리) · 이력 최대 10건(evt-17~26) · 누적 보조금 ₩1,500,000(99일차) · 매일 현금 불변식",
+    `day=${run.clock.day} hist=${run.market.eventHistory.length} nextSeq=${run.market.nextEventSeq} sub=${run.market.totalSubsidy}`,
+  );
+  check(
+    JSON.stringify(validateStateObject(clone13(run))) === JSON.stringify(run) && isStateFinite(run),
+    "100일 경과 상태(이력 10건 상한 · 보조금 포함) 저장 검증 통과 · 유한",
+  );
+  check(
+    run.market.eventHistory[0].eventId === "gov_subsidy" && run.market.eventHistory[0].id === "evt-26" && run.market.eventHistory[0].amount === 1_500_000 &&
+      run.market.eventHistory[0].startDay === 99 && run.market.eventHistory[0].endDay === 100 && run.market.eventHistory[0].kind === "positive" &&
+      run.market.eventHistory.every((e, i) => i === 0 || e.startDay < run.market.eventHistory[i - 1].startDay) && JSON.stringify(run.market).length < 4000,
+    "이력 최신 머리 = 99~100일차 정부 제조 보조금(evt-26 · positive · amount ₩1,500,000) · 발생 일차 내림차순 · 이력 10건 상한 유지",
+  );
+
+  // 15-10. v0.12.0 세이브 마이그레이션 · 저장 왕복
+  const legacy13 = clone13(s0) as Record<string, any>;
+  delete legacy13.market;
+  const mig13 = validateStateObject(legacy13);
+  check(JSON.stringify(mig13) === JSON.stringify(s0), "v0.12.0 마이그레이션 결과 = Phase 13 초기 상태와 완전 동일 (market 기본값 · 점유율 재계산 · 키 순서 포함)");
+  check(
+    JSON.stringify(Object.keys(mig13.market)) === JSON.stringify(["competitors", "playerShare", "activeEvent", "eventHistory", "totalSubsidy", "nextEventSeq", "lastEventDay"]) &&
+      mig13.market.competitors.length === 3 && mig13.market.playerShare === 26.3 && mig13.market.activeEvent === null && mig13.market.eventHistory.length === 0 &&
+      mig13.market.totalSubsidy === 0 && mig13.market.nextEventSeq === 1 && mig13.market.lastEventDay === 0,
+    "v0.12.0 마이그레이션 기본값: 경쟁사 3곳 · playerShare 26.3% · activeEvent null · eventHistory [] · totalSubsidy 0 · nextEventSeq 1 · lastEventDay 0",
+  );
+  const legacy13b = clone13(s0) as Record<string, any>;
+  legacy13b.clock.day = 6;
+  delete legacy13b.market;
+  const mig13b = validateStateObject(legacy13b);
+  check(
+    mig13b.clock.day === 6 && mig13b.market.playerShare > 0 && shareUnits(mig13b) === 1000 && mig13b.market.competitors.every((c) => c.share > 0 && c.growthDelta === 0) &&
+      JSON.stringify(validateStateObject(clone13(mig13b))) === JSON.stringify(mig13b) && mig13b.market.competitors[0].priceIndex === getCompetitorPriceIndex(COMPETITOR_BY_ID.daesung, 6, null),
+    "v0.12.0 마이그레이션(6일차 저장): 현재 일차 기준 점유율 재계산(합계 100.0 · growthDelta 0) · 경쟁사 지표도 6일차 시드 반영 · 재검증 통과",
+    `player=${mig13b.market.playerShare}`,
+  );
+  const mig13run = midnight(clone13(mig13b));
+  check(
+    mig13run.clock.day === 7 && mig13run.market.eventHistory.length === 1 && mig13run.market.activeEvent !== null &&
+      mig13run.market.activeEvent!.id === rollMarketEventId(7) && mig13run.market.activeEvent!.startDay === 7 && mig13run.market.activeEvent!.seq === 1 &&
+      shareUnits(mig13run) === 1000 && cashInvariant13(mig13run) && JSON.stringify(validateStateObject(clone13(mig13run))) === JSON.stringify(mig13run),
+    "마이그레이션 상태에서 진행 정상: 7일차 자정 첫 이벤트가 결정적 시드로 발생(seq 1) · 점유율 재계산 · 상태 검증 통과",
+    JSON.stringify(mig13run.market.activeEvent),
+  );
+  const store13 = new MemoryStorageAdapter();
+  const mgr13 = new SaveManager(store13, () => 1772000000000);
+  mgr13.saveToSlot(1, d3Stock.state);
+  const loaded13 = mgr13.loadFromSlot(1);
+  check(!!loaded13 && JSON.stringify(loaded13) === JSON.stringify(d3Stock.state), "저장 → 불러오기 왕복: 활성 이벤트·대응·이력·점유율 상태 JSON 완전 동일");
+  const exported13 = mgr13.importJSON(mgr13.exportJSON(run));
+  check(JSON.stringify(exported13) === JSON.stringify(run), "JSON 내보내기 → 불러오기: 100일 경과(이력 10건 상한) 상태 완전 동일");
+  const legacyStore13 = new MemoryStorageAdapter();
+  legacyStore13.setItem(AUTOSAVE_KEY, JSON.stringify({ format: SAVE_FORMAT, version: 1, savedAt: 1, state: legacy13b }));
+  const legacyMgr13 = new SaveManager(legacyStore13, () => 1);
+  const legacyLoaded13 = legacyMgr13.loadAutosave();
+  check(!!legacyLoaded13 && JSON.stringify(legacyLoaded13.market) === JSON.stringify(mig13b.market) && legacyLoaded13.clock.day === 6, "v0.12.0 자동 저장 불러오기(loadAutosave)도 Phase 13 마이그레이션");
+
+  // 15-11. 변조 거부 (경쟁사 · 점유율 합계 · 활성 이벤트 · 이력 · 보조금 · lastEventDay)
+  const vEvt = d3; // 3일차 · 활성 공급난 · 이력 1건 · seq 1
+  const vHist = d5; // 5일차 · 활성 관세 인하 · 이력 2건 · nextEventSeq 3
+  const vLong = run; // 101일차 · 이력 10건 · 보조금 ₩1,500,000
+  const tamper13 = (mut: (o: Record<string, any>) => void, name: string, base?: FactoryEmpireState) => {
+    const obj = clone13(base ?? vEvt) as Record<string, any>;
+    mut(obj);
+    let threw = false;
+    try {
+      validateStateObject(obj);
+    } catch {
+      threw = true;
+    }
+    check(threw, `Phase 13 변조 거부: ${name}`);
+  };
+  check(
+    JSON.stringify(validateStateObject(clone13(vEvt))) === JSON.stringify(vEvt) && JSON.stringify(validateStateObject(clone13(vHist))) === JSON.stringify(vHist),
+    "유효한 Phase 13 상태(3일차 활성 이벤트 · 5일차 이력 2건) 저장 검증 통과 (키 순서까지 동일)",
+  );
+  tamper13((o) => (o.market = "빈"), "market 문자열");
+  tamper13((o) => (o.market = null), "market null");
+  tamper13((o) => (o.market = []), "market 배열");
+  tamper13((o) => delete o.market.competitors, "competitors 누락");
+  tamper13((o) => (o.market.competitors = {}), "competitors 객체");
+  tamper13((o) => (o.market.competitors = o.market.competitors.slice(0, 2)), "경쟁사 2곳 (3곳 아님)");
+  tamper13((o) => o.market.competitors.push({ ...o.market.competitors[0], id: "extra" }), "경쟁사 4곳");
+  tamper13((o) => (o.market.competitors[0].id = "seojin"), "경쟁사 id 순서 오류");
+  tamper13((o) => (o.market.competitors[1].name = "가짜테크"), "경쟁사 name 변조");
+  tamper13((o) => (o.market.competitors[2].style = "price"), "경쟁사 style 변조");
+  tamper13((o) => (o.market.competitors[0].share = -1), "경쟁사 share 음수");
+  tamper13((o) => (o.market.competitors[0].share = 100.1), "경쟁사 share 100 초과");
+  tamper13((o) => (o.market.competitors[0].share = 25.65), "경쟁사 share 0.1% 단위 아님");
+  tamper13((o) => (o.market.competitors[0].share = "25.6"), "경쟁사 share 문자열");
+  tamper13((o) => (o.market.competitors[0].priceIndex = 69), "경쟁사 priceIndex 하한 미만");
+  tamper13((o) => (o.market.competitors[0].priceIndex = 141), "경쟁사 priceIndex 상한 초과");
+  tamper13((o) => (o.market.competitors[0].priceIndex = "88"), "경쟁사 priceIndex 문자열");
+  tamper13((o) => (o.market.competitors[0].qualityScore = -1), "경쟁사 qualityScore 음수");
+  tamper13((o) => (o.market.competitors[0].qualityScore = 100.5), "경쟁사 qualityScore 100 초과");
+  tamper13((o) => (o.market.competitors[0].growthDelta = 101), "경쟁사 growthDelta 범위 초과");
+  tamper13((o) => (o.market.competitors[0].growthDelta = 0.05), "경쟁사 growthDelta 0.1% 단위 아님");
+  tamper13((o) => (o.market.competitors[0].growthDelta = "0.1"), "경쟁사 growthDelta 문자열");
+  tamper13((o) => (o.market.playerShare = 99), "점유율 합계 불일치 (playerShare 99 → 100 초과)");
+  tamper13((o) => (o.market.playerShare = -0.1), "playerShare 음수");
+  tamper13((o) => (o.market.playerShare = 23.55), "playerShare 0.1% 단위 아님");
+  tamper13((o) => (o.market.competitors[0].share = Math.round((o.market.competitors[0].share + 1) * 10) / 10), "경쟁사 share +1% 변조 (합계 101)");
+  tamper13((o) => (o.market.playerShare = "23.5"), "playerShare 문자열");
+  tamper13((o) => (o.market.activeEvent = "event"), "activeEvent 문자열");
+  tamper13((o) => (o.market.activeEvent.id = "gold_rush"), "activeEvent.id 알 수 없음");
+  tamper13((o) => (o.market.activeEvent.startDay = 0), "activeEvent.startDay 0");
+  tamper13((o) => (o.market.activeEvent.startDay = 4), "activeEvent.startDay > 현재 일차");
+  tamper13((o) => (o.market.activeEvent.endDay = 2), "activeEvent.endDay < startDay");
+  tamper13((o) => (o.market.activeEvent.endDay = 5), "activeEvent 지속 3일 (최대 2일 초과)");
+  tamper13((o) => (o.market.activeEvent.endDay = 2), "activeEvent 이미 만료", vHist);
+  tamper13((o) => (o.market.activeEvent.seq = 0), "activeEvent.seq 0");
+  tamper13((o) => (o.market.activeEvent.seq = 3), "activeEvent.seq ≥ nextEventSeq", vHist);
+  tamper13((o) => (o.market.activeEvent.response = "bailout"), "activeEvent.response 알 수 없음");
+  tamper13((o) => (o.market.activeEvent.response = "austerity"), "activeEvent.response — 관세 인하에 없는 대응", vHist);
+  tamper13((o) => (o.market.activeEvent.id = "special_orders"), "activeEvent.id 변조 (이력·종료일 불일치)");
+  tamper13((o) => (o.market.lastEventDay = 5), "lastEventDay 불일치 (활성 이벤트 종료 일차)");
+  tamper13((o) => (o.market.lastEventDay = 0), "lastEventDay 0 (이력 있는데)");
+  tamper13((o) => (o.market.lastEventDay = -1), "lastEventDay 음수");
+  tamper13((o) => (o.market.lastEventDay = 10), "lastEventDay 현재 일차+1 초과");
+  tamper13((o) => (o.market.nextEventSeq = 0), "nextEventSeq 0");
+  tamper13((o) => (o.market.nextEventSeq = 3), "nextEventSeq 불일치 (최신 seq+1 아님)");
+  tamper13((o) => (o.market.nextEventSeq = 4), "nextEventSeq 불일치 (건너뜀)", vHist);
+  tamper13((o) => (o.market.nextEventSeq = 2), "nextEventSeq 이력 없는데 1 아님", s0);
+  tamper13((o) => (o.market.eventHistory = {}), "eventHistory 객체");
+  tamper13((o) => (o.market.eventHistory = Array.from({ length: 11 }, (_, i) => ({ ...o.market.eventHistory[0], id: `evt-${i + 1}` }))), "eventHistory 11건 상한 초과", vLong);
+  tamper13((o) => (o.market.eventHistory[0] = "evt"), "eventHistory 항목 문자열");
+  tamper13((o) => (o.market.eventHistory[0].id = "event-1"), "이력 id 형식 오류");
+  tamper13((o) => (o.market.eventHistory[0].id = "evt-1"), "이력 id 중복", vHist);
+  tamper13((o) => (o.market.eventHistory[0].id = "evt-5"), "이력 최신 시퀀스 = nextEventSeq−1 아님");
+  tamper13((o) => (o.market.eventHistory[0].eventId = "gold_rush"), "이력 eventId 알 수 없음");
+  tamper13((o) => (o.market.eventHistory[0].name = "가짜 이벤트"), "이력 name 불일치");
+  tamper13((o) => (o.market.eventHistory[0].kind = "positive"), "이력 kind 불일치");
+  tamper13((o) => (o.market.eventHistory[0].startDay = 0), "이력 startDay 0");
+  tamper13((o) => (o.market.eventHistory[0].startDay = 4), "이력 startDay > 현재 일차");
+  tamper13((o) => (o.market.eventHistory[0].endDay = 1), "이력 endDay < startDay");
+  tamper13((o) => (o.market.eventHistory[0].endDay = 8), "이력 endDay 지속 3일 초과", vHist);
+  tamper13((o) => [o.market.eventHistory[0], o.market.eventHistory[1]] = [o.market.eventHistory[1], o.market.eventHistory[0]], "이력 순서 뒤바뀜 (발생 일차 오름차순)", vHist);
+  tamper13((o) => (o.market.eventHistory[0].response = "bailout"), "이력 response 알 수 없음");
+  tamper13((o) => (o.market.eventHistory[0].response = "austerity"), "이력 response — 관세 인하에 없는 대응", vHist);
+  tamper13((o) => (o.market.eventHistory[0].effectSummary = ""), "이력 effectSummary 빈 문자열");
+  tamper13((o) => (o.market.eventHistory[0].effectSummary = 123), "이력 effectSummary 숫자");
+  tamper13((o) => (o.market.eventHistory[0].amount = 1_500_000), "보조금 없는 이력에 amount");
+  tamper13((o) => (o.market.eventHistory[0].amount = 1_500_000), "관세 인하 이력에 amount", vHist);
+  tamper13((o) => (o.market.totalSubsidy = -1), "totalSubsidy 음수");
+  tamper13((o) => (o.market.totalSubsidy = 1), "totalSubsidy 보조금 배수 아님");
+  tamper13((o) => (o.market.totalSubsidy = "0"), "totalSubsidy 문자열");
+  tamper13((o) => (o.market.totalSubsidy = 3_000_000), "totalSubsidy 변조 (실제 0)");
+  // 보조금 이력이 있는 장기 상태 변조
+  const hasSubsidy = vLong.market.eventHistory.some((e) => e.eventId === "gov_subsidy");
+  check(hasSubsidy, "100일 경과 상태 이력에 정부 제조 보조금 포함 (보조금 amount 검증용)");
+  tamper13(
+    (o) => {
+      const idx = o.market.eventHistory.findIndex((e: any) => e.eventId === "gov_subsidy");
+      o.market.eventHistory[idx].amount = 1_000_000;
+    },
+    "보조금 이력 amount 불일치 (₩1,000,000)",
+    vLong,
+  );
+  tamper13(
+    (o) => {
+      const idx = o.market.eventHistory.findIndex((e: any) => e.eventId === "gov_subsidy");
+      delete o.market.eventHistory[idx].amount;
+    },
+    "보조금 이력 amount 누락",
+    vLong,
+  );
+  tamper13((o) => (o.market.totalSubsidy = 0), "보조금 이력 있는데 totalSubsidy 0", vLong);
+
+  // 15-12. AI 보고 · LLM 상태 요약 연동
+  const br13 = buildAiBriefing(d3);
+  const stat13 = br13.stats.find((x) => x.label === "경기 · 원자재 시세")!;
+  check(
+    br13.stats.length === 9 && br13.alerts.some((a) => a.tone === "bad" && a.text.includes("돌발 이벤트 — 원자재 공급난") && a.text.includes("원자재 시세 ×1.20") && a.text.includes("3일차까지") && a.text.includes("위기 대응 필요")) &&
+      br13.alerts.some((a) => a.text.includes("3일차까지")),
+    "AI 보고: 위기 이벤트 경고(bad) '돌발 이벤트 — 원자재 공급난: 원자재 시세 ×1.20 (3일차까지 · 위기 대응 필요)' · 스탯 카드 9개 유지",
+  );
+  check(
+    !!stat13 && stat13.value === `안정 · ${formatWon(5440)}/개` && stat13.value.includes("₩5,440/개") &&
+      stat13.sub!.includes(`시장 점유율 ${d3.market.playerShare.toFixed(1)}% (${getPlayerMarketRank(d3)}위/4)`) && stat13.sub!.includes("돌발 원자재 공급난 진행 중"),
+    "AI 보고 '경기 · 원자재 시세' 카드: 유효 시세 ₩5,440/개 · 유효 수요 · 시장 점유율 23.5% (4위/4) · 돌발 원자재 공급난 진행 중",
+    JSON.stringify(stat13),
+  );
+  check(
+    br13.headline.includes(`시장 점유율 ${d3.market.playerShare.toFixed(1)}% (${getPlayerMarketRank(d3)}위)`) && br13.headline.includes("원자재 시세 ₩5,440/개") &&
+      buildAiBriefing(d3Stock.state).alerts.some((a) => a.tone === "warn" && a.text.includes("원자재 공급난") && a.text.includes("대응 완료")),
+    "AI 보고 헤드라인: 시장 점유율·순위·유효 시세 포함 · 대응 완료 후에는 경고 톤 warn + '대응 완료'",
+  );
+  const sum13 = buildAiStateSummary(d3);
+  const sum13Stock = buildAiStateSummary(d3Stock.state);
+  check(
+    sum13.market.playerShare === d3.market.playerShare && sum13.market.playerRank === getPlayerMarketRank(d3) && sum13.market.totalCompetitors === 3 &&
+      sum13.market.competitors.length === 3 && sum13.market.competitors[0].name === "대성정밀" && sum13.market.competitors[0].share === d3.market.competitors[0].share &&
+      sum13.market.competitors[0].priceIndex === d3.market.competitors[0].priceIndex && sum13.market.competitors[0].qualityScore === d3.market.competitors[0].qualityScore &&
+      sum13.market.competitors[0].growthDelta === d3.market.competitors[0].growthDelta &&
+      !!sum13.market.activeEvent && sum13.market.activeEvent.id === "material_shortage" && sum13.market.activeEvent.name === "원자재 공급난" &&
+      sum13.market.activeEvent.kind === "crisis" && sum13.market.activeEvent.startDay === 3 && sum13.market.activeEvent.endDay === 3 &&
+      sum13.market.activeEvent.response === null && sum13.market.totalSubsidy === 0 && sum13.market.eventHistoryCount === 1,
+    "LLM 상태 요약 market: 점유율·순위·경쟁사 3곳(지표·변동) · 활성 이벤트(원자재 공급난 · crisis · 3~3 · 대응 null) · 이력 1건",
+  );
+  check(
+    sum13Stock.market.activeEvent!.response === "stockpile" && buildAiStateSummary(s0).market.activeEvent === null && buildAiStateSummary(s0).market.playerShare === 26.3 &&
+      buildAiStateSummary(s0).market.playerRank === 1 && JSON.stringify(buildAiStateSummary(d3)) === JSON.stringify(sum13) && JSON.stringify(sum13).length < 24_000,
+    "LLM 상태 요약: 대응 후 response 'stockpile' · 이벤트 없음 null · 초기 점유율 26.3% 1위 · 결정적 · 24KB 이내",
+  );
+
+  // 15-13. 결정적 동작 (돌발 이벤트 3일 포함 3일 진행 완전 동일)
+  const det13A = advanceTicks(clone13(s0), 9600);
+  const det13B = advanceTicks(clone13(s0), 9600);
+  check(
+    JSON.stringify(det13A) === JSON.stringify(det13B) && JSON.stringify(det13A.market) === JSON.stringify(det13B.market) && isStateFinite(det13A) && cashInvariant13(det13A) &&
+      det13A.clock.day === 3 && det13A.market.activeEvent !== null && det13A.market.activeEvent.id === "material_shortage" && shareUnits(det13A) === 1000,
+    "결정적 시뮬레이션: 돌발 이벤트(3일차 원자재 공급난) 포함 9,600틱 진행 결과 완전 동일 · 현금 불변식",
+    `day=${det13A.clock.day} evt=${JSON.stringify(det13A.market.activeEvent)}`,
+  );
+  const detRespA = applyMarketOp(det13A, { type: "respond", response: "austerity" });
+  const detRespB = applyMarketOp(det13B, { type: "respond", response: "austerity" });
+  check(
+    detRespA.ok && detRespB.ok && JSON.stringify(detRespA.state) === JSON.stringify(detRespB.state) && cashInvariant13(detRespA.state) &&
+      JSON.stringify(validateStateObject(clone13(detRespA.state))) === JSON.stringify(detRespA.state),
+    "결정적 대응: 긴급 절감 모드 실행 결과 완전 동일 · 현금 불변식 · 저장 검증 통과",
   );
 }
 

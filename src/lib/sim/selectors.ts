@@ -36,6 +36,7 @@ import {
   getUpgradeCost,
 } from "./machines";
 import { getResearchModifiers } from "./research";
+import { getEffectiveMaterialPrice, getMarketCostMult } from "./market";
 import type {
   FacilityDef,
   FacilityDetail,
@@ -380,7 +381,8 @@ export function getFacilityDetail(s: FactoryEmpireState, id: string): FacilityDe
     case "zone-receiving": {
       const raw = s.inventory.rawMaterial;
       const auto = s.inventory.autoOrder;
-      const unitPrice = s.economy.materialPrice;
+      // Phase 13: 돌발 이벤트까지 반영된 오늘 유효 시세
+      const unitPrice = getEffectiveMaterialPrice(s);
       const prod = getActiveProduct(s);
       const chip =
         raw < prod.rawPerUnit
@@ -633,10 +635,12 @@ export function getTotalRatedPowerKw(s: FactoryEmpireState): number {
   return s.machines.reduce((n, m) => n + getEffectivePowerKw(m), 0);
 }
 
-/** 일일 유지보수비 합계 (원/일) — Phase 10 친환경 자가발전 −35% 반영 */
+/** 일일 유지보수비 합계 (원/일) — Phase 10 친환경 자가발전 −35% · Phase 13 전력 피크 요금 등 돌발 이벤트 배율 반영 */
 export function getDailyMaintenanceCost(s: FactoryEmpireState): number {
   const total = s.machines.reduce((n, m) => n + getMaintenancePerDay(m), 0);
-  return Math.round(total * getResearchModifiers(s).maintenanceMult);
+  const base = Math.round(total * getResearchModifiers(s).maintenanceMult);
+  const mkt = getMarketCostMult(s);
+  return mkt === 1 ? base : Math.round(base * mkt);
 }
 
 /** 고장 상태인 기계 목록 */
@@ -644,9 +648,11 @@ export function getBrokenMachines(s: FactoryEmpireState): MachineState[] {
   return s.machines.filter((m) => m.broken);
 }
 
-/** 시간당 예상 전력비 (현재 가동 기준, 원/h) — Phase 10 친환경 자가발전 −35% 반영 */
+/** 시간당 예상 전력비 (현재 가동 기준, 원/h) — Phase 10 친환경 자가발전 −35% · Phase 13 돌발 이벤트 배율 반영 */
 export function getPowerCostPerHour(s: FactoryEmpireState): number {
-  return Math.round(getCurrentPowerKw(s) * MACHINE_ECONOMY.electricityWonPerKwh * getResearchModifiers(s).powerCostMult);
+  const base = Math.round(getCurrentPowerKw(s) * MACHINE_ECONOMY.electricityWonPerKwh * getResearchModifiers(s).powerCostMult);
+  const mkt = getMarketCostMult(s);
+  return mkt === 1 ? base : Math.round(base * mkt);
 }
 
 /** 경과 시간(게임 분) */

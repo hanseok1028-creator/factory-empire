@@ -1,0 +1,315 @@
+{
+  "base": "http://127.0.0.1:3100",
+  "startedAt": "2026-12-31 05:33:09",
+  "checks": [
+    {
+      "name": "[가로] 레이아웃 = landscape · v0.13.0 핸들",
+      "pass": true,
+      "detail": "layout=landscape"
+    },
+    {
+      "name": "[가로] v0.12.0 세이브 마이그레이션: market 기본값 보강 — 경쟁사 3곳(대성정밀·서진테크·미래산업) · 점유율 합계 100.0 · activeEvent null · 이력 [] · 보조금 0",
+      "pass": true,
+      "detail": "keys=['competitors', 'playerShare', 'activeEvent', 'eventHistory', 'totalSubsidy', 'nextEventSeq', 'lastEventDay'] player=25.5 comps=[25.9, 24.8, 23.8]"
+    },
+    {
+      "name": "[가로] v0.12.0 세이브의 기존 상태 보존: 2일차 23:45 · 자금 ₩39,600,000 · accounting 그대로(스냅샷 0 · 상품 0 · lastCloseExpenses 10,400,000) · 현금 불변식",
+      "pass": true,
+      "detail": "cash=39600000 day=2 tick=5700"
+    },
+    {
+      "name": "[가로] 재무 모달 4탭(요약 · 대출·신용 · 시장·경기 · 투자·자산) · 모든 탭 44px 이상",
+      "pass": true,
+      "detail": "tabH=44/44/44/44"
+    },
+    {
+      "name": "[가로] 시장·경기 탭 초기: '돌발 이벤트 없음' 안내 · 이력 빈 안내 · 이벤트 배너 없음",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 경쟁사 랭킹 행: 4행 모두 존재(1~4위) · 기업명과 스타일 라벨(가격 공세형 · 고품질 프리미엄형 · 기술 혁신형) · 내 기업 표시",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 점유율 값·정렬·가로 바: 행별 표시 % = 상태값(한빛정밀 25.5% · 대성정밀 25.9% · 서진테크 24.8% · 미래산업 23.8%) · 합계 100.0% · 4개 바 너비 = 점유율",
+      "pass": true,
+      "detail": "shares={'hanbit': '25.5%', 'daesung': '25.9%', 'seojin': '24.8%', 'mirae': '23.8%'} bars=[{'id': 'market-rank-daesung', 'width': '25.9%'}, {'id': 'market-rank-hanbit', 'width': '25.5%'}, {'id': 'market-rank-seojin', 'width': '24.8%'}, {'id': 'market-rank-mirae', 'width': '23.8%'}]"
+    },
+    {
+      "name": "[가로] 경쟁사 지표 표기: 대성정밀 가격 지수 90.8 · 서진테크 품질 점수 89.1 · 한빛정밀 점수 근거(기업가치·품질 A·완료 계약 0건·완료 기술 0개)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 10x 배속 → 3일차 자정 진입 · 배속 0 복귀",
+      "pass": true,
+      "detail": "day=3 speed=0"
+    },
+    {
+      "name": "[가로] 3일차 자정 돌발 이벤트 결정적 발생: 원자재 공급난(위기) · 3~3일차 · seq 1 · 대응 전 · nextEventSeq 2 · lastEventDay 3",
+      "pass": true,
+      "detail": "event={'id': 'material_shortage', 'startDay': 3, 'endDay': 3, 'response': None, 'seq': 1}"
+    },
+    {
+      "name": "[가로] 이벤트 이력 evt-1 기록: 원자재 공급난 · crisis · 3~3일차 · 대응 null · 효과 '원자재 시세 ×1.20' (amount 없음)",
+      "pass": true,
+      "detail": "{'id': 'evt-1', 'eventId': 'material_shortage', 'name': '원자재 공급난', 'kind': 'crisis', 'startDay': 3, 'endDay': 3, 'response': None, 'effectSummary': '원자재 시세 ×1.20'}"
+    },
+    {
+      "name": "[가로] 이벤트 로그(type 'market') 기록 · 현금 불변식 · 점유율 합계 100.0 · 재계산(성장률 반영)",
+      "pass": true,
+      "detail": "playerShare=25.3 comps=[26, 24.8, 23.9]"
+    },
+    {
+      "name": "[가로] HUD 경고 칩 market-event-alert 표시: '돌발 원자재 공급난 · 3일차까지 · 대응 필요' · data-event-id · responded=false",
+      "pass": true,
+      "detail": "chip='⚠ 돌발 원자재 공급난 · 3일차까지 · 대응 필요' h=30"
+    },
+    {
+      "name": "[가로] 경고 칩 탭 → 재무 모달이 곧바로 시장·경기 탭으로 열림 (finance-tab-market aria-selected=true)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 돌발 이벤트 배너: 위기 이벤트 '원자재 공급난' · '원자재 시세 ×1.20' · 3~3일차 · D-1 · 설명 문구",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 위기 대응 버튼 3종(44px): 원자재 비축 할인 구매(₩462,000) · 긴급 절감 모드(₩150,000) · 대응 보류(비용 없음)",
+      "pass": true,
+      "detail": "h=44/44/44"
+    },
+    {
+      "name": "[가로] 배너 아래 유효 시세·수요 갱신: 원자재 시세 카드 = 오늘 유효 시세(기본 부터 이벤트 반영) · 수요 무변 · 시세 sub 에 '돌발 이벤트 반영'",
+      "pass": true,
+      "detail": "eff=₩5,440/개 expected=₩5,440/개 base=4530"
+    },
+    {
+      "name": "[가로] 대응 실행 — 원자재 비축 할인 구매: 유효 시세 ₩5,440×85%=₩4,620×100개 = ₩462,000 · 재고 100→200 · 원자재비·총비용 +₩462,000 · 현금 −₩462,000",
+      "pass": true,
+      "detail": "cash=38518709 raw=182 matExp=462000"
+    },
+    {
+      "name": "[가로] 대응 로그·이력: type 'market' '위기 대응 — 원자재 비축 할인 구매' −₩462,000 · 이력 evt-1.response='stockpile'",
+      "pass": true,
+      "detail": "{'id': 13, 'tick': 6742, 'type': 'market', 'message': '위기 대응 — 원자재 비축 할인 구매: 100개 × ₩4,620 = ₩462,000 (오늘 유효 시세 ₩5,440/개의 85% · 원자재 공급난)', '"
+    },
+    {
+      "name": "[가로] 대응 후 UI: '대응 완료 — 원자재 비축 할인 구매' 배지 · 대응 버튼 0개 · 이력 1건(원자재 공급난 · 대응 원자재 비축 할인 구매) · 이력 카운트 최신 1건",
+      "pass": true,
+      "detail": "hist='위기\n원자재 공급난 3~3일차\n원자재 시세 ×1.20 · 대응 원자재 비축 할인 구매'"
+    },
+    {
+      "name": "[가로] 대응 후 HUD 경고 칩: data-responded=true · '대응 완료' 표시(대응 전과 문구 구분)",
+      "pass": true,
+      "detail": "chip='⚠ 돌발 원자재 공급난 · 대응 완료'"
+    },
+    {
+      "name": "[가로] 통계 stats-phase13: 시장 점유율·순위 = 상태값 · 1위 기업 · 돌발 이벤트 '원자재 공급난'(대응 완료) · 누적 보조금 ₩0 · 합계 100.0%",
+      "pass": true,
+      "detail": "share='25.3% · 2위/4' leader='대성정밀 26.0%' ev='원자재 공급난'"
+    },
+    {
+      "name": "[가로] 저장(flushSave) 성공",
+      "pass": true,
+      "detail": "{'lastSavedAt': 1798662816856, 'lastError': None, 'failCount': 0}"
+    },
+    {
+      "name": "[가로] 새로고침 복원: 활성 이벤트(원자재 공급난 · 대응 stockpile) · 이력 1건(response stockpile) · 경쟁사 3곳·점유율 · 재고·현금·현금 불변식 유지",
+      "pass": true,
+      "detail": "cash=38518709 raw=182 evt={'id': 'material_shortage', 'startDay': 3, 'endDay': 3, 'response': 'stockpile', 'seq': 1}"
+    },
+    {
+      "name": "[가로] 새로고침 후 시장·경기 탭: 배너 '대응 완료 — 원자재 비축 할인 구매' · 경쟁사 4행 · 이력 evt-1 유지 · HUD 칩(대응 완료) 유지",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] pageerror 0 · console.error 0",
+      "pass": true,
+      "detail": "console=0 page=0"
+    },
+    {
+      "name": "[복원] Phase 13 상태 유지: 활성 원자재 공급난 3~3일차 · 대응 stockpile · 이력 evt-1 · nextEventSeq 2 · 점유율 합계 100.0 · 재고·현금 유지 · 현금 불변식",
+      "pass": true,
+      "detail": "cash=38518709 raw=182 evt={'id': 'material_shortage', 'startDay': 3, 'endDay': 3, 'response': 'stockpile', 'seq': 1}"
+    },
+    {
+      "name": "[복원] 시장·경기 탭: 경쟁사 랭킹 4행 · 합계 100.0% · 배너 대응 완료 · 대응 버튼 없음 · 이력 1건",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[복원] pageerror 0 · console.error 0",
+      "pass": true,
+      "detail": "console=0 page=0"
+    },
+    {
+      "name": "[변조] playerShare 99 (합계 100.0 아님) → 세이브 거부 · 새 게임(1일차 · ₩50,000,000 · 기본 시장)",
+      "pass": true,
+      "detail": "day=1 cash=50000000 share=26.3"
+    },
+    {
+      "name": "[변조] 점유율 합계: pageerror 0 · console.error 0",
+      "pass": true,
+      "detail": "console=0 page=0"
+    },
+    {
+      "name": "[변조] 경쟁사 share = −1 → 세이브 거부 · 새 게임",
+      "pass": true,
+      "detail": "share0=25.6"
+    },
+    {
+      "name": "[변조] 경쟁사 share: pageerror 0 · console.error 0",
+      "pass": true,
+      "detail": "console=0 page=0"
+    },
+    {
+      "name": "[변조] activeEvent.id 'gold_rush' (알 수 없는 이벤트) → 세이브 거부 · 새 게임",
+      "pass": true,
+      "detail": "evt=None"
+    },
+    {
+      "name": "[변조] 알 수 없는 이벤트: pageerror 0 · console.error 0",
+      "pass": true,
+      "detail": "console=0 page=0"
+    },
+    {
+      "name": "[변조] 이력 name '가짜 공급난' (이벤트 정의와 불일치) → 세이브 거부 · 새 게임",
+      "pass": true,
+      "detail": "hist=[]"
+    },
+    {
+      "name": "[변조] 이력 name: pageerror 0 · console.error 0",
+      "pass": true,
+      "detail": "console=0 page=0"
+    },
+    {
+      "name": "[변조] totalSubsidy ₩1 (보조금 ₩1,500,000 배수 아님) → 세이브 거부 · 새 게임",
+      "pass": true,
+      "detail": "sub=0"
+    },
+    {
+      "name": "[변조] 보조금 배수: pageerror 0 · console.error 0",
+      "pass": true,
+      "detail": "console=0 page=0"
+    },
+    {
+      "name": "[대조군] 정상 market(전력 피크 요금 2~2일차 · 이력 evt-1) → 그대로 불러오기(2일차 · 현금 ₩39,600,000 · activeEvent 유지)",
+      "pass": true,
+      "detail": "day=2 evt={'id': 'power_peak', 'startDay': 2, 'endDay': 2, 'response': None, 'seq': 1}"
+    },
+    {
+      "name": "[대조군] pageerror 0 · console.error 0",
+      "pass": true,
+      "detail": "console=0 page=0"
+    },
+    {
+      "name": "[세로] 레이아웃 = portrait · 활성 이벤트(전력 피크 요금 2~3일차) 유지 · 가로 오버플로 없음 · 경고 칩 표시",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[세로] 시장·경기 탭: 4탭 44px 이상 · 배너 '전력 피크 요금'('전력·관리·유지비 ×1.25' · 2~3일차 · D-2) · 대응 버튼 2종(긴급 절감·대응 보류) 44px · 비축 버튼 없음",
+      "pass": true,
+      "detail": "tabH=44/44/44/44 optH=44/44"
+    },
+    {
+      "name": "[세로] 경쟁사 랭킹 4행 · 합계 100.0% · 가로 오버플로 없음(경쟁사 카드)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[세로] 긴급 절감 모드 실행: 현금 −₩150,000 · 유지보수비 +₩150,000 · response 'austerity' · 실효 비용 배율 ×1.00 (1.25×0.80) · 현금 불변식",
+      "pass": true,
+      "detail": "cash=39450000 maint=150000"
+    },
+    {
+      "name": "[세로] 대응 후 배너 문구: 비용 배율 ×1.00 적용 안내(피크 ×1.25 · 긴급 절감 ×0.80) 표시 · 가로 오버플로 없음",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[세로] pageerror 0 · console.error 0",
+      "pass": true,
+      "detail": "console=0 page=0"
+    },
+    {
+      "name": "[PC] 레이아웃 = desktop · 좌측 레일 표시 · 가로 오버플로 없음 · 복원 상태(원자재 공급난 대응 stockpile · 이력 1건)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[PC] 하단 바: 'Phase 1~13 구현 · v0.13.0' 표시",
+      "pass": true,
+      "detail": "기업 관리 재무 거래처 AI 보고 3 물류 통계 설정 Phase 1~13 구현 · v0.13.0"
+    },
+    {
+      "name": "[PC] 재무 모달 4탭 · 폭 760 · 요약 탭 기본 표시(재무 비율 카드·현금 불변식)",
+      "pass": true,
+      "detail": "w=760"
+    },
+    {
+      "name": "[PC] 시장·경기 탭: 경쟁사 랭킹 4행(점유율 합계 100.0%) · 돌발 이벤트 배너(대응 완료) · 이력 1건 · 유효 시세·수요·품질 카드 유지",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[PC] 통계 stats-phase13: 시장 점유율·순위 · 1위 기업 · 돌발 이벤트 · 누적 보조금 · '점유율 합계 100.0%'",
+      "pass": true,
+      "detail": "share='25.3% · 2위/4'"
+    },
+    {
+      "name": "[PC] AI 보고: '경기 · 원자재 시세' 카드에 시장 점유율·순위 표시 · 돌발 이벤트(원자재 공급난 · 대응 완료) 경고 반영",
+      "pass": true,
+      "detail": "AI 보고 실제 상태 기반 결정적 업무 보고·제안 승인 · 직원 대화 (2탭) 업무 보고·제안 3 직원 대화 결정적 경영 보고 · LLM 0회 · 실제 상태 수치만 사용 3일차 00:05 3일차 00:05 · 자금 ₩38,518,709 · 안정 · 원"
+    },
+    {
+      "name": "[PC] 기업 관리: 로드맵 'Phase 1~13 구현 완료' · '시장 · 경쟁 · 이벤트' 완료(예정 아님) · 한빛정밀 현황 유지",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[PC] pageerror 0 · console.error 0",
+      "pass": true,
+      "detail": "console=0 page=0"
+    },
+    {
+      "name": "프로덕션 서버 종료 확인 (포트 3100 닫힘)",
+      "pass": true,
+      "detail": "port_open=False"
+    }
+  ],
+  "steps": [
+    "프로덕션 서버 시작 (next start -p 3100 · Phase 13 오프라인 모드)…",
+    "서버 준비 완료: http://127.0.0.1:3100",
+    "═══ [1] 모바일 가로 844×390 (1순위) — Phase 13 시장·경쟁·돌발 이벤트 검증 시작 ═══",
+    "스크린샷 저장: screenshots/v13-market/mobile-landscape-market-competitors.png",
+    "스크린샷 저장: screenshots/v13-market/mobile-landscape-market-event.png",
+    "═══ [2] 새 브라우저 프로세스로 새로고침 복원 검증 ═══",
+    "═══ [3] 변조 세이브 거부 (점유율 합계 불일치 / share 음수 / 알 수 없는 이벤트 / 이력 name 불일치 / 보조금 배수 아님) ═══",
+    "═══ [4] 모바일 세로 390×844 회귀 검증 (활성 위기 이벤트 + 경쟁사 랭킹) ═══",
+    "═══ [5] PC 1280×800 회귀 검증 ═══",
+    "스크린샷 저장: screenshots/v13-market/desktop-phase13.png"
+  ],
+  "console_errors": [],
+  "page_errors": [],
+  "screenshots": [
+    "screenshots/v13-market/mobile-landscape-market-competitors.png",
+    "screenshots/v13-market/mobile-landscape-market-event.png",
+    "screenshots/v13-market/desktop-phase13.png"
+  ],
+  "metrics": {
+    "reload_cash": 38518709,
+    "reload_raw": 182
+  },
+  "ok": true,
+  "summary": {
+    "passed": 56,
+    "failed": 0,
+    "total": 56
+  }
+}
