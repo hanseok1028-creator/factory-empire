@@ -39,6 +39,11 @@ export function cloneState(s: FactoryEmpireState): FactoryEmpireState {
       unlockedTechs: s.research.unlockedTechs.slice(),
       activeResearch: s.research.activeResearch ? { ...s.research.activeResearch } : null,
     },
+    // Phase 11: 물류 · 창고 · 운송 — 운송 이력은 항목까지 깊은 복제
+    logistics: {
+      ...s.logistics,
+      shipmentLogs: s.logistics.shipmentLogs.map((e) => ({ ...e })),
+    },
   };
 }
 

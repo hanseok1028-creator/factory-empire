@@ -565,6 +565,7 @@ export function getFinanceSummary(s: FactoryEmpireState) {
     { key: "power", label: "설비 전력비 (실측 kWh)", amount: b.power ?? 0 },
     { key: "maintenance", label: "정비·유지보수비", amount: b.maintenance ?? 0 },
     { key: "research", label: "연구개발비 (기술 연구)", amount: b.research ?? 0 },
+    { key: "logistics", label: "물류·운송비 (창고·트럭)", amount: b.logistics ?? 0 },
     { key: "payroll", label: "인건비 (급여·채용·교육)", amount: b.payroll ?? 0 },
     { key: "rent", label: "임대료", amount: b.rent },
     { key: "interest", label: "대출 이자", amount: b.interest ?? 0 },

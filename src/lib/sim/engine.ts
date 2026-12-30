@@ -16,6 +16,7 @@ import {
   hash01,
 } from "./machines";
 import { accrueResearchDay, getResearchModifiers, tickResearch } from "./research";
+import { dispatchTransport, processAutoOrder, tickLogistics, tickLogisticsDay } from "./logistics";
 import { appendLog, cloneState, pushLog } from "./stateUtils";
 import type { FactoryEmpireState, MachineState } from "./types";
 
@@ -88,11 +89,17 @@ function tickOnce(s: FactoryEmpireState): void {
       charge(s, "payroll", payroll);
       pushLog(s, "finance", `직원 급여 ${s.employees.length}명 일일 정산 (${clock.day - 1}일차 마감)`, -payroll);
     }
+    // Phase 11: 트럭 일일 유류·유지비 (보유 트럭 수 × ₩6,000) → expenseBreakdown.logistics
+    // (주간 법인세 정산 전에 비용으로 반영되도록 tickFinanceDay 보다 먼저 부과)
+    tickLogisticsDay(s);
     // Phase 7: 일일 대출 이자 납부 · 주간 법인세 정산 · 신용도 변동 · 파산 위험 경고
     tickFinanceDay(s);
     // Phase 8: 거래처 계약 기한 초과 정산 (위약금 · 신뢰도 −12 · 신용도 −1.5) + 제안 풀 보충
     tickContractsDay(s);
   }
+
+  // ── Phase 11: 운송 이력 도착 처리 (arriveTick 도달 시 완료) ──
+  tickLogistics(s);
 
   // ── Phase 10: 연구 진행 (게임 시간 경과 → 남은 시간 감소 · 0이 되면 완료·해금) ──
   tickResearch(s);
@@ -117,16 +124,8 @@ function tickOnce(s: FactoryEmpireState): void {
     }
   }
 
-  // ── 원자재 자동 발주(입고) — 자동 발주 토글이 켜져 있을 때만 (Phase 7: 오늘 시세 반영) ──
-  if (s.inventory.autoOrder && s.inventory.rawMaterial <= ECONOMY.reorderThreshold) {
-    const qty = ECONOMY.deliverySize;
-    const unitPrice = s.economy.materialPrice;
-    const cost = qty * unitPrice;
-    s.inventory.rawMaterial += qty;
-    s.production.deliveriesReceived += 1;
-    charge(s, "material", cost);
-    pushLog(s, "delivery", `원자재 ${qty}개 자동 입고 — ${formatWon(cost)} (시세 ${formatWon(unitPrice)}/개)`);
-  }
+  // ── 원자재 자동 발주(입고) — Phase 11: 안전재고 · 창고 한도 · 운송비 · 급행 옵션 반영 ──
+  processAutoOrder(s);
 
   // ── 기계 가공 ──
   for (let mi = 0; mi < s.machines.length; mi++) {
@@ -212,10 +211,12 @@ function tickOnce(s: FactoryEmpireState): void {
           s.production.lastBatchRevenue = amount;
           s.company.totalRevenue += amount;
           s.company.cash += amount;
+          // Phase 11: 배치 출하 운송비 — 차량 수·급행 옵션 반영, expenseBreakdown.logistics + 운송 이력
+          const { quote } = dispatchTransport(s, "batch_shipment", prod.batchSize, `${prod.code} ${prod.batchSize}개 배치`);
           pushLog(
             s,
             "shipment",
-            `${prod.code} ${prod.batchSize}개 출하 — ${formatWon(amount)} 입금 (품질 ${eff.grade} · 수요 ×${eff.demandMult.toFixed(2)} · 개당 ${formatWon(eff.unitPrice)})`,
+            `${prod.code} ${prod.batchSize}개 출하 — ${formatWon(amount)} 입금 (품질 ${eff.grade} · 수요 ×${eff.demandMult.toFixed(2)} · 개당 ${formatWon(eff.unitPrice)} · 운송비 ${formatWon(quote.cost)}${quote.express ? " · 급행" : ""})`,
             amount,
           );
         }
@@ -279,6 +280,7 @@ export function isStateFinite(s: FactoryEmpireState): boolean {
     s.company.expenseBreakdown.tax,
     s.company.expenseBreakdown.penalty,
     s.company.expenseBreakdown.research,
+    s.company.expenseBreakdown.logistics,
     s.clock.day,
     s.clock.tickOfDay,
     s.clock.elapsedTicks,
@@ -340,6 +342,11 @@ export function isStateFinite(s: FactoryEmpireState): boolean {
     // Phase 10: 연구개발
     s.research.rp,
     ...(s.research.activeResearch ? [s.research.activeResearch.remainingHours, s.research.activeResearch.totalHours] : []),
+    // Phase 11: 물류 · 창고 · 운송
+    s.logistics.warehouseLevel,
+    s.logistics.safetyStock,
+    s.logistics.truckCount,
+    ...s.logistics.shipmentLogs.flatMap((l) => [l.qty, l.departTick, l.arriveTick, l.cost]),
   ];
   return nums.every((n) => Number.isFinite(n));
 }

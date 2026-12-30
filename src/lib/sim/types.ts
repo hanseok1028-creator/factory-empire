@@ -210,6 +210,51 @@ export interface ResearchModifiers {
   creditDailyBonus: number;
 }
 
+/* ────────────────────────── Phase 11: 물류 · 창고 · 운송 ────────────────────────── */
+export type TransportKind = "raw_order" | "raw_delivery" | "batch_shipment" | "contract_delivery";
+export type WarehouseLevel = 1 | 2 | 3 | 4;
+
+/** Phase 11: 운송 이력 1건 (최신이 앞) */
+export interface ShipmentLogEntry {
+  kind: TransportKind;
+  /** 유형 라벨 (예: 원자재 입고 · 제품 출하 · 계약 납품) */
+  typeLabel: string;
+  /** 품목 라벨 (예: '원자재 100개' · 'HB-100 5개 배치') */
+  label: string;
+  qty: number;
+  /** 출발 시각 (clock.elapsedTicks) */
+  departTick: number;
+  /** 도착 예정 시각 (clock.elapsedTicks) */
+  arriveTick: number;
+  /** 운송비 (원) */
+  cost: number;
+  /** 급행 운송 여부 */
+  express: boolean;
+  /** 도착 완료 여부 (엔진 틱이 도착 시각에 true 로 갱신) */
+  completed: boolean;
+}
+
+/** Phase 11: 물류 · 창고 · 운송 상태 */
+export interface LogisticsState {
+  /** 창고 레벨 1~4 (수용 300 / 600 / 1,000 / 1,600개) */
+  warehouseLevel: WarehouseLevel;
+  /** 원자재 안전재고 목표치 (20~200, 기본 40) */
+  safetyStock: number;
+  /** 보유 트럭 대수 1~4 (기본 5톤 트럭 1대) */
+  truckCount: number;
+  /** 급행 운송 모드 (운송비 ×1.45 · 소요 시간 1/3 · 계약 신뢰도 +1) */
+  expressMode: boolean;
+  /** 최근 운송 이력 (최신이 앞 · 최대 12건) */
+  shipmentLogs: ShipmentLogEntry[];
+}
+
+/** Phase 11: 물류 조작 */
+export type LogisticsOp =
+  | { type: "upgrade-warehouse" }
+  | { type: "buy-truck" }
+  | { type: "set-safety-stock"; value: number }
+  | { type: "set-express"; enabled: boolean };
+
 /* ────────────────────────── Phase 8: 거래처 · 계약 · 납품 ────────────────────────── */
 export type ClientScale = "소" | "중" | "대";
 
@@ -473,6 +518,8 @@ export interface CompanyState {
     penalty: number;
     /** Phase 10: 연구개발비 (기술 연구 시작 시 차감 · 취소 시 50% 환급 차감) */
     research: number;
+    /** Phase 11: 물류·운송비 (출하·납품·원자재 발주 운송비 + 트럭 일일 유지비) */
+    logistics: number;
   };
 }
 
@@ -596,6 +643,8 @@ export interface FactoryEmpireState {
   dismissedProposals: string[];
   /** Phase 10: 연구개발 · 기술 트리 상태 */
   research: ResearchState;
+  /** Phase 11: 물류 · 창고 · 운송 상태 */
+  logistics: LogisticsState;
 }
 
 /** Phase 5: 기계 상세 조작 정보 (수리·업그레이드) */

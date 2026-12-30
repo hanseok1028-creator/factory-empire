@@ -8,6 +8,7 @@ import { FINANCE, getProduct } from "./economy";
 import { formatWon } from "./format";
 import { hash01 } from "./machines";
 import { getResearchModifiers } from "./research";
+import { dispatchTransport, LOGISTICS } from "./logistics";
 import { appendLog, cloneState } from "./stateUtils";
 import type {
   ActiveContract,
@@ -329,9 +330,18 @@ export function deliverContract(state: FactoryEmpireState, contractId: string): 
   const payout = qualityMet ? contract.amount : Math.round(contract.amount * CONTRACTS.shortfallAmountFactor);
   draft.company.totalRevenue += payout;
   draft.company.cash += payout;
+  // Phase 11: 계약 납품 운송비 (차량 수·급행 옵션 반영) → expenseBreakdown.logistics + 운송 이력
+  const { quote } = dispatchTransport(
+    draft,
+    "contract_delivery",
+    contract.quantity,
+    `${product.code} ${contract.quantity}개 → ${client.name}`,
+  );
   const trustBefore = dcl.trust;
   if (qualityMet) {
-    const gain = CONTRACTS.deliverTrustGain + (early ? CONTRACTS.earlyTrustBonus : 0);
+    // Phase 11: 급행 운송은 정상 납품 시 신뢰도 +1 추가
+    const expressBonus = quote.express ? LOGISTICS.transport.expressTrustBonus : 0;
+    const gain = CONTRACTS.deliverTrustGain + (early ? CONTRACTS.earlyTrustBonus : 0) + expressBonus;
     dcl.trust = clamp(dcl.trust + gain, CONTRACTS.trustMin, CONTRACTS.trustMax);
     draft.finance.creditScore = round1(
       clamp(draft.finance.creditScore + CONTRACTS.deliverCreditGain, FINANCE.creditMin, FINANCE.creditMax),
@@ -343,10 +353,11 @@ export function deliverContract(state: FactoryEmpireState, contractId: string): 
   dcl.completedContracts += 1;
   dc.active = dc.active.filter((a) => a.id !== contractId);
   ensureOfferPoolState(dc);
+  const transportNote = ` · 운송비 ${formatWon(quote.cost)}${quote.express ? ` · 급행(신뢰도 +${LOGISTICS.transport.expressTrustBonus})` : ""}`;
   const msg = qualityMet
-    ? `계약 납품 완료 — ${dcl.name} · ${product.code} ${contract.quantity}개 · ${formatWon(payout)} 입금 (품질 ${draft.economy.qualityGrade} ≥ 요구 ${contract.requiredQuality}${early ? " · 조기 납품" : ""} · 신뢰도 ${trustBefore.toFixed(1)} → ${dcl.trust.toFixed(1)} · 신용도 +${CONTRACTS.deliverCreditGain})`
-    : `품질 미달 납품 — ${dcl.name} · ${product.code} ${contract.quantity}개 · 현재 품질 ${draft.economy.qualityGrade} < 요구 ${contract.requiredQuality} · 계약금 −${Math.round((1 - CONTRACTS.shortfallAmountFactor) * 100)}% 감액 ${formatWon(payout)} 입금 (신뢰도 ${trustBefore.toFixed(1)} → ${dcl.trust.toFixed(1)})`;
-  appendLog(draft, "shipment", msg, payout);
+    ? `계약 납품 완료 — ${dcl.name} · ${product.code} ${contract.quantity}개 · ${formatWon(payout)} 입금 (품질 ${draft.economy.qualityGrade} ≥ 요구 ${contract.requiredQuality}${early ? " · 조기 납품" : ""} · 신뢰도 ${trustBefore.toFixed(1)} → ${dcl.trust.toFixed(1)} · 신용도 +${CONTRACTS.deliverCreditGain}${transportNote})`
+    : `품질 미달 납품 — ${dcl.name} · ${product.code} ${contract.quantity}개 · 현재 품질 ${draft.economy.qualityGrade} < 요구 ${contract.requiredQuality} · 계약금 −${Math.round((1 - CONTRACTS.shortfallAmountFactor) * 100)}% 감액 ${formatWon(payout)} 입금 (신뢰도 ${trustBefore.toFixed(1)} → ${dcl.trust.toFixed(1)}${transportNote})`;
+  appendLog(draft, "shipment", msg, payout - quote.cost);
   return { ok: true, state: draft, message: msg };
 }
 

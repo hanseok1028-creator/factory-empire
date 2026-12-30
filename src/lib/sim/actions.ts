@@ -1,5 +1,6 @@
 import { appendLog, cloneState } from "./engine";
 import { formatWon } from "./format";
+import { dispatchTransport, getTransportQuote, getWarehouseUsage } from "./logistics";
 import {
   getCycleTicksForLevel,
   getRepairCost,
@@ -95,24 +96,42 @@ export function upgradeMachine(state: FactoryEmpireState, machineId: string): Ma
   return { ok: true, state: draft, cost, message: msg };
 }
 
-/** Phase 5·7: 원자재 수동 발주 — 50개 / 100개, 오늘 시세(개당) 반영 */
+/** Phase 5·7·11: 원자재 수동 발주 — 50개 / 100개, 오늘 시세(개당) + 운송비 · 창고 한도 확인 */
 export function buyRawMaterial(state: FactoryEmpireState, qty: number): MachineOpResult {
   if (!Number.isInteger(qty) || qty <= 0) {
     return { ok: false, reason: "발주 수량이 올바르지 않습니다", state };
   }
+  // Phase 11: 통합 창고 한도 초과 발주 제한
+  const usage = getWarehouseUsage(state);
+  if (usage.total + qty > usage.capacity) {
+    return {
+      ok: false,
+      reason: `창고 한도 초과 — 현재 ${usage.total}/${usage.capacity}개, ${qty}개 입고 불가 (창고 확장 필요)`,
+      state,
+    };
+  }
   const unitPrice = state.economy.materialPrice;
   const cost = qty * unitPrice;
-  if (state.company.cash < cost) {
-    return { ok: false, reason: `자금이 부족합니다 (발주액 ${formatWon(cost)})`, state };
+  // Phase 11: 운송비 (차량 수·급행 옵션 반영)
+  const quote = getTransportQuote(state, "raw_order", qty);
+  const totalCost = cost + quote.cost;
+  if (state.company.cash < totalCost) {
+    return {
+      ok: false,
+      reason: `자금이 부족합니다 (발주액 ${formatWon(cost)}${quote.cost > 0 ? ` + 운송비 ${formatWon(quote.cost)}` : ""})`,
+      state,
+    };
   }
   const draft = cloneState(state);
   draft.inventory.rawMaterial += qty;
   draft.production.deliveriesReceived += 1;
   draft.production.manualOrders += 1;
   charge(draft, "material", cost);
-  const msg = `원자재 ${qty}개 수동 발주 입고 — ${formatWon(cost)} (개당 ${formatWon(unitPrice)} · 오늘 시세)`;
-  appendLog(draft, "delivery", msg, -cost);
-  return { ok: true, state: draft, cost, message: msg };
+  // 운송비 기록 + 운송 이력 (원자재 발주)
+  const { quote: dispatched } = dispatchTransport(draft, "raw_order", qty, `원자재 ${qty}개 (수동 발주)`);
+  const msg = `원자재 ${qty}개 수동 발주 입고 — ${formatWon(cost)}${dispatched.cost > 0 ? ` + 운송비 ${formatWon(dispatched.cost)}` : ""} (개당 ${formatWon(unitPrice)} · 오늘 시세${dispatched.express ? " · 급행" : ""})`;
+  appendLog(draft, "delivery", msg, -totalCost);
+  return { ok: true, state: draft, cost: totalCost, message: msg };
 }
 
 /** Phase 5: 원자재 자동 발주 토글 */
@@ -123,7 +142,7 @@ export function setAutoOrder(state: FactoryEmpireState, on: boolean): FactoryEmp
   appendLog(
     draft,
     "facility",
-    on ? "원자재 자동 발주 켜짐 — 재고 20개 이하 시 100개 입고" : "원자재 자동 발주 꺼짐 — 수동 발주만 사용",
+    on ? `원자재 자동 발주 켜짐 — 재고가 안전재고(${draft.logistics.safetyStock}개) 미만이면 100개 단위로 입고` : "원자재 자동 발주 꺼짐 — 수동 발주만 사용",
   );
   return draft;
 }

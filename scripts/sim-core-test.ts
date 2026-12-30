@@ -213,8 +213,31 @@ import {
   applyContractBonus,
   applyPenaltyReduction,
   hash01,
+  // Phase 11
+  LOGISTICS,
+  WAREHOUSE_LEVELS,
+  TRANSPORT_RATES,
+  createInitialLogistics,
+  getWarehouseUsage,
+  getWarehouseCapacity,
+  getWarehouseUpgradeCost,
+  getTransportQuote,
+  getTransportCost,
+  getDailyLogisticsCost,
+  getInTransitCount,
+  getAutoOrderQty,
+  upgradeWarehouse,
+  buyTruck,
+  setSafetyStock,
+  setExpressMode,
+  applyLogisticsOp,
+  getLogisticsSummary,
+  tickLogistics,
+  tickLogisticsDay,
+  BOTTOM_MENUS,
   type FactoryEmpireState,
   type PlaceableKind,
+  type ShipmentLogEntry,
   type Vec3,
 } from "../src/lib/sim/index";
 import { toggleMachine } from "../src/lib/sim/actions";
@@ -312,7 +335,7 @@ section("1. 초기 기업 데이터 일관성");
   check(md.action?.id === "toggle-machine" && md.statusLabel === "가동 중", "절단기 상세: 상태 '가동 중' + 가동 토글 액션");
   const sh = getFacilityDetail(s, "door-shutter")!;
   check(sh.action?.id === "toggle-shutter" && sh.statusLabel === "닫힘", "셔터 상세: 상태 '닫힘' + 열기 액션");
-  check(ROADMAP.length === 14 && ROADMAP.filter((p) => p.status === "done").length === 10 && ROADMAP[7].phase === 8 && ROADMAP[7].title.includes("거래처") && ROADMAP[7].status === "done" && ROADMAP[8].phase === 9 && ROADMAP[8].title.includes("AI") && ROADMAP[8].status === "done" && ROADMAP[9].phase === 10 && ROADMAP[9].title.includes("연구") && ROADMAP[9].status === "done", "14단계 로드맵 · 1~10단계 완료 표기 (Phase 10 연구개발·기술 트리 완료)");
+  check(ROADMAP.length === 14 && ROADMAP.filter((p) => p.status === "done").length === 11 && ROADMAP[7].phase === 8 && ROADMAP[7].title.includes("거래처") && ROADMAP[7].status === "done" && ROADMAP[8].phase === 9 && ROADMAP[8].title.includes("AI") && ROADMAP[8].status === "done" && ROADMAP[9].phase === 10 && ROADMAP[9].title.includes("연구") && ROADMAP[9].status === "done" && ROADMAP[10].phase === 11 && ROADMAP[10].title.includes("물류") && ROADMAP[10].status === "done", "14단계 로드맵 · 1~11단계 완료 표기 (Phase 11 물류·창고·운송 완료)");
   check(CAMERA_MODES.length === 3, "카메라 모드 3종 정의");
   const mapStartId = s.machines[0].facilityId;
   check(FACILITIES.some((f) => f.id === mapStartId), "기계 ↔ 시설 카탈로그 연결");
@@ -377,7 +400,7 @@ section("2. 시간 배속 진행 (일시정지 / 1x / 4x / 10x)");
   check(s.production.unitsProduced === expectedProduced, `120분 생산량 = 40개 (실제 ${s.production.unitsProduced})`);
   check(s.production.unitsShipped > 0 && s.production.unitsShipped % PRODUCT.batchSize === 0, `출하량 > 0, 배치(5개) 단위 (실제 ${s.production.unitsShipped})`);
   check(Math.abs(s.company.totalRevenue - s.production.unitsShipped * PRODUCT.unitPrice) < 1e-6, "매출 = 출하량 × 단가");
-  const breakdownSum = exp.material + exp.processing + exp.assembly + exp.utilities + exp.rent + exp.power + exp.maintenance;
+  const breakdownSum = exp.material + exp.processing + exp.assembly + exp.utilities + exp.rent + exp.power + exp.maintenance + exp.logistics;
   check(Math.abs(s.company.totalExpenses - breakdownSum) < 1e-6, "총비용 = 세부 비용 합계 (Phase 5 전력·유지보수 포함)");
   check(exp.utilities === 8_000 && exp.rent === 0, "120분: 관리·전기료 2시간분 ₩8,000, 임대료는 자정 전 ₩0");
   check(exp.material === ECONOMY.deliverySize * PRODUCT.materialCost * s.production.deliveriesReceived, "원자재비 = 입고 횟수 × 100개 × ₩4,500");
@@ -999,15 +1022,17 @@ section("7. Phase 5 — 생산라인·재고·기계 업그레이드/고장/정�
 
   // 7-8. 수동 발주 50/100 · 자동 발주 토글
   const buy50 = buyRawMaterial(empty, 50);
+  const buy50T = getTransportCost(empty, "raw_order", 50);
   check(
-    buy50.ok && buy50.state.inventory.rawMaterial === 50 && buy50.state.company.cash === empty.company.cash - 50 * PRODUCT.materialCost,
-    `수동 발주 50개: 재고 +50 · ${formatWon(50 * PRODUCT.materialCost)} 차감`,
+    buy50.ok && buy50.state.inventory.rawMaterial === 50 && buy50.state.company.cash === empty.company.cash - 50 * PRODUCT.materialCost - buy50T && buy50T === 5_000,
+    `수동 발주 50개: 재고 +50 · ${formatWon(50 * PRODUCT.materialCost)} + 운송비 ${formatWon(buy50T)} 차감`,
   );
-  check(buy50.state.production.manualOrders === 1 && buy50.state.production.deliveriesReceived === 1 && buy50.state.company.expenseBreakdown.material === 50 * PRODUCT.materialCost, "수동 발주: 원자재비·수동 횟수 기록");
+  check(buy50.state.production.manualOrders === 1 && buy50.state.production.deliveriesReceived === 1 && buy50.state.company.expenseBreakdown.material === 50 * PRODUCT.materialCost && buy50.state.company.expenseBreakdown.logistics === buy50T, "수동 발주: 원자재비·운송비·수동 횟수 기록");
   const buy100 = buyRawMaterial(empty, 100);
+  const buy100T = getTransportCost(empty, "raw_order", 100);
   check(
-    buy100.ok && buy100.state.inventory.rawMaterial === 100 && buy100.state.company.cash === empty.company.cash - 100 * PRODUCT.materialCost,
-    `수동 발주 100개: 재고 +100 · ${formatWon(100 * PRODUCT.materialCost)} 차감`,
+    buy100.ok && buy100.state.inventory.rawMaterial === 100 && buy100.state.company.cash === empty.company.cash - 100 * PRODUCT.materialCost - buy100T && buy100T === 10_000,
+    `수동 발주 100개: 재고 +100 · ${formatWon(100 * PRODUCT.materialCost)} + 운송비 ${formatWon(buy100T)} 차감`,
   );
   check(!buyRawMaterial({ ...empty, company: { ...empty.company, cash: 1000 } }, 50).ok, "자금 부족 시 수동 발주 거부");
   const buyRun = advanceTicks(buy50.state, 40);
@@ -1035,8 +1060,8 @@ section("7. Phase 5 — 생산라인·재고·기계 업그레이드/고장/정�
   check(expectedMaint === 54_000 && oneDay.company.expenseBreakdown.maintenance === expectedMaint, `자정 유지보수비 1일분 ${formatWon(expectedMaint)} 부과 (절단 30,000 + 조립 24,000)`);
   const eb = oneDay.company.expenseBreakdown;
   check(
-    approx(oneDay.company.totalExpenses, eb.material + eb.processing + eb.assembly + eb.utilities + eb.rent + eb.capital + eb.power + eb.maintenance + eb.payroll, 1e-6),
-    "1일 후 총비용 = 세부 비용 합계 (전력·유지보수·인건비 포함)",
+    approx(oneDay.company.totalExpenses, eb.material + eb.processing + eb.assembly + eb.utilities + eb.rent + eb.capital + eb.power + eb.maintenance + eb.payroll + eb.logistics, 1e-6),
+    "1일 후 총비용 = 세부 비용 합계 (전력·유지보수·인건비·물류 포함)",
   );
   check(oneDay.company.cash === INITIAL_CASH + oneDay.company.totalRevenue - oneDay.company.totalExpenses && isStateFinite(oneDay), "1일 경과 후 현금 불변식·수치 유한");
   check(oneDay.production.powerKwh > oneHour.production.powerKwh, "전력 소비량 지속 누적");
@@ -1380,7 +1405,7 @@ section("8. Phase 6 — 직원 채용·교육·승진·배치·기계 효과·�
   const ebD = day1.company.expenseBreakdown;
   check(day1.clock.day === 2 && ebD.payroll === 255_000, `자정 일일 급여 정산: 2명 합계 ₩255,000 (실제 ₩${ebD.payroll.toLocaleString()})`);
   check(
-    approx(day1.company.totalExpenses, ebD.material + ebD.processing + ebD.assembly + ebD.utilities + ebD.rent + ebD.capital + ebD.power + ebD.maintenance + ebD.payroll, 1e-6) &&
+    approx(day1.company.totalExpenses, ebD.material + ebD.processing + ebD.assembly + ebD.utilities + ebD.rent + ebD.capital + ebD.power + ebD.maintenance + ebD.payroll + ebD.logistics, 1e-6) &&
       day1.company.cash === INITIAL_CASH + day1.company.totalRevenue - day1.company.totalExpenses,
     "1일 정산 후 총비용 = 세부 합계(인건비 포함) · 현금 불변식",
   );
@@ -1668,7 +1693,7 @@ section("8. Phase 6 — 직원 채용·교육·승진·배치·기계 효과·�
   );
   const marketHi: FactoryEmpireState = { ...s0, economy: { ...s0.economy, materialPrice: 5_200, demandMultiplier: 1.12 } };
   const buyHi = buyRawMaterial({ ...marketHi, inventory: { ...marketHi.inventory, rawMaterial: 0, autoOrder: false } }, 50);
-  check(buyHi.ok && buyHi.cost === 260_000 && buyHi.state.company.expenseBreakdown.material === 260_000, "수동 발주 50개: 오늘 시세 ₩5,200 × 50 = ₩260,000");
+  check(buyHi.ok && buyHi.cost === 260_000 + getTransportCost(marketHi, "raw_order", 50) && buyHi.state.company.expenseBreakdown.material === 260_000, "수동 발주 50개: 오늘 시세 ₩5,200 × 50 = ₩260,000 + 운송비");
   const shipHi = advanceTicks(marketHi, 60);
   check(shipHi.company.totalRevenue === 5 * Math.round(15_000 * 1.12) && shipHi.eventLog[0].amount === 84_000, "수요 ×1.12 출하: 개당 ₩16,800 × 5 = ₩84,000");
   const recvDet = getFacilityDetail(marketHi, "zone-receiving")!;
@@ -1776,7 +1801,7 @@ section("8. Phase 6 — 직원 채용·교육·승진·배치·기계 효과·�
     machines: s0.machines.map((m) => ({ ...m, enabled: false })),
   };
   const lossMid = advanceTicks(lossState, 1);
-  check(lossMid.company.expenseBreakdown.tax === 0 && lossMid.economy.taxSettlements === 1 && lossMid.economy.lastTaxAmount === 0 && lossMid.eventLog[0].message.includes("법인세"), "결손 주간: 법인세 0원 · 정산 기록만 남김");
+  check(lossMid.company.expenseBreakdown.tax === 0 && lossMid.economy.taxSettlements === 1 && lossMid.economy.lastTaxAmount === 0 && lossMid.eventLog.some((e) => e.message.includes("법인세")), "결손 주간: 법인세 0원 · 정산 기록만 남김");
   const taxDay2 = advanceTicks({ ...s0, economy: { ...s0.economy, nextTaxDay: 2 } }, 3840);
   check(taxDay2.economy.taxSettlements === 1 && taxDay2.company.expenseBreakdown.tax > 0, "흑자 주간 1회 정산: 법인세 > 0 · taxSettlements 1");
 
@@ -2029,11 +2054,12 @@ section("8. Phase 6 — 직원 채용·교육·승진·배치·기계 효과·�
   // 10-4. 납품 성공 (조기 +3 · 신뢰도 +8 · 신용도 +0.5 · 매출·현금 반영 · 현금 불변식)
   const ready = clone(acc1.state);
   ready.inventory.finishedGoods = 10;
+  const delT1 = getTransportCost(ready, "contract_delivery", 8);
   const del1 = deliverContract(ready, "contract-1");
   const nextClient = del1.state.clients.find((c) => c.id === "next")!;
   check(
-    del1.ok && del1.state.contracts.active.length === 0 && del1.state.inventory.finishedGoods === 2 && del1.state.company.totalRevenue === 127_000 && del1.state.company.cash === 50_127_000 && del1.state.company.totalExpenses === 0,
-    "납품 성공: HB-100 8개 출고 (재고 10→2) · 계약금 ₩127,000 전액 입금 (매출·현금 +)",
+    del1.ok && del1.state.contracts.active.length === 0 && del1.state.inventory.finishedGoods === 2 && del1.state.company.totalRevenue === 127_000 && del1.state.company.cash === 50_127_000 - delT1 && del1.state.company.totalExpenses === delT1 && del1.state.company.expenseBreakdown.logistics === delT1,
+    "납품 성공: HB-100 8개 출고 (재고 10→2) · 계약금 ₩127,000 입금 · 운송비 차감 (매출·현금 +)",
   );
   check(nextClient.trust === 61 && nextClient.isLongTerm === false && nextClient.completedContracts === 1 && nextClient.failedContracts === 0, "품질 충족 + 조기 납품: 신뢰도 50 → 61 (+8 +3) · 완료 계약 1");
   check(del1.state.finance.creditScore === 70.5, "정상 납품: 기업 신용도 70 → 70.5 (+0.5)");
@@ -2042,8 +2068,8 @@ section("8. Phase 6 — 직원 채용·교육·승진·배치·기계 효과·�
     "납품 후 현금 불변식 유지 (현금 = 초기 + 매출 − 비용 + 대출 − 상환)",
   );
   check(
-    del1.state.eventLog[0].message.includes("계약 납품 완료") && del1.state.eventLog[0].message.includes("조기 납품") && del1.state.eventLog[0].amount === 127_000 && del1.state.contracts.offers.length >= 3,
-    "납품 완료 이벤트 로그 (+₩127,000 · 조기 납품) · 제안 풀 유지",
+    del1.state.eventLog[0].message.includes("계약 납품 완료") && del1.state.eventLog[0].message.includes("조기 납품") && del1.state.eventLog[0].amount === 127_000 - delT1 && del1.state.contracts.offers.length >= 3,
+    "납품 완료 이벤트 로그 (+₩127,000 · 조기 납품 · 운송비) · 제안 풀 유지",
   );
   check(del1.state.company.expenseBreakdown.penalty === 0, "정상 납품은 위약금 없음");
 
@@ -2051,8 +2077,9 @@ section("8. Phase 6 — 직원 채용·교육·승진·배치·기계 효과·�
   const onDue = clone(acc1.state);
   onDue.inventory.finishedGoods = 10;
   onDue.clock.day = 6;
+  const delDueT = getTransportCost(onDue, "contract_delivery", 8);
   const delDue = deliverContract(onDue, "contract-1");
-  check(delDue.ok && delDue.state.clients.find((c) => c.id === "next")!.trust === 58 && delDue.state.finance.creditScore === 70.5 && delDue.state.company.cash === 50_127_000, "기한 당일(D-0) 납품: 신뢰도 +8만 (50 → 58) · 조기 +3 없음 · 전액 입금");
+  check(delDue.ok && delDue.state.clients.find((c) => c.id === "next")!.trust === 58 && delDue.state.finance.creditScore === 70.5 && delDue.state.company.cash === 50_127_000 - delDueT, "기한 당일(D-0) 납품: 신뢰도 +8만 (50 → 58) · 조기 +3 없음 · 전액 입금(운송비 차감)");
   check(getDueSoonContracts(onDue).length === 1 && getContractDaysLeft(onDue, onDue.contracts.active[0]) === 0, "D-0(오늘 마감) 계약은 임박(dueSoon) 목록에 포함");
 
   // 10-6. 품질 미달 납품: −15% 감액 · 신뢰도 −6 · 신용도 변동 없음
@@ -2060,16 +2087,17 @@ section("8. Phase 6 — 직원 채용·교육·승진·배치·기계 효과·�
   const shortState = clone(shortAccept.state);
   shortState.inventory.finishedGoods = 25;
   shortState.economy.qualityGrade = "B";
+  const delShortT = getTransportCost(shortState, "contract_delivery", 20);
   const delShort = deliverContract(shortState, shortState.contracts.active[0].id);
   const daehan = delShort.state.clients.find((c) => c.id === "daehan")!;
   check(
-    delShort.ok && delShort.state.company.totalRevenue === 255_000 && delShort.state.company.cash === 50_255_000 && delShort.state.inventory.finishedGoods === 5,
-    "품질 미달 납품: 계약금 ₩300,000 −15% = ₩255,000 입금 · 재고 25→5",
+    delShort.ok && delShort.state.company.totalRevenue === 255_000 && delShort.state.company.cash === 50_255_000 - delShortT && delShort.state.inventory.finishedGoods === 5,
+    "품질 미달 납품: 계약금 ₩300,000 −15% = ₩255,000 입금(운송비 차감) · 재고 25→5",
   );
   check(daehan.trust === 44 && daehan.completedContracts === 1 && delShort.state.finance.creditScore === 70, "품질 미달: 신뢰도 50 → 44 (−6) · 신용도 변동 없음 (70)");
   check(
-    delShort.state.eventLog[0].message.includes("품질 미달 납품") && delShort.state.eventLog[0].message.includes("−15%") && delShort.state.eventLog[0].amount === 255_000,
-    "품질 미달 로그: 현재 품질 B < 요구 A · −15% 감액 기록",
+    delShort.state.eventLog[0].message.includes("품질 미달 납품") && delShort.state.eventLog[0].message.includes("−15%") && delShort.state.eventLog[0].amount === 255_000 - delShortT,
+    "품질 미달 로그: 현재 품질 B < 요구 A · −15% 감액 기록 (운송비 반영)",
   );
   check(
     delShort.state.company.cash === INITIAL_CASH + delShort.state.company.totalRevenue - delShort.state.company.totalExpenses,
@@ -2162,9 +2190,10 @@ section("8. Phase 6 — 직원 채용·교육·승진·배치·기계 효과·�
   check(longAcc.ok && longAcc.state.contracts.active[0].amount === 324_000 && longAcc.state.contracts.active[0].penalty === 60_000, "장기 거래처 계약 수락: 계약금 ₩324,000 (+8%) · 위약금은 기준 금액의 20% (₩60,000)");
   const longReady = clone(longAcc.state);
   longReady.inventory.finishedGoods = 20;
+  const longDelT = getTransportCost(longReady, "contract_delivery", longReady.contracts.active[0].quantity);
   const longDel = deliverContract(longReady, longReady.contracts.active[0].id);
   const dclAfter = longDel.state.clients.find((c) => c.id === "daehan")!;
-  check(longDel.ok && longDel.state.company.totalRevenue === 324_000 && longDel.state.company.cash === 50_324_000 && dclAfter.trust === 91 && dclAfter.isLongTerm === true, "장기 거래처 납품: 계약금 ₩324,000 전액 입금 · 신뢰도 80 → 91 · 장기 거래처 유지");
+  check(longDel.ok && longDel.state.company.totalRevenue === 324_000 && longDel.state.company.cash === 50_324_000 - longDelT && dclAfter.trust === 91 && dclAfter.isLongTerm === true, "장기 거래처 납품: 계약금 ₩324,000 전액 입금(운송비 차감) · 신뢰도 80 → 91 · 장기 거래처 유지");
   // 신뢰도 80 도달 시 장기 거래처 자동 전환
   const growBase = clone(s0);
   const sejin = growBase.clients.find((c) => c.id === "sejin")!;
@@ -2468,12 +2497,14 @@ section("8. Phase 6 — 직원 채용·교육·승진·배치·기계 효과·�
   check(!appC2.ok && appC2.state === appC.state && appC.state.aiLogs.length === 1, "같은 제안 중복 승인 거부 · 상태 불변");
 
   const appB = approveProposal(sc, "buy_raw:raw:d2");
+  const appBT = getTransportCost(sc, "raw_order", 100);
   check(
-    appB.ok && appB.state.inventory.rawMaterial === 108 && appB.state.company.cash === sc.company.cash - buyP.cost &&
+    appB.ok && appB.state.inventory.rawMaterial === 108 && appB.state.company.cash === sc.company.cash - buyP.cost - appBT &&
       appB.state.company.expenseBreakdown.material === sc.company.expenseBreakdown.material + buyP.cost &&
+      appB.state.company.expenseBreakdown.logistics === appBT &&
       appB.state.production.manualOrders === sc.production.manualOrders + 1 && appB.state.production.deliveriesReceived === sc.production.deliveriesReceived + 1 &&
       cashInvariant(appB.state),
-    "승인 실행(원자재 발주): 재고 8→108개 · 자재비·자금 ₩420,000 차감 · 수동 발주 +1 · 현금 불변식 유지",
+    "승인 실행(원자재 발주): 재고 8→108개 · 자재비 ₩420,000 + 운송비 차감 · 수동 발주 +1 · 현금 불변식 유지",
   );
 
   const appT = approveProposal(sc, "train_employee:emp-1:d2");
@@ -2494,11 +2525,12 @@ section("8. Phase 6 — 직원 채용·교육·승진·배치·기계 효과·�
   check(appS.ok && sEmp.salary === 132_000 && sEmp.satisfaction === 44 && appS.state.company.cash === sc.company.cash && cashInvariant(appS.state), "승인 실행(급여 협상): 일급 ₩120,000→₩132,000 · 만족도 30→44 · 즉시 자금 변동 없음");
 
   const appD = approveProposal(sc, "deliver_contract:contract-1:d2");
+  const appDT = getTransportCost(sc, "contract_delivery", 8);
   check(
-    appD.ok && appD.state.inventory.finishedGoods === 4 && appD.state.company.cash === sc.company.cash + 122_000 &&
+    appD.ok && appD.state.inventory.finishedGoods === 4 && appD.state.company.cash === sc.company.cash + 122_000 - appDT &&
       appD.state.company.totalRevenue === sc.company.totalRevenue + 122_000 && appD.state.clients.find((c) => c.id === "next")!.trust === 61 &&
       appD.state.finance.creditScore === 70.5 && appD.state.contracts.active.length === 1 && appD.state.aiLogs[0].amount === 122_000 && cashInvariant(appD.state),
-    "승인 실행(납품): 완제품 12→4개 · 계약금 ₩122,000 입금 (매출·현금 +) · 신뢰도 50→61 (조기 +3) · 신용도 +0.5",
+    "승인 실행(납품): 완제품 12→4개 · 계약금 ₩122,000 입금(운송비 차감) · 신뢰도 50→61 (조기 +3) · 신용도 +0.5",
   );
 
   const appW = approveProposal(sc, "switch_product:hp-200:d2");
@@ -3149,7 +3181,7 @@ section("8. Phase 6 — 직원 채용·교육·승진·배치·기계 효과·�
     const st0 = br0.stats.find((x) => x.label === "연구 · 기술")!;
     const stA = brA.stats.find((x) => x.label === "연구 · 기술")!;
     check(
-      !!st0 && st0.value === "20 RP · 완료 0/9" && (st0.sub ?? "").includes("연구개발비 ₩0") && !!stA && stA.value === "0 RP · 완료 0/9" && (stA.sub ?? "").includes("자동 공급 장치") && (stA.sub ?? "").includes("남은 6.0시간") && brA.stats.length === 7,
+      !!st0 && st0.value === "20 RP · 완료 0/9" && (st0.sub ?? "").includes("연구개발비 ₩0") && !!stA && stA.value === "0 RP · 완료 0/9" && (stA.sub ?? "").includes("자동 공급 장치") && (stA.sub ?? "").includes("남은 6.0시간") && brA.stats.length === 8,
       "AI 경영 보고: '연구 · 기술' 스탯 — 20 RP·완료 0/9 → 진행 중 자동 공급 장치·남은 6.0시간",
     );
     const sum0 = buildAiStateSummary(s0);
@@ -3171,6 +3203,397 @@ section("8. Phase 6 — 직원 채용·교육·승진·배치·기계 효과·�
   check(JSON.stringify(det10A) === JSON.stringify(det10B) && isStateFinite(det10A) && det10A.research.activeResearch !== null, "결정적 시뮬레이션: Phase 10 상태 포함 480틱 완전 동일");
   const det10C = advanceTicks(withTechs(s0, ["auto-feeder", "predictive-maint", "alloy-opt", "lean-ops"]), 480);
   check(JSON.stringify(det10C) === JSON.stringify(advanceTicks(withTechs(s0, ["auto-feeder", "predictive-maint", "alloy-opt", "lean-ops"]), 480)) && cashInvariant(det10C), "완료 기술 효과 포함 480틱 결정적 · 현금 불변식 유지");
+}
+
+/* ────────────────────────── 13. Phase 11 — 물류 · 창고 · 운송 (창고 Lv1~4 · 안전재고 · 트럭 배차 · 운송비 · 마이그레이션) ────────────────────────── */
+{
+  const s0 = createInitialState();
+  const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
+  const cashInvariant = (s: FactoryEmpireState) =>
+    s.company.cash === INITIAL_CASH + s.company.totalRevenue - s.company.totalExpenses + s.finance.totalBorrowed - s.finance.totalRepaid;
+  const tamper11 = (mut: (o: Record<string, any>) => void, name: string, base: FactoryEmpireState = s0) => {
+    const obj = clone(base) as Record<string, any>;
+    mut(obj);
+    let threw = false;
+    try {
+      validateStateObject(obj);
+    } catch {
+      threw = true;
+    }
+    check(threw, `Phase 11 변조 거부: ${name}`);
+  };
+  const withLogistics = (base: FactoryEmpireState, partial: Partial<FactoryEmpireState["logistics"]>): FactoryEmpireState => {
+    const s = clone(base);
+    s.logistics = { ...s.logistics, ...partial };
+    return s;
+  };
+  section("13. Phase 11 — 물류 · 창고 · 운송: 창고 확장 · 안전재고 · 트럭 배차 · 운송비 · 운송 이력 · 마이그레이션");
+
+  // 13-1. 상수 · 카탈로그
+  check(
+    WAREHOUSE_LEVELS.length === 4 && WAREHOUSE_LEVELS.map((w) => w.capacity).join(",") === "300,600,1000,1600" &&
+      WAREHOUSE_LEVELS.map((w) => w.upgradeCost).join(",") === "2000000,4500000,8000000,0" && LOGISTICS.maxWarehouseLevel === 4,
+    "창고 카탈로그: Lv1 300 → Lv2 600(₩2,000,000) → Lv3 1,000(₩4,500,000) → Lv4 1,600(₩8,000,000)",
+  );
+  check(
+    LOGISTICS.safetyStock.base === 40 && LOGISTICS.safetyStock.min === 20 && LOGISTICS.safetyStock.max === 200 && LOGISTICS.safetyStock.step === 10 &&
+      LOGISTICS.truck.baseCount === 1 && LOGISTICS.truck.maxCount === 4 && LOGISTICS.truck.price === 3_500_000 && LOGISTICS.truck.tonnage === 5 &&
+      LOGISTICS.truck.capacityPerTrip === 60 && LOGISTICS.truck.upkeepPerDay === 6_000 && LOGISTICS.transport.expressMult === 1.45 &&
+      LOGISTICS.transport.expressTrustBonus === 1 && LOGISTICS.transport.standardMinutes === 15 && LOGISTICS.transport.expressMinutes === 5 && LOGISTICS.transport.logCap === 12,
+    "물류 상수: 안전재고 기본 40(20~200) · 5톤 트럭 1대(최대 4대 · ₩3,500,000 · 적재 60개 · 일 ₩6,000) · 급행 ×1.45/신뢰도 +1/5분 · 이력 12건",
+  );
+  check(
+    TRANSPORT_RATES.raw_order.label === "원자재 발주" && TRANSPORT_RATES.raw_delivery.label === "원자재 입고" && TRANSPORT_RATES.batch_shipment.label === "제품 출하" && TRANSPORT_RATES.contract_delivery.label === "계약 납품",
+    "운송 유형 4종 라벨: 원자재 발주 · 원자재 입고 · 제품 출하 · 계약 납품",
+  );
+
+  // 13-2. 초기 상태 · 로드맵 · 하단 메뉴
+  check(
+    JSON.stringify(s0.logistics) === JSON.stringify({ warehouseLevel: 1, safetyStock: 40, truckCount: 1, expressMode: false, shipmentLogs: [] }),
+    "초기 물류 상태: 창고 Lv1 · 안전재고 40 · 트럭 1대 · 일반 운송 · 운송 이력 0건",
+  );
+  check(s0.company.expenseBreakdown.logistics === 0 && isStateFinite(s0) && s0.company.cash === INITIAL_CASH, "초기 물류·운송비 0 · 수치 유한 · 현금 불변");
+  const lgMenu = BOTTOM_MENUS.find((m) => m.id === "logistics")!;
+  check(lgMenu.activePhase === 11 && lgMenu.plannedPhase === undefined && ROADMAP[10].status === "done", "하단 '물류' 메뉴 Phase 11 활성(P11 예정 배지 제거) · 로드맵 11단계 완료");
+  const usage0 = getWarehouseUsage(s0);
+  check(
+    usage0.raw === 120 && usage0.cutParts === 12 && usage0.finishedGoods === 3 && usage0.storedProducts === 0 && usage0.total === 135 &&
+      usage0.capacity === 300 && usage0.remaining === 165 && usage0.full === false && usage0.usagePct === 45 && getWarehouseCapacity(s0) === 300,
+    "통합 창고 사용량: 원자재 120 + 반제품 12 + 완제품 3 = 135/300개 (45.0% · 잔여 165개)",
+  );
+
+  // 13-3. 창고 확장 Lv1→4 · 최대 · 자금 부족
+  const upW1 = upgradeWarehouse(s0);
+  check(
+    upW1.ok && upW1.cost === 2_000_000 && upW1.state.logistics.warehouseLevel === 2 && upW1.state.company.cash === INITIAL_CASH - 2_000_000 &&
+      upW1.state.company.expenseBreakdown.capital === 2_000_000 && upW1.state.company.expenseBreakdown.logistics === 0 && getWarehouseCapacity(upW1.state) === 600 &&
+      upW1.state.eventLog[0].message.includes("창고 확장 완료") && upW1.state.eventLog[0].message.includes("Lv2") && cashInvariant(upW1.state),
+    "창고 확장 Lv1→2: ₩2,000,000 투자비(capital) 차감 · 수용 300→600개 · 이벤트 로그",
+  );
+  const upW2 = upgradeWarehouse(upW1.state);
+  const upW3 = upgradeWarehouse(upW2.state);
+  const upW4 = upgradeWarehouse(upW3.state);
+  check(
+    upW2.ok && upW2.state.logistics.warehouseLevel === 3 && getWarehouseCapacity(upW2.state) === 1_000 && upW2.state.company.cash === INITIAL_CASH - 2_000_000 - 4_500_000 &&
+      upW3.ok && upW3.state.logistics.warehouseLevel === 4 && getWarehouseCapacity(upW3.state) === 1_600 && upW3.state.company.cash === INITIAL_CASH - 2_000_000 - 4_500_000 - 8_000_000 &&
+      upW3.state.company.expenseBreakdown.capital === 14_500_000 && cashInvariant(upW3.state),
+    "창고 확장 Lv2→3(₩4,500,000 · 1,000개) → Lv3→4(₩8,000,000 · 1,600개) · 누적 투자 ₩14,500,000",
+  );
+  check(!upW4.ok && upW4.reason!.includes("최대 레벨") && upW4.state === upW3.state, "창고 Lv4 최대: 추가 확장 거부 · 상태 불변");
+  const poorW: FactoryEmpireState = { ...s0, company: { ...s0.company, cash: 1_999_999 } };
+  const poorWRes = upgradeWarehouse(poorW);
+  check(!poorWRes.ok && poorWRes.reason!.includes("자금이 부족") && poorWRes.state === poorW, "창고 확장 자금 부족 거부 (₩1,999,999 < ₩2,000,000)");
+  check(getWarehouseUpgradeCost(1) === 2_000_000 && getWarehouseUpgradeCost(4) === null && upgradeWarehouse(s0).ok && s0.logistics.warehouseLevel === 1, "원본 상태 불변(확장은 복제본에서만 변경)");
+
+  // 13-4. 안전재고 설정 (20~200 · 10단위 · 클램프)
+  const sg60 = setSafetyStock(s0, 60);
+  check(sg60.ok && sg60.state.logistics.safetyStock === 60 && sg60.state.company.cash === INITIAL_CASH && sg60.state.company.totalExpenses === 0 && sg60.state.eventLog[0].message.includes("안전재고 목표"), "안전재고 40→60 설정: 자금 변동 없음 · 이벤트 로그");
+  check(setSafetyStock(s0, 5).state.logistics.safetyStock === 20 && setSafetyStock(s0, 250).state.logistics.safetyStock === 200 && setSafetyStock(s0, 47).state.logistics.safetyStock === 50, "안전재고 클램프: 5→20 · 250→200 · 47→50 (10개 단위 반올림)");
+  check(!setSafetyStock(s0, Number.NaN).ok && s0.logistics.safetyStock === 40, "안전재고 NaN 거부 · 상태 불변");
+  check(
+    applyLogisticsOp(s0, { type: "set-safety-stock", value: 80 }).state.logistics.safetyStock === 80 &&
+      applyLogisticsOp(s0, { type: "set-express", enabled: true }).state.logistics.expressMode === true &&
+      applyLogisticsOp(s0, { type: "upgrade-warehouse" }).state.logistics.warehouseLevel === 2 &&
+      applyLogisticsOp(s0, { type: "buy-truck" }).state.logistics.truckCount === 2,
+    "물류 조작 디스패처: set-safety-stock · set-express · upgrade-warehouse · buy-truck",
+  );
+  check(!applyLogisticsOp(s0, { type: "nope" } as never).ok, "알 수 없는 물류 조작 거부");
+
+  // 13-5. 안전재고 자동 발주량 (배송 단위 100개 배수)
+  const raw39 = (() => {
+    const s = clone(s0);
+    s.inventory.rawMaterial = 39;
+    return s;
+  })();
+  const s150 = withLogistics(raw39, { safetyStock: 150 });
+  const sSafetyEq: FactoryEmpireState = clone(s0);
+  check(
+    getAutoOrderQty(raw39) === 100 && getAutoOrderQty(s150) === 200 && getAutoOrderQty(sSafetyEq) === 0 && getAutoOrderQty(clone(withLogistics(s0, { safetyStock: 200 }))) === 100,
+    "자동 발주량: 재고 39·안전 40 → 100개 · 재고 39·안전 150 → 200개 · 재고 120 ≥ 안전 40 → 0개 · 안전 200 → 100개",
+  );
+  const ord1 = advanceTicks(raw39, 1);
+  const ol1 = ord1.logistics.shipmentLogs[0];
+  check(
+    ord1.inventory.rawMaterial === 139 && ord1.production.deliveriesReceived === 1 && ord1.company.expenseBreakdown.material === 450_000 &&
+      ord1.company.expenseBreakdown.logistics === 10_000 && ord1.company.totalExpenses === 460_000 && ord1.company.cash === INITIAL_CASH - 460_000 &&
+      ol1.kind === "raw_delivery" && ol1.typeLabel === "원자재 입고" && ol1.label === "원자재 100개" && ol1.qty === 100 && ol1.cost === 10_000 && ol1.express === false && ol1.completed === false && ol1.departTick === 1 && ol1.arriveTick === 61 &&
+      ord1.eventLog[0].message.includes("자동 입고") && ord1.eventLog[0].message.includes("안전재고 40개") && ord1.eventLog[0].message.includes("운송비 ₩10,000") && cashInvariant(ord1),
+    "안전재고 미달 자동 발주: 재고 39→139개 · 자재비 ₩450,000 + 운송비 ₩10,000 · 운송 이력(원자재 입고 100개 · 10,000 · 출발 1틱 → 도착 61틱)",
+  );
+  const ord61 = advanceTicks(raw39, 61);
+  const rawLog61 = ord61.logistics.shipmentLogs.find((e) => e.kind === "raw_delivery" && e.label === "원자재 100개");
+  check(!!rawLog61 && rawLog61.completed === true && getInTransitCount(ord1) === 1, "운송 이력 완료 처리: 61틱(15게임분) 후 원자재 입고 완료(true) · 발차 직후 운송 중 1건");
+
+  // 13-6. 창고 한도 — 만재 시 자동 발주 보류·경고, 부분 입고, 수동 발주 제한
+  const fullState = withLogistics(clone(s0), { safetyStock: 40 });
+  fullState.inventory.rawMaterial = 30;
+  fullState.inventory.cutParts = 60;
+  fullState.inventory.finishedGoods = 60;
+  fullState.productStock["hp-200"] = 150;
+  check(getWarehouseUsage(fullState).total === 300 && getWarehouseUsage(fullState).full === true && getWarehouseUsage(fullState).remaining === 0, "창고 만재 상태: 30+60+60+보관 150 = 300/300개 (full)");
+  const fullRun1 = advanceTicks(fullState, 1);
+  const fullRun2 = advanceTicks(fullState, 2);
+  check(
+    fullRun1.inventory.rawMaterial === 30 && fullRun1.production.deliveriesReceived === 0 && fullRun1.company.expenseBreakdown.material === 0 && fullRun1.company.expenseBreakdown.logistics === 0 &&
+      fullRun1.eventLog[0].message.includes("⚠ 창고 만재") && fullRun1.eventLog[0].message.includes("자동 발주 보류"),
+    "창고 만재: 자동 발주 보류(재고·비용 변동 없음) + 경고 로그",
+  );
+  check(fullRun2.eventLog.filter((e) => e.message.includes("⚠ 창고 만재")).length === 1, "창고 만재 경고는 중복 기록되지 않음 (직전 로그와 같으면 생략)");
+  const partialState = clone(fullState);
+  partialState.productStock["hp-200"] = 140; // 총 290 → 잔여 10
+  const partialRun = advanceTicks(partialState, 1);
+  check(
+    partialRun.inventory.rawMaterial === 40 && getWarehouseUsage(partialRun).total === 300 && getWarehouseUsage(partialRun).full === true &&
+      partialRun.company.expenseBreakdown.material === 45_000 && partialRun.company.expenseBreakdown.logistics === 3_400 &&
+      partialRun.eventLog[0].message.includes("부분 입고") && partialRun.eventLog[0].message.includes("100개 중 10개") && cashInvariant(partialRun),
+    "창고 한도 부분 입고: 잔여 10개만 발주 (10×₩4,500 + 운송비 ₩3,400) · '100개 중 10개 부분 입고' 로그",
+  );
+  const buyFull = buyRawMaterial(fullState, 50);
+  check(!buyFull.ok && buyFull.reason!.includes("창고 한도 초과") && buyFull.state === fullState, "수동 발주 창고 한도 초과 거부 (300/300 · 50개 불가)");
+  const upFull = upgradeWarehouse(fullState);
+  const buyAfterUp = buyRawMaterial(upFull.state, 50);
+  check(
+    buyAfterUp.ok && buyAfterUp.state.inventory.rawMaterial === 80 && buyAfterUp.state.company.expenseBreakdown.material === 225_000 &&
+      buyAfterUp.state.company.expenseBreakdown.logistics === 5_000 && buyAfterUp.state.company.expenseBreakdown.capital === 2_000_000 &&
+      buyAfterUp.state.company.cash === INITIAL_CASH - 2_000_000 - 225_000 - 5_000 && buyAfterUp.state.logistics.shipmentLogs[0].kind === "raw_order" && cashInvariant(buyAfterUp.state),
+    "창고 확장(Lv2 600개) 후 수동 발주 가능: 50개 입고 · 자재비 ₩225,000 + 운송비 ₩5,000 · 발주 이력(raw_order)",
+  );
+
+  // 13-7. 트럭 구매 (최대 4대) · 운송비 효율
+  check(
+    getTransportQuote(s0, "raw_delivery", 100).trips === 2 && getTransportQuote(s0, "raw_delivery", 100).cost === 10_000 &&
+      getTransportQuote(s0, "batch_shipment", 5).trips === 1 && getTransportQuote(s0, "batch_shipment", 5).cost === 1_500 &&
+      getTransportQuote(s0, "contract_delivery", 10).cost === 3_300 && getTransportQuote(s0, "contract_delivery", 100).cost === 13_000,
+    "운송비 계산 (5톤 1대 · 일반): 원자재 100개 2배차 ₩10,000 · 배치 5개 ₩1,500 · 계약 10개 ₩3,300 · 계약 100개 2배차 ₩13,000",
+  );
+  const truck2 = buyTruck(s0);
+  const truck3 = buyTruck(truck2.state);
+  const truck4 = buyTruck(truck3.state);
+  const truck5 = buyTruck(truck4.state);
+  check(
+    truck2.ok && truck2.cost === 3_500_000 && truck2.state.logistics.truckCount === 2 && truck2.state.company.cash === INITIAL_CASH - 3_500_000 && truck2.state.company.expenseBreakdown.capital === 3_500_000 &&
+      truck3.state.logistics.truckCount === 3 && truck4.state.logistics.truckCount === 4 && truck4.state.company.cash === INITIAL_CASH - 10_500_000 && cashInvariant(truck4.state),
+    "트럭 추가 구매 1→4대: 대당 ₩3,500,000 투자비(capital) · 누적 ₩10,500,000",
+  );
+  check(!truck5.ok && truck5.reason!.includes("최대 4대") && truck5.state === truck4.state, "트럭 최대 4대: 추가 구매 거부 · 상태 불변");
+  check(
+    getTransportQuote(truck2.state, "raw_delivery", 100).trips === 1 && getTransportQuote(truck2.state, "raw_delivery", 100).cost === 7_000 &&
+      getTransportQuote(truck4.state, "raw_delivery", 100).cost === 7_000 && getTransportQuote(truck4.state, "contract_delivery", 100).trips === 1 && getTransportQuote(truck4.state, "contract_delivery", 100).cost === 10_500 &&
+      getTransportQuote(truck4.state, "contract_delivery", 240).trips === 1 && getTransportQuote(truck4.state, "contract_delivery", 241).trips === 2,
+    "트럭 효율 반영: 원자재 100개 1대 2배차 ₩10,000 → 2대 1배차 ₩7,000 · 계약 100개 4대 1배차 ₩10,500 · 240개=1배차/241개=2배차",
+  );
+  const poorT: FactoryEmpireState = { ...s0, company: { ...s0.company, cash: 3_499_999 } };
+  check(!buyTruck(poorT).ok && buyTruck(poorT).reason!.includes("자금이 부족"), "트럭 구매 자금 부족 거부 (₩3,499,999 < ₩3,500,000)");
+
+  // 13-8. 운송 옵션 2종 — 일반 / 급행 (×1.45 · 소요 1/3 · 계약 신뢰도 +1)
+  const stdQ = getTransportQuote(s0, "raw_delivery", 100, false);
+  const expQ = getTransportQuote(s0, "raw_delivery", 100, true);
+  check(
+    stdQ.cost === 10_000 && stdQ.transitTicks === 60 && stdQ.express === false && stdQ.expressMult === 1 && expQ.cost === 14_500 && expQ.transitTicks === 20 && expQ.express === true && expQ.expressMult === 1.45,
+    "급행 운송 견적: 원자재 100개 ₩10,000 → ₩14,500 (×1.45) · 소요 60틱(15게임분) → 20틱(5게임분)",
+  );
+  const expOn = setExpressMode(s0, true);
+  const expOff = setExpressMode(expOn.state, false);
+  check(
+    expOn.ok && expOn.state.logistics.expressMode === true && expOn.state.eventLog[0].message.includes("급행 운송") && expOn.state.eventLog[0].message.includes("×1.45") &&
+      expOff.ok && expOff.state.logistics.expressMode === false && expOff.state.eventLog[0].message.includes("일반 운송") && expOn.state.company.cash === INITIAL_CASH,
+    "운송 옵션 전환: 일반 → 급행(운송비 ×1.45 · 계약 신뢰도 +1) → 일반 · 자금 변동 없음",
+  );
+  const accE = acceptOffer(s0, "offer-1");
+  const ctrE = accE.state.contracts.active[0];
+  const mkDeliver = (express: boolean): FactoryEmpireState => {
+    const b = clone(accE.state);
+    b.logistics.expressMode = express;
+    if (b.production.productId === ctrE.productId) b.inventory.finishedGoods = ctrE.quantity;
+    else b.productStock[ctrE.productId] = ctrE.quantity;
+    b.economy.qualityGrade = "S";
+    return b;
+  };
+  const stdStateE = mkDeliver(false);
+  const expStateE = mkDeliver(true);
+  const stdQuoteE = getTransportQuote(stdStateE, "contract_delivery", ctrE.quantity);
+  const expQuoteE = getTransportQuote(expStateE, "contract_delivery", ctrE.quantity);
+  const dStdE = deliverContract(stdStateE, ctrE.id);
+  const dExpE = deliverContract(expStateE, ctrE.id);
+  const cStdE = dStdE.state.clients.find((c) => c.id === ctrE.clientId)!;
+  const cExpE = dExpE.state.clients.find((c) => c.id === ctrE.clientId)!;
+  check(
+    accE.ok && dStdE.ok && dExpE.ok && stdQuoteE.cost > 0 && expQuoteE.cost === Math.round(stdQuoteE.cost * 1.45) && stdQuoteE.transitTicks === 60 && expQuoteE.transitTicks === 20 &&
+      cStdE.trust === 61 && cExpE.trust === 62 &&
+      dStdE.state.company.expenseBreakdown.logistics === stdQuoteE.cost && dExpE.state.company.expenseBreakdown.logistics === expQuoteE.cost &&
+      dStdE.state.company.cash === INITIAL_CASH + dStdE.state.company.totalRevenue - stdQuoteE.cost &&
+      dExpE.state.company.cash === INITIAL_CASH + dExpE.state.company.totalRevenue - expQuoteE.cost &&
+      dExpE.state.eventLog[0].message.includes("급행") && dExpE.state.eventLog[0].message.includes("운송비") &&
+      dExpE.state.logistics.shipmentLogs[0].express === true && dExpE.state.logistics.shipmentLogs[0].kind === "contract_delivery" &&
+      cashInvariant(dStdE.state) && cashInvariant(dExpE.state),
+    `급행 계약 납품: 운송비 ×1.45 (₩${stdQuoteE.cost.toLocaleString()} → ₩${expQuoteE.cost.toLocaleString()}) · 신뢰도 +1 추가 (${cStdE.trust} vs ${cExpE.trust}) · 운송 이력(계약 납품 · 급행)`,
+  );
+
+  // 13-9. 자정 트럭 일일 유류·유지비
+  const upkeep1 = tickLogisticsDay(clone(s0));
+  const up2State = withLogistics(clone(s0), { truckCount: 2 });
+  const upkeep2 = tickLogisticsDay(up2State);
+  check(
+    upkeep1 === 6_000 && up2State.company.expenseBreakdown.logistics === 12_000 && up2State.company.cash === INITIAL_CASH - 12_000 &&
+      upkeep2 === 12_000 && getDailyLogisticsCost(s0) === 6_000 && getDailyLogisticsCost(up2State) === 12_000 &&
+      up2State.eventLog[0].message.includes("트럭 2대 일일 유류·유지비 ₩12,000"),
+    "자정 트럭 일일 유류·유지비: 1대 ₩6,000 · 2대 ₩12,000 → 물류·운송비 · 이벤트 로그",
+  );
+  const day11 = advanceTicks(s0, 3840);
+  check(
+    day11.clock.day === 2 && day11.eventLog.some((e) => e.message.includes("트럭 1대 일일 유류·유지비 ₩6,000")) &&
+      day11.company.expenseBreakdown.logistics > 6_000 && cashInvariant(day11) && isStateFinite(day11),
+    "엔진 자정 경계: 2일차 00:00 트럭 유지비 부과 + 누적 운송비 · 현금 불변식 유지",
+  );
+  const fin11 = getFinanceSummary(s0);
+  const finRun = getFinanceSummary(day11);
+  check(
+    fin11.rows.some((r) => r.key === "logistics" && r.amount === 0 && r.label.includes("물류·운송비")) &&
+      finRun.rows.find((r) => r.key === "logistics")!.amount === day11.company.expenseBreakdown.logistics &&
+      approx(finRun.rows.reduce((n, r) => n + r.amount, 0), day11.company.totalExpenses, 1e-6) && finRun.cashBalanced,
+    "재무 요약: '물류·운송비 (창고·트럭)' 행 반영 · 손익표 합계 = 총비용 · 현금 불변식 일치",
+  );
+
+  // 13-10. 배치 출하 운송비 · 운송 이력(완료 여부 · 12건 상한 · 최신순)
+  const run60 = advanceTicks(s0, 60);
+  const bl60 = run60.logistics.shipmentLogs;
+  check(
+    bl60.length >= 1 && run60.production.batchesShipped >= 1 && bl60[0].kind === "batch_shipment" && bl60[0].typeLabel === "제품 출하" && bl60[0].qty === 5 &&
+      bl60[0].cost === 1_500 && bl60[0].label === "HB-100 5개 배치" && bl60[0].express === false &&
+      run60.company.expenseBreakdown.logistics === run60.production.batchesShipped * 1_500 && bl60.every((e) => e.completed === false) &&
+      run60.company.cash === INITIAL_CASH + run60.company.totalRevenue - run60.company.totalExpenses && cashInvariant(run60),
+    "배치 출하 운송비: 5개 배치마다 ₩1,500 → 물류·운송비 · 운송 이력('제품 출하 · HB-100 5개 배치') · 60틱 시점 운송 중",
+  );
+  const run90 = advanceTicks(s0, 90);
+  check(
+    run90.logistics.shipmentLogs.some((e) => e.completed === true) && run90.logistics.shipmentLogs.some((e) => e.completed === false),
+    "운송 이력 완료 여부: 90틱 시점 먼저 출발한 배차는 완료 · 최근 배차는 운송 중",
+  );
+  const run600 = advanceTicks(s0, 1200);
+  const logs600 = run600.logistics.shipmentLogs;
+  check(
+    logs600.length === 12 && logs600.every((e, i) => i === 0 || logs600[i - 1].departTick >= e.departTick) &&
+      logs600.every((e) => e.arriveTick === e.departTick + (e.express ? 20 : 60) && e.typeLabel === TRANSPORT_RATES[e.kind].label && e.label.length > 0 && e.cost > 0) &&
+      logs600.some((e) => e.kind === "batch_shipment" && e.qty === 5 && e.cost === 1_500) &&
+      logs600.some((e) => e.kind === "raw_delivery" && e.qty === 100 && e.cost === 10_000) &&
+      run600.production.batchesShipped > 12 && getLogisticsSummary(run600).logs.length === 12,
+    "운송 이력 상한 12건 · 최신순(출발 시각 내림차순) · 제품 출하(5개 · ₩1,500)와 원자재 입고(100개 · ₩10,000) 이력 공존",
+  );
+
+  // 13-11. 물류 요약 · AI 보고 · 상태 요약 연동
+  const sum11 = getLogisticsSummary(s0);
+  check(
+    sum11.warehouseLevel === 1 && sum11.capacity === 300 && sum11.nextLevel === 2 && sum11.nextCapacity === 600 && sum11.upgradeCost === 2_000_000 && sum11.upgradeEnabled === true &&
+      sum11.safetyStock === 40 && sum11.truckCount === 1 && sum11.maxTrucks === 4 && sum11.truckEnabled === true && sum11.expressMode === false && sum11.slots === 1 &&
+      sum11.inTransit === 0 && sum11.dailyUpkeep === 6_000 && sum11.logisticsExpense === 0 && sum11.logs.length === 0,
+    "물류 요약(초기): 창고 Lv1 300개 → Lv2 600개 ₩2,000,000 확장 가능 · 트럭 1/4대 · 일반 운송 · 일 유지비 ₩6,000",
+  );
+  const br11 = buildAiBriefing(s0);
+  const lgStat = br11.stats.find((x) => x.label === "물류 · 창고")!;
+  const sumAI11 = buildAiStateSummary(s0);
+  check(
+    !!lgStat && lgStat.value === "창고 45% · 트럭 1대" && (lgStat.sub ?? "").includes("안전재고 40개") && (lgStat.sub ?? "").includes("일반 운송") &&
+      sumAI11.logistics.warehouseLevel === 1 && sumAI11.logistics.warehouseCapacity === 300 && sumAI11.logistics.warehouseUsed === 135 && sumAI11.logistics.warehouseUsagePct === 45 &&
+      sumAI11.logistics.safetyStock === 40 && sumAI11.logistics.truckCount === 1 && sumAI11.logistics.expressMode === false && sumAI11.logistics.logisticsExpense === 0 && sumAI11.logistics.inTransit === 0 &&
+      sumAI11.logistics.recentShipments.length === 0,
+    "AI 보고: '물류 · 창고' 스탯 = 창고 45% · 트럭 1대 · 안전재고 40개 · 일반 운송 / LLM 상태 요약 logistics 1:1 반영",
+  );
+  const brFull = buildAiBriefing(fullState);
+  const sumFull = buildAiStateSummary(fullState);
+  check(
+    brFull.alerts.some((a) => a.tone === "bad" && a.text.includes("창고 만재")) && sumFull.logistics.warehouseUsagePct === 100 &&
+      br11.alerts.every((a) => !a.text.includes("창고 만재")),
+    "AI 보고 경고: 창고 만재(300/300) → '창고 만재' 경고 · 초기(45%)는 경고 없음",
+  );
+  const brRun = buildAiBriefing(run90);
+  const sumRun = buildAiStateSummary(run90);
+  check(
+    sumRun.logistics.logisticsExpense === run90.company.expenseBreakdown.logistics && sumRun.logistics.inTransit === getInTransitCount(run90) &&
+      sumRun.logistics.recentShipments.length === Math.min(5, run90.logistics.shipmentLogs.length) && sumRun.logistics.recentShipments[0].kind === "batch_shipment" &&
+      JSON.stringify(buildAiStateSummary(clone(run90))) === JSON.stringify(sumRun) && JSON.stringify(sumRun).length < 24_000 && brRun.stats.length === 8,
+    "LLM 상태 요약: 최근 운송 5건 · 운송 중 건수 · 물류·운송비 실제 값 1:1 반영 · 결정적 · 24KB 이내",
+  );
+
+  // 13-12. v0.10.0 세이브 마이그레이션 · 변조 거부 · 저장 왕복
+  const legacy11 = clone(s0) as Record<string, any>;
+  delete legacy11.logistics;
+  delete legacy11.company.expenseBreakdown.logistics;
+  const mig11 = validateStateObject(legacy11);
+  check(JSON.stringify(mig11) === JSON.stringify(s0), "v0.10.0 마이그레이션 결과 = Phase 11 초기 상태와 완전 동일(키 순서 포함)");
+  check(
+    JSON.stringify(mig11.logistics) === JSON.stringify({ warehouseLevel: 1, safetyStock: 40, truckCount: 1, expressMode: false, shipmentLogs: [] }) && mig11.company.expenseBreakdown.logistics === 0,
+    "v0.10.0 마이그레이션 기본값: warehouseLevel 1 · safetyStock 40 · truckCount 1 · expressMode false · shipmentLogs [] · 물류비 0",
+  );
+  const legacy11b = clone(s0);
+  legacy11b.clock.day = 5;
+  legacy11b.company.cash = 41_000_000;
+  const lgB = clone(legacy11b) as Record<string, any>;
+  delete lgB.logistics;
+  delete lgB.company.expenseBreakdown.logistics;
+  const mig11b = validateStateObject(lgB);
+  check(
+    mig11b.clock.day === 5 && mig11b.company.cash === 41_000_000 && JSON.stringify(mig11b.logistics) === JSON.stringify(createInitialLogistics()) && mig11b.company.expenseBreakdown.logistics === 0,
+    "v0.10.0 마이그레이션: 기존 자금(₩41,000,000)·일차(5일차) 보존 · 물류 기본값 보강",
+  );
+  const mig11Run = advanceTicks(mig11b, 480);
+  check(
+    isStateFinite(mig11Run) && mig11Run.logistics.shipmentLogs.length > 0 && mig11Run.company.expenseBreakdown.logistics > 0 &&
+      mig11Run.company.cash === mig11b.company.cash + (mig11Run.company.totalRevenue - mig11b.company.totalRevenue) - (mig11Run.company.totalExpenses - mig11b.company.totalExpenses),
+    "마이그레이션된 상태에서 진행 정상(운송 이력·운송비 발생) · 현금 변화 = 매출 − 비용 · 유한성 유지",
+  );
+  const store11 = new MemoryStorageAdapter();
+  const mgr11 = new SaveManager(store11, () => 1772000000000);
+  mgr11.saveToSlot(1, run90);
+  const loaded11 = mgr11.loadFromSlot(1);
+  check(!!loaded11 && JSON.stringify(loaded11) === JSON.stringify(run90), "저장 → 불러오기 왕복: 운송 이력·창고·트럭 상태 JSON 완전 동일");
+  const exported11 = mgr11.importJSON(mgr11.exportJSON(run90));
+  check(JSON.stringify(exported11) === JSON.stringify(run90), "JSON 내보내기 → 불러오기: Phase 11 상태(운송 이력 12건) 완전 동일");
+  const legacyStore = new MemoryStorageAdapter();
+  legacyStore.setItem(AUTOSAVE_KEY, JSON.stringify({ format: SAVE_FORMAT, version: 1, savedAt: 1, state: lgB }));
+  const legacyMgr = new SaveManager(legacyStore, () => 1);
+  const legacyLoaded = legacyMgr.loadAutosave();
+  check(!!legacyLoaded && JSON.stringify(legacyLoaded.logistics) === JSON.stringify(createInitialLogistics()) && legacyLoaded.company.expenseBreakdown.logistics === 0, "v0.10.0 자동 저장 불러오기(loadAutosave)도 Phase 11 마이그레이션");
+
+  const validLog: ShipmentLogEntry = { kind: "batch_shipment", typeLabel: "제품 출하", label: "HB-100 5개 배치", qty: 5, departTick: 24, arriveTick: 84, cost: 1500, express: false, completed: false };
+  const withLog = clone(s0);
+  withLog.logistics.shipmentLogs = [{ ...validLog }];
+  check(JSON.stringify(validateStateObject(clone(withLog))) === JSON.stringify(withLog), "유효한 운송 이력 1건 저장 검증 통과 (키 순서까지 동일)");
+  tamper11((o) => (o.logistics = "빈"), "logistics 문자열");
+  tamper11((o) => (o.logistics = null), "logistics null");
+  tamper11((o) => delete o.logistics.warehouseLevel, "warehouseLevel 누락");
+  tamper11((o) => (o.logistics.warehouseLevel = 0), "warehouseLevel 0");
+  tamper11((o) => (o.logistics.warehouseLevel = 5), "warehouseLevel 5");
+  tamper11((o) => (o.logistics.warehouseLevel = 1.5), "warehouseLevel 소수");
+  tamper11((o) => (o.logistics.safetyStock = 10), "safetyStock 하한 미만(10)");
+  tamper11((o) => (o.logistics.safetyStock = 250), "safetyStock 상한 초과(250)");
+  tamper11((o) => (o.logistics.safetyStock = 40.5), "safetyStock 소수");
+  tamper11((o) => (o.logistics.safetyStock = "40"), "safetyStock 문자열");
+  tamper11((o) => (o.logistics.truckCount = 0), "truckCount 0");
+  tamper11((o) => (o.logistics.truckCount = 5), "truckCount 최대 초과(5)");
+  tamper11((o) => (o.logistics.truckCount = 1.5), "truckCount 소수");
+  tamper11((o) => (o.logistics.expressMode = "on"), "expressMode 문자열");
+  tamper11((o) => (o.logistics.shipmentLogs = {}), "shipmentLogs 객체");
+  tamper11((o) => (o.logistics.shipmentLogs = Array.from({ length: 13 }, () => ({ ...validLog }))), "shipmentLogs 13건 상한 초과");
+  tamper11((o) => (o.logistics.shipmentLogs = [{ ...validLog, kind: "teleport" }]), "운송 이력 알 수 없는 kind");
+  tamper11((o) => (o.logistics.shipmentLogs = [{ ...validLog, typeLabel: "원자재 입고" }]), "운송 이력 typeLabel 불일치");
+  tamper11((o) => (o.logistics.shipmentLogs = [{ ...validLog, label: "" }]), "운송 이력 label 빈 문자열");
+  tamper11((o) => (o.logistics.shipmentLogs = [{ ...validLog, qty: 0 }]), "운송 이력 qty 0");
+  tamper11((o) => (o.logistics.shipmentLogs = [{ ...validLog, departTick: -1 }]), "운송 이력 departTick 음수");
+  tamper11((o) => (o.logistics.shipmentLogs = [{ ...validLog, arriveTick: 23 }]), "운송 이력 arriveTick < departTick");
+  tamper11((o) => (o.logistics.shipmentLogs = [{ ...validLog, arriveTick: 24 + 61 }]), "운송 이력 운송 소요 60틱 초과");
+  tamper11((o) => (o.logistics.shipmentLogs = [{ ...validLog, cost: -1 }]), "운송 이력 cost 음수");
+  tamper11((o) => (o.logistics.shipmentLogs = [{ ...validLog, express: "no" }]), "운송 이력 express 문자열");
+  tamper11((o) => (o.logistics.shipmentLogs = [{ ...validLog, completed: "yes" }]), "운송 이력 completed 문자열");
+  tamper11((o) => (o.company.expenseBreakdown.logistics = -1), "expenseBreakdown.logistics 음수");
+  tamper11((o) => (o.company.expenseBreakdown.logistics = "0"), "expenseBreakdown.logistics 문자열");
+
+  // 13-13. 결정적 동작 (물류 상태 포함 480틱 완전 동일)
+  const det11A = advanceTicks(s0, 480);
+  const det11B = advanceTicks(s0, 480);
+  check(
+    JSON.stringify(det11A) === JSON.stringify(det11B) && isStateFinite(det11A) && cashInvariant(det11A) && det11A.logistics.shipmentLogs.length > 0 && det11A.company.expenseBreakdown.logistics > 0,
+    "결정적 시뮬레이션: Phase 11 상태(운송 이력·운송비) 포함 480틱 완전 동일 · 현금 불변식 유지",
+  );
 }
 
 /* ────────────────────────── 결과 ────────────────────────── */

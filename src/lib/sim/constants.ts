@@ -339,7 +339,7 @@ export const ROADMAP: RoadmapPhase[] = [
   { phase: 8, title: "거래처 · 계약 · 수주", summary: "B2B 거래처 5곳, 결정적 수주 제안, 최대 3건 진행 계약, 수동 납품, 신뢰도·장기 거래처 보너스, 기한 초과 위약금", status: "done" },
   { phase: 9, title: "AI 경영 비서", summary: "실제 게임 상태 기반 결정적 업무 보고·제안 카드(수리·발주·교육·급여 협상·납품·생산품 전환) 승인 실행, 선택형 Gemini 직원 대화(미연결 시 정직 안내)", status: "done" },
   { phase: 10, title: "연구개발 · 기술 트리", summary: "자동화·소재·품질·공정·경영 3트랙 9개 기술 연구(RP·연구비·게임 시간)와 실제 효과 반영", status: "done" },
-  { phase: 11, title: "물류 · 창고 · 운송", summary: "창고 확장, 배송 스케줄, 트럭 운송 관리", status: "planned" },
+  { phase: 11, title: "물류 · 창고 · 운송", summary: "통합 창고 용량·확장(Lv1~4), 안전재고 자동 발주, 5톤 트럭 배차·운송비·급행 옵션, 최근 12건 운송 이력", status: "done" },
   { phase: 12, title: "재무 · 회계 · 대출 · 투자", summary: "손익계산서, 현금흐름표, 대출과 설비 투자", status: "planned" },
   { phase: 13, title: "시장 · 경쟁 · 이벤트", summary: "원자재 시세, 경쟁사, 돌발 이벤트와 위기 관리", status: "planned" },
   { phase: 14, title: "다중 공장 · 기업 그룹 · 승급", summary: "2호 공장 설립, 지주회사, 최종 목표와 엔딩", status: "planned" },
@@ -663,7 +663,7 @@ export const BOTTOM_MENUS: BottomMenuDef[] = [
   { id: "finance", label: "재무", activePhase: 3 },
   { id: "contacts", label: "거래처", activePhase: 8 },
   { id: "ai", label: "AI 보고", activePhase: 9 },
-  { id: "logistics", label: "물류", activePhase: 3, plannedPhase: 11 },
+  { id: "logistics", label: "물류", activePhase: 11 },
   { id: "stats", label: "통계", activePhase: 3 },
   { id: "settings", label: "설정", activePhase: 3 },
 ];

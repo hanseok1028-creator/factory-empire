@@ -8,6 +8,7 @@ import { applyFinanceOp, isBankruptcyRisk, switchProduct } from "@/lib/sim/econo
 import { applyContractsOp, getDueSoonContracts } from "@/lib/sim/clients";
 import { approveProposal, dismissProposal, getPendingProposalCount } from "@/lib/sim/aiBriefing";
 import { applyResearchOp, TECH_BY_ID } from "@/lib/sim/research";
+import { applyLogisticsOp } from "@/lib/sim/logistics";
 import { demolishStructure, placeStructure, purchaseExpansion } from "@/lib/sim/construction";
 import { GAME_MINUTES_PER_REAL_SECOND, PLACEABLES } from "@/lib/sim/constants";
 import { applyStaffOp, getEmployeeDetail } from "@/lib/sim/employees";
@@ -23,6 +24,7 @@ import type {
   FactoryEmpireState,
   FinanceOp,
   GameSpeed,
+  LogisticsOp,
   PlaceableKind,
   ProductId,
   ResearchOp,
@@ -38,7 +40,7 @@ import EmployeeDetail from "./ui/EmployeeDetail";
 import { Icon } from "./ui/Icons";
 import Joystick from "./ui/Joystick";
 import CategoryPanel, { LeftRail, MobileMenuButton, type LeftMenuId } from "./ui/LeftMenu";
-import ModalHost, { type ContactsTab, type FinanceTab } from "./ui/Modals";
+import ModalHost, { type ContactsTab, type FinanceTab, type LogisticsTab } from "./ui/Modals";
 import type { AiTab } from "./ui/AiBriefingPanel";
 import TopBar, { type LayoutMode } from "./ui/TopBar";
 
@@ -99,6 +101,7 @@ export default function GameShell() {
   const [financeTab, setFinanceTab] = useState<FinanceTab>("summary");
   const [contactsTab, setContactsTab] = useState<ContactsTab>("offers");
   const [aiTab, setAiTab] = useState<AiTab>("proposals");
+  const [logisticsTab, setLogisticsTab] = useState<LogisticsTab>("warehouse");
   const [toast, setToast] = useState<ToastState | null>(null);
   const [layout, setLayout] = useState<LayoutMode>("desktop");
   const [runToggle, setRunToggle] = useState(false);
@@ -392,7 +395,7 @@ export default function GameShell() {
   useEffect(() => {
     const w = window as unknown as { __FACTORY_EMPIRE__?: Record<string, unknown> };
     w.__FACTORY_EMPIRE__ = {
-      version: "0.10.0",
+      version: "0.11.0",
       getState: () => stateRef.current,
       getScene: () => sceneRef.current?.getDebug() ?? null,
       getSound: () => soundRef.current?.getDebug() ?? null,
@@ -416,6 +419,7 @@ export default function GameShell() {
         layout,
         modal: modalRef.current,
         aiTab: aiTabRef.current,
+        logisticsTab,
         menu: menuRef.current,
         runToggle,
         hintDismissed,
@@ -425,7 +429,7 @@ export default function GameShell() {
     return () => {
       delete w.__FACTORY_EMPIRE__;
     };
-  }, [runToggle, layout, hintDismissed, doSave]);
+  }, [runToggle, layout, hintDismissed, doSave, logisticsTab]);
 
   /* ─────────────── 9. 핸들러 ─────────────── */
   const commit = useCallback((updater: (s: FactoryEmpireState) => FactoryEmpireState): FactoryEmpireState | null => {
@@ -681,6 +685,24 @@ export default function GameShell() {
       }
       commit(() => res.state);
       showToast(res.message ?? (op.type === "start" ? "연구를 시작했습니다" : "연구를 취소했습니다"), "good");
+      getSound().playSuccess();
+    },
+    [commit, getSound, showToast],
+  );
+
+  /* ─────────────── Phase 11: 물류(창고 확장 · 트럭 구매 · 안전재고 · 급행 운송) 핸들러 ─────────────── */
+  const handleLogisticsOp = useCallback(
+    (op: LogisticsOp) => {
+      const cur = stateRef.current;
+      if (!cur) return;
+      const res = applyLogisticsOp(cur, op);
+      if (!res.ok) {
+        showToast(res.reason ?? "물류 조작에 실패했습니다", "warn");
+        getSound().playError();
+        return;
+      }
+      commit(() => res.state);
+      if (res.message) showToast(res.message, op.type === "set-safety-stock" ? "info" : "good");
       getSound().playSuccess();
     },
     [commit, getSound, showToast],
@@ -959,6 +981,7 @@ export default function GameShell() {
       setActiveModal((prev) => (prev === id ? null : id));
       if (id === "finance") setFinanceTab("summary");
       if (id === "ai") setAiTab("proposals");
+      if (id === "logistics") setLogisticsTab("warehouse");
       if (id === "settings" && saveRef.current) setSlots(saveRef.current.listSlots());
       getSound().playClick();
     },
@@ -1280,6 +1303,9 @@ export default function GameShell() {
               onAiTab={setAiTab}
               onAiApprove={handleAiApprove}
               onAiDismiss={handleAiDismiss}
+              logisticsTab={logisticsTab}
+              onLogisticsTab={setLogisticsTab}
+              onLogisticsOp={handleLogisticsOp}
             />
           )}
         </div>

@@ -47,7 +47,8 @@ import {
 } from "@/lib/sim/selectors";
 import { getDailyPayrollTotal, getStaffSummary } from "@/lib/sim/employees";
 import { getDailyResearchRp, getResearchModifiers, TECH_COUNT, TECH_DEFS } from "@/lib/sim/research";
-import type { CameraMode, ContractsOp, FactoryEmpireState, FinanceOp, GraphicsPreset, SettingsState, Tone } from "@/lib/sim/types";
+import { getLogisticsSummary, getTransportQuote, LOGISTICS } from "@/lib/sim/logistics";
+import type { CameraMode, ContractsOp, FactoryEmpireState, FinanceOp, GraphicsPreset, LogisticsOp, SettingsState, Tone } from "@/lib/sim/types";
 import type { SlotMeta } from "@/lib/save/saveManager";
 import { Icon, type IconName } from "./Icons";
 import { ToneChip } from "./LeftMenu";
@@ -60,6 +61,9 @@ export type FinanceTab = "summary" | "loan" | "market";
 
 /** Phase 8: 거래처 모달 탭 */
 export type ContactsTab = "offers" | "active" | "clients";
+
+/** Phase 11: 물류 모달 탭 */
+export type LogisticsTab = "warehouse" | "fleet";
 
 interface ModalHostProps {
   modal: ModalId;
@@ -88,14 +92,18 @@ interface ModalHostProps {
   onAiTab?: (tab: AiTab) => void;
   onAiApprove?: (proposalId: string) => void;
   onAiDismiss?: (proposalId: string) => void;
+  /** Phase 11: 물류 모달 탭 상태 · 창고/트럭/안전재고/급행 조작 */
+  logisticsTab?: LogisticsTab;
+  onLogisticsTab?: (tab: LogisticsTab) => void;
+  onLogisticsOp?: (op: LogisticsOp) => void;
 }
 
 const MODAL_META: Record<ModalId, { title: string; subtitle: string; icon: IconName }> = {
-  company: { title: "기업 관리", subtitle: "한빛정밀 · 기업 현황과 14단계 로드맵 (Phase 1~10 완료)", icon: "company" },
+  company: { title: "기업 관리", subtitle: "한빛정밀 · 기업 현황과 14단계 로드맵 (Phase 1~11 완료)", icon: "company" },
   finance: { title: "재무", subtitle: "손익·현금흐름 · 대출·신용 · 시장·경기 (3탭)", icon: "finance" },
   contacts: { title: "거래처", subtitle: "거래처 5곳 · 수주 제안 · 진행 계약 · 납품 (3탭)", icon: "contacts" },
   ai: { title: "AI 보고", subtitle: "실제 상태 기반 결정적 업무 보고·제안 승인 · 직원 대화 (2탭)", icon: "ai" },
-  logistics: { title: "물류", subtitle: "재고 · 도크 현황 + Phase 11 예정 안내", icon: "logistics" },
+  logistics: { title: "물류", subtitle: "통합 창고·안전재고 · 트럭 배차·운송비 · 운송 이력 (2탭)", icon: "logistics" },
   stats: { title: "통계", subtitle: "생산 · 설비 · 이벤트 로그", icon: "stats" },
   settings: { title: "설정", subtitle: "카메라 · 저장 슬롯 · 자동 저장 · 그래픽 프리셋 · 소리", icon: "settings" },
 };
@@ -278,7 +286,14 @@ export default function ModalHost(props: ModalHostProps) {
           onDismiss={props.onAiDismiss ?? (() => undefined)}
         />
       )}
-      {modal === "logistics" && <LogisticsContent state={state} />}
+      {modal === "logistics" && (
+        <LogisticsContent
+          state={state}
+          tab={props.logisticsTab ?? "warehouse"}
+          onTab={props.onLogisticsTab ?? (() => undefined)}
+          onLogisticsOp={props.onLogisticsOp}
+        />
+      )}
       {modal === "stats" && <StatsContent state={state} />}
       {modal === "settings" && <SettingsContent {...props} />}
     </Modal>
@@ -332,7 +347,7 @@ function CompanyContent({ state }: { state: FactoryEmpireState }) {
           <KV k="설비" v={`기계 ${state.machines.length}대 · 설치 시설 ${state.built.length}개 · 컨베이어 1`} />
           <KV k="직원" v={`${getStaffSummary(state).count}명 (일 급여 ${formatWon(getDailyPayrollTotal(state))}/일) · 3D 작업자 ${getStaffSummary(state).count}명`} />
           <KV k="구역" v="입고 존 · 생산 라인 · 출하 존 · 사무실 · 휴게실" />
-          <KV k="야드" v="주차장 4면 · 상하차 도크 · 5톤 트럭 1대" />
+          <KV k="야드" v={`주차장 4면 · 상하차 도크 · 5톤 트럭 ${state.logistics.truckCount}대`} />
         </Card>
         <Card title="운영 요약">
           <KV k="생산 제품" v={`${getActiveProduct(state).code} ${getActiveProduct(state).shortName} (전체 ${PRODUCTS.length}종 중 활성)`} />
@@ -342,7 +357,7 @@ function CompanyContent({ state }: { state: FactoryEmpireState }) {
         </Card>
       </div>
 
-      <Card title="개발 로드맵 — 14단계 (Phase 1~10 구현 완료)">
+      <Card title="개발 로드맵 — 14단계 (Phase 1~11 구현 완료)">
         <div className="grid grid-cols-1 gap-1.5 md:grid-cols-2">
           {ROADMAP.map((p) => {
             const done = p.status === "done";
@@ -525,6 +540,11 @@ function FinanceSummaryTab({ state }: { state: FactoryEmpireState }) {
             k="연구개발비 · 기술 (Phase 10)"
             v={`누적 ${formatWon(state.company.expenseBreakdown.research)} · RP ${formatNumber(state.research.rp)} · 완료 기술 ${state.research.unlockedTechs.length}/${TECH_COUNT}`}
             tone={state.research.unlockedTechs.length > 0 ? "good" : undefined}
+          />
+          <KV
+            k="물류·창고 (Phase 11)"
+            v={`운송비 ${formatWon(state.company.expenseBreakdown.logistics)} · 창고 ${getLogisticsSummary(state).usage.usagePct}% (${formatNumber(getLogisticsSummary(state).usage.total)}/${formatNumber(getLogisticsSummary(state).usage.capacity)}개) · 트럭 ${state.logistics.truckCount}대`}
+            tone={state.logistics.truckCount > 1 ? "good" : undefined}
           />
         </Card>
         <Card title="최근 재무 이벤트" right={<span className="text-[10px] text-[var(--dim)]">최신 14건</span>}>
@@ -1155,40 +1175,397 @@ function ContactsContent({
   );
 }
 
-/* ────────────────────────── 물류 ────────────────────────── */
-function LogisticsContent({ state }: { state: FactoryEmpireState }) {
-  const prod = getActiveProduct(state);
-  const eff = getEffectiveUnitPrice(state, prod.id);
-  const matPrice = state.economy.materialPrice;
+/* ────────────────────────── 물류 (Phase 11: 창고·재고 / 배차·운송 2탭) ────────────────────────── */
+const LOGISTICS_TABS: { id: LogisticsTab; label: string; testId: string }[] = [
+  { id: "warehouse", label: "창고·재고", testId: "logistics-tab-warehouse" },
+  { id: "fleet", label: "배차·운송", testId: "logistics-tab-fleet" },
+];
+
+function LogisticsContent({
+  state,
+  tab,
+  onTab,
+  onLogisticsOp,
+}: {
+  state: FactoryEmpireState;
+  tab: LogisticsTab;
+  onTab: (tab: LogisticsTab) => void;
+  onLogisticsOp?: (op: LogisticsOp) => void;
+}) {
   return (
-    <div className="space-y-3">
-      <PhaseBanner
-        phase={11}
-        title="물류 · 창고 · 운송 관리"
-        desc="창고 확장, 배송 스케줄, 트럭 배차와 운송비, 안전재고 설정이 추가됩니다. 지금은 자동 발주(100개)와 자동 출하(5개 배치)로 운영됩니다."
-      />
-      <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
-        <Stat label={`원자재 (정원 ${ECONOMY.rawCapacity})`} value={`${formatNumber(state.inventory.rawMaterial)}개`} tone="amber" sub={`재발주 기준 ${ECONOMY.reorderThreshold}개`} />
-        <Stat label={`반제품 (정원 ${ECONOMY.cutPartsCapacity})`} value={`${formatNumber(state.inventory.cutParts)}개`} tone="cyan" sub="절단기 → 조립기" />
-        <Stat label={`완제품 (배치 ${prod.batchSize})`} value={`${state.inventory.finishedGoods}개`} tone="good" sub={`${prod.code} · 누적 출하 ${formatNumber(state.production.unitsShipped)}개`} />
-        <Stat label="자동 입고" value={`${state.production.deliveriesReceived}회`} sub={`${ECONOMY.deliverySize}개 · ${formatWon(ECONOMY.deliverySize * matPrice)} (오늘 시세 ${formatWon(matPrice)}) · 수동 ${state.production.manualOrders}회`} />
+    <div className="space-y-3" data-testid="logistics-content">
+      <div className="grid grid-cols-2 gap-1.5" role="tablist" aria-label="물류 탭">
+        {LOGISTICS_TABS.map((t) => {
+          const active = tab === t.id;
+          return (
+            <button
+              key={t.id}
+              role="tab"
+              aria-selected={active}
+              data-testid={t.testId}
+              onClick={() => onTab(t.id)}
+              className={`hud-btn flex h-11 min-h-[44px] items-center justify-center rounded-xl border text-[12px] font-bold ${
+                active
+                  ? "border-[var(--amber)]/60 bg-[var(--amber)] text-[#14181d] shadow-[0_0_14px_rgba(245,185,59,0.3)]"
+                  : "border-white/10 bg-black/25 text-[var(--muted)] hover:text-white"
+              }`}
+            >
+              {t.label}
+            </button>
+          );
+        })}
       </div>
-      <Card title="도크 · 출하 설비 현황 (Phase 2 구현)">
-        <KV k="대형 셔터 출입문" v={state.facilities.shutterOpen ? "열림 — 통행 가능" : "닫힘 — 통행 차단"} tone={state.facilities.shutterOpen ? "good" : "neutral"} />
-        <KV k="상차 트럭" v="5톤 박스 트럭 1대 정차 중 (상하차 도크)" />
-        <KV k="자동 발주 규칙" v={`${state.inventory.autoOrder ? `${ECONOMY.reorderThreshold}개 이하 → ${ECONOMY.deliverySize}개 입고` : "꺼짐 — 생산 메뉴·입고 존에서 수동 발주"}`} />
-        <KV k="자동 출하 규칙" v={`${prod.code} 완제품 ${prod.batchSize}개 누적 → ${formatWon(eff.batchRevenue)} 정산 (수요 ×${eff.demandMult.toFixed(2)} · 품질 ${eff.grade})`} />
-        <KV k="누적 출하 배치" v={`${state.production.batchesShipped}배치 (${formatNumber(state.production.unitsShipped)}개)`} />
+      {tab === "warehouse" && <LogisticsWarehouseTab state={state} onLogisticsOp={onLogisticsOp} />}
+      {tab === "fleet" && <LogisticsFleetTab state={state} onLogisticsOp={onLogisticsOp} />}
+    </div>
+  );
+}
+
+function LogisticsWarehouseTab({
+  state,
+  onLogisticsOp,
+}: {
+  state: FactoryEmpireState;
+  onLogisticsOp?: (op: LogisticsOp) => void;
+}) {
+  const sm = getLogisticsSummary(state);
+  const u = sm.usage;
+  const prod = getActiveProduct(state);
+  const matPrice = state.economy.materialPrice;
+  const usageTone = u.full ? "bad" : u.ratio >= 0.85 ? "amber" : "good";
+  const pctClamped = Math.min(100, u.usagePct);
+  const decDisabled = sm.safetyStock <= sm.safetyMin;
+  const incDisabled = sm.safetyStock >= sm.safetyMax;
+  return (
+    <div className="space-y-3" data-testid="logistics-tab-panel-warehouse">
+      <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
+        <Stat
+          label="창고 사용률"
+          value={`${u.usagePct}%`}
+          tone={usageTone}
+          sub={`${formatNumber(u.total)} / ${formatNumber(u.capacity)}개 · 잔여 ${formatNumber(u.remaining)}개`}
+          testId="logistics-usage-pct"
+        />
+        <Stat
+          label="창고 등급"
+          value={`Lv${sm.warehouseLevel} · ${formatNumber(sm.capacity)}개`}
+          tone="cyan"
+          sub={sm.nextLevel ? `다음 Lv${sm.nextLevel} ${formatNumber(sm.nextCapacity ?? 0)}개` : "최대 등급 (Lv4)"}
+          testId="logistics-warehouse-level"
+        />
+        <Stat
+          label={`원자재 (안전재고 ${sm.safetyStock})`}
+          value={`${formatNumber(u.raw)}개`}
+          tone={u.raw < sm.safetyStock ? "amber" : "plain"}
+          sub={`자동 발주 ${sm.autoOrder ? "켜짐" : "꺼짐"} · 미달 시 ${sm.autoOrderQty}개 발주`}
+          testId="logistics-raw"
+        />
+        <Stat
+          label={`완제품 (배치 ${prod.batchSize})`}
+          value={`${formatNumber(u.finishedGoods)}개`}
+          tone="good"
+          sub={`${prod.code} · 반제품 ${u.cutParts} · 보관 ${u.storedProducts}개`}
+          testId="logistics-finished"
+        />
+      </div>
+
+      <Card title="통합 창고 — 원자재 · 반제품 · 완제품" right={<span className="text-[10px] text-[var(--dim)]">Lv1 300 → Lv2 600 → Lv3 1,000 → Lv4 1,600개</span>}>
+        <div data-testid="logistics-usage-bar">
+          <div className="mb-1 flex items-center justify-between text-[11px]" data-testid="logistics-usage-label">
+            <span className="text-[var(--muted)]">
+              사용량 {formatNumber(u.total)}개 / {formatNumber(u.capacity)}개
+            </span>
+            <span className={`font-num font-bold ${u.full ? "text-[var(--bad)]" : "text-[var(--text)]"}`}>{u.usagePct}%</span>
+          </div>
+          <Bar pct={pctClamped} tone={u.full ? "bad" : u.ratio >= 0.85 ? "amber" : "cyan"} />
+        </div>
+        <div className="mt-2 grid grid-cols-2 gap-1.5 text-[10.5px] md:grid-cols-4">
+          <div className="rounded-lg bg-black/20 px-2.5 py-1.5">
+            <span className="text-[var(--dim)]">원자재 </span>
+            <span className="font-num font-bold">{formatNumber(u.raw)}개</span>
+          </div>
+          <div className="rounded-lg bg-black/20 px-2.5 py-1.5">
+            <span className="text-[var(--dim)]">반제품 </span>
+            <span className="font-num font-bold">{formatNumber(u.cutParts)}개</span>
+          </div>
+          <div className="rounded-lg bg-black/20 px-2.5 py-1.5">
+            <span className="text-[var(--dim)]">완제품 </span>
+            <span className="font-num font-bold">{formatNumber(u.finishedGoods)}개</span>
+          </div>
+          <div className="rounded-lg bg-black/20 px-2.5 py-1.5">
+            <span className="text-[var(--dim)]">보관 제품 </span>
+            <span className="font-num font-bold">{formatNumber(u.storedProducts)}개</span>
+          </div>
+        </div>
+        {u.full && (
+          <div
+            data-testid="logistics-warehouse-full"
+            className="mt-2 rounded-lg border border-[var(--bad)]/50 bg-[var(--bad)]/12 px-2.5 py-2 text-[11px] font-semibold text-[var(--bad)]"
+          >
+            ⚠ 창고 만재 ({formatNumber(u.total)}/{formatNumber(u.capacity)}개) — 자동 발주가 보류됩니다. 창고를 확장하거나 재고를 줄이세요.
+          </div>
+        )}
+        <div className="mt-3 flex flex-col gap-2 md:flex-row md:items-center">
+          <div className="min-w-0 flex-1 text-[11px] leading-relaxed text-[var(--muted)]">
+            {sm.nextLevel ? (
+              <>
+                창고 확장 <b className="text-[var(--text)]">Lv{sm.warehouseLevel} → Lv{sm.nextLevel}</b> · 수용 {formatNumber(sm.capacity)}개 → {formatNumber(sm.nextCapacity ?? 0)}개 · 투자비 {formatWon(sm.upgradeCost ?? 0)}
+              </>
+            ) : (
+              <>최대 창고 등급(Lv4 · 1,600개)입니다.</>
+            )}
+            {sm.upgradeReason && <span className="ml-1 text-[var(--dim)]">— {sm.upgradeReason}</span>}
+          </div>
+          <button
+            data-testid="logistics-upgrade-warehouse"
+            disabled={!sm.upgradeEnabled}
+            onClick={() => onLogisticsOp?.({ type: "upgrade-warehouse" })}
+            className={`hud-btn flex h-11 min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-xl border px-3 text-[12px] font-bold ${
+              sm.upgradeEnabled
+                ? "border-[var(--amber)]/55 bg-[var(--amber)]/15 text-[var(--amber-strong)] hover:bg-[var(--amber)]/25"
+                : "border-white/8 bg-black/25 text-[var(--dim)] opacity-60"
+            }`}
+          >
+            <Icon name="logistics" size={14} />
+            {sm.nextLevel ? `창고 확장 (Lv${sm.nextLevel}) · ${formatWon(sm.upgradeCost ?? 0)}` : "최대 레벨 (Lv4)"}
+          </button>
+        </div>
       </Card>
-      <Card title="Phase 11에서 추가될 기능 (예정)">
-        <ul className="grid grid-cols-1 gap-1.5 md:grid-cols-2">
-          {["창고 확장 · 자동 창고 랙", "배송 스케줄 · 트럭 배차", "운송비 · 유류비 관리", "안전재고 · 발주 정책 설정", "입출고 이력 관리"].map((t) => (
-            <li key={t} className="flex items-center gap-2 rounded-lg border border-dashed border-white/10 bg-white/[0.02] px-2.5 py-1.5 text-[11px] text-[var(--muted)]">
-              <Icon name="lock" size={12} className="text-[var(--dim)]" />
-              {t}
-            </li>
-          ))}
-        </ul>
+
+      <Card
+        title="안전재고 설정 — 원자재 자동 발주 기준"
+        right={<span className="text-[10px] text-[var(--dim)]">{sm.autoOrder ? "자동 발주 켜짐" : "자동 발주 꺼짐 (생산 메뉴에서 켜기)"}</span>}
+      >
+        <div className="flex items-center gap-2">
+          <button
+            data-testid="logistics-safety-dec"
+            disabled={decDisabled}
+            onClick={() => onLogisticsOp?.({ type: "set-safety-stock", value: sm.safetyStock - sm.safetyStep })}
+            className={`hud-btn grid h-11 min-h-[44px] w-11 min-w-[44px] place-items-center rounded-xl border text-[12px] font-extrabold ${
+              decDisabled
+                ? "border-white/8 bg-black/25 text-[var(--dim)] opacity-50"
+                : "border-white/15 bg-white/8 text-[var(--text)] hover:bg-white/15"
+            }`}
+            aria-label="안전재고 10개 감소"
+          >
+            −10
+          </button>
+          <div className="min-w-0 flex-1 text-center">
+            <div data-testid="logistics-safety-value" className="font-num text-[20px] font-extrabold leading-tight text-[var(--amber-strong)]">
+              {sm.safetyStock}개
+            </div>
+            <div className="text-[10px] text-[var(--dim)]">
+              목표 범위 {sm.safetyMin}~{sm.safetyMax}개 · 10개 단위
+            </div>
+          </div>
+          <button
+            data-testid="logistics-safety-inc"
+            disabled={incDisabled}
+            onClick={() => onLogisticsOp?.({ type: "set-safety-stock", value: sm.safetyStock + sm.safetyStep })}
+            className={`hud-btn grid h-11 min-h-[44px] w-11 min-w-[44px] place-items-center rounded-xl border text-[12px] font-extrabold ${
+              incDisabled
+                ? "border-white/8 bg-black/25 text-[var(--dim)] opacity-50"
+                : "border-[var(--amber)]/50 bg-[var(--amber)]/12 text-[var(--amber-strong)] hover:bg-[var(--amber)]/22"
+            }`}
+            aria-label="안전재고 10개 증가"
+          >
+            +10
+          </button>
+        </div>
+        <input
+          data-testid="logistics-safety-range"
+          type="range"
+          min={sm.safetyMin}
+          max={sm.safetyMax}
+          step={sm.safetyStep}
+          value={sm.safetyStock}
+          onChange={(e) => onLogisticsOp?.({ type: "set-safety-stock", value: Number(e.target.value) })}
+          className="mt-2 h-11 w-full accent-[var(--amber)]"
+          aria-label="원자재 안전재고 목표"
+        />
+        <div className="mt-1 grid grid-cols-1 gap-1.5 text-[10.5px] text-[var(--muted)] md:grid-cols-2">
+          <div className="rounded-lg bg-black/20 px-2.5 py-1.5">
+            현재 원자재 <b className="font-num text-[var(--text)]">{formatNumber(u.raw)}개</b>{" "}
+            {u.raw < sm.safetyStock ? (
+              <span className="text-[var(--amber)]">— 안전재고 미달 · 다음 자동 발주 {sm.autoOrderQty}개</span>
+            ) : (
+              <span className="text-[var(--good)]">— 안전재고 충족</span>
+            )}
+          </div>
+          <div className="rounded-lg bg-black/20 px-2.5 py-1.5">
+            규칙: 자동 발주 켜짐 · 원자재 &lt; {sm.safetyStock}개 → {ECONOMY.deliverySize}개 단위로 채움 (오늘 시세 {formatWon(matPrice)}/개 · 100개 {
+              formatWon(ECONOMY.deliverySize * matPrice)
+            })
+          </div>
+        </div>
+      </Card>
+    </div>
+  );
+}
+
+function LogisticsFleetTab({
+  state,
+  onLogisticsOp,
+}: {
+  state: FactoryEmpireState;
+  onLogisticsOp?: (op: LogisticsOp) => void;
+}) {
+  const sm = getLogisticsSummary(state);
+  const prod = getActiveProduct(state);
+  const rawQuote = getTransportQuote(state, "raw_delivery", ECONOMY.deliverySize);
+  const rawStandard = getTransportQuote(state, "raw_delivery", ECONOMY.deliverySize, false);
+  const batchQuote = getTransportQuote(state, "batch_shipment", prod.batchSize);
+  const contractQuote = getTransportQuote(state, "contract_delivery", 10);
+  return (
+    <div className="space-y-3" data-testid="logistics-tab-panel-fleet">
+      <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
+        <Stat
+          label="보유 트럭 (5톤)"
+          value={`${sm.truckCount}대 / ${sm.maxTrucks}대`}
+          tone="cyan"
+          sub={`배차 슬롯 ${sm.slots} · 운송 중 ${sm.inTransit}건`}
+          testId="logistics-truck-count"
+        />
+        <Stat
+          label="물류·운송비 (누적)"
+          value={formatWon(sm.logisticsExpense)}
+          tone="amber"
+          sub={`트럭 일일 유류·유지비 ${formatWon(sm.dailyUpkeep)}/일`}
+          testId="logistics-expense"
+        />
+        <Stat
+          label="운송 옵션"
+          value={sm.expressMode ? "급행" : "일반"}
+          tone={sm.expressMode ? "amber" : "plain"}
+          sub={sm.expressMode ? `운송비 ×${sm.expressMult} · 5게임분 · 신뢰도 +1` : "기준 운송비 · 15게임분"}
+          testId="logistics-mode"
+        />
+        <Stat
+          label={`예상 운송비 (원자재 ${ECONOMY.deliverySize}개)`}
+          value={formatWon(rawQuote.cost)}
+          sub={`일반 ${formatWon(rawStandard.cost)} · 배치 ${prod.batchSize}개 ${formatWon(batchQuote.cost)}`}
+          testId="logistics-quote-raw"
+        />
+      </div>
+
+      <Card title="트럭 배차 · 차량 관리" right={<span className="text-[10px] text-[var(--dim)]">5톤 1대 1회 적재 {LOGISTICS.truck.capacityPerTrip}개 · 최대 {sm.maxTrucks}대</span>}>
+        <KV k="보유 차량" v={`5톤 박스 트럭 ${sm.truckCount}대 · 1회 적재 ${sm.truckCount * LOGISTICS.truck.capacityPerTrip}개`} />
+        <KV
+          k="배차 슬롯"
+          v={`${sm.slots}슬롯 · 운송 중 ${sm.inTransit}건`}
+          tone={sm.inTransit >= sm.slots ? "warn" : "good"}
+        />
+        <KV k="일일 유류·유지비" v={`${formatWon(sm.dailyUpkeep)}/일 (대당 ${formatWon(LOGISTICS.truck.upkeepPerDay)})`} />
+        <KV k="운송비 계산" v={`기본료 × 배차 횟수(ceil(수량 ÷ ${LOGISTICS.truck.capacityPerTrip * sm.truckCount})) + 개당 취급료${sm.expressMode ? " · 급행 ×" + sm.expressMult : ""}`} />
+        <div className="mt-3 flex flex-col gap-2 md:flex-row md:items-center">
+          <div className="min-w-0 flex-1 text-[11px] leading-relaxed text-[var(--muted)]">
+            {sm.truckCount < sm.maxTrucks ? (
+              <>
+                트럭 추가 구매 <b className="text-[var(--text)]">5톤 트럭 1대 · {formatWon(sm.truckPrice)}</b> — 적재 효율이 좋아져 배차 횟수·운송비가 줄고 배차 슬롯이 늘어납니다.
+              </>
+            ) : (
+              <>최대 보유 대수(4대)입니다.</>
+            )}
+            {sm.truckReason && <span className="ml-1 text-[var(--dim)]">— {sm.truckReason}</span>}
+          </div>
+          <button
+            data-testid="logistics-buy-truck"
+            disabled={!sm.truckEnabled}
+            onClick={() => onLogisticsOp?.({ type: "buy-truck" })}
+            className={`hud-btn flex h-11 min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-xl border px-3 text-[12px] font-bold ${
+              sm.truckEnabled
+                ? "border-[var(--amber)]/55 bg-[var(--amber)]/15 text-[var(--amber-strong)] hover:bg-[var(--amber)]/25"
+                : "border-white/8 bg-black/25 text-[var(--dim)] opacity-60"
+            }`}
+          >
+            <Icon name="logistics" size={14} />
+            {sm.truckCount < sm.maxTrucks ? `트럭 추가 구매 · ${formatWon(sm.truckPrice)}` : "최대 4대"}
+          </button>
+        </div>
+      </Card>
+
+      <Card title="운송 옵션 (2종)" right={<span className="text-[10px] text-[var(--dim)]">급행은 운송비 ×{sm.expressMult} · 소요 1/3 · 계약 신뢰도 +1</span>}>
+        <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
+          <button
+            data-testid="logistics-mode-standard"
+            aria-pressed={!sm.expressMode}
+            onClick={() => onLogisticsOp?.({ type: "set-express", enabled: false })}
+            className={`hud-btn flex h-11 min-h-[44px] flex-col items-center justify-center rounded-xl border px-2 text-[11.5px] font-bold ${
+              !sm.expressMode
+                ? "border-[var(--amber)]/60 bg-[var(--amber)]/18 text-[var(--amber-strong)]"
+                : "border-white/10 bg-black/25 text-[var(--muted)] hover:text-white"
+            }`}
+          >
+            <span>일반 운송</span>
+            <span className="text-[9.5px] font-medium opacity-80">기준 운송비 · 15게임분 도착</span>
+          </button>
+          <button
+            data-testid="logistics-mode-express"
+            aria-pressed={sm.expressMode}
+            onClick={() => onLogisticsOp?.({ type: "set-express", enabled: true })}
+            className={`hud-btn flex h-11 min-h-[44px] flex-col items-center justify-center rounded-xl border px-2 text-[11.5px] font-bold ${
+              sm.expressMode
+                ? "border-[var(--amber)]/60 bg-[var(--amber)]/18 text-[var(--amber-strong)]"
+                : "border-white/10 bg-black/25 text-[var(--muted)] hover:text-white"
+            }`}
+          >
+            <span>급행 운송 ×{sm.expressMult}</span>
+            <span className="text-[9.5px] font-medium opacity-80">운송비 ×{sm.expressMult} · 5게임분 · 계약 신뢰도 +1</span>
+          </button>
+        </div>
+        <div className="mt-2 grid grid-cols-1 gap-1.5 text-[10.5px] text-[var(--muted)] md:grid-cols-3" data-testid="logistics-quotes">
+          <div className="rounded-lg bg-black/20 px-2.5 py-1.5">
+            원자재 {ECONOMY.deliverySize}개 · {formatWon(rawQuote.cost)}
+          </div>
+          <div className="rounded-lg bg-black/20 px-2.5 py-1.5">
+            배치 {prod.batchSize}개 출하 · {formatWon(batchQuote.cost)}
+          </div>
+          <div className="rounded-lg bg-black/20 px-2.5 py-1.5">계약 10개 납품 · {formatWon(contractQuote.cost)}</div>
+        </div>
+      </Card>
+
+      <Card
+        title="최근 운송 이력"
+        right={<span className="text-[10px] text-[var(--dim)]">최신 {sm.logs.length}/{LOGISTICS.transport.logCap}건 · 출발 시각 · 품목 · 수량 · 유형 · 운송비 · 완료 여부</span>}
+      >
+        {sm.logs.length === 0 ? (
+          <div data-testid="shipment-empty" className="py-4 text-center text-[11.5px] text-[var(--dim)]">
+            아직 운송 이력이 없습니다 — 출하·납품·원자재 발주 시 자동으로 기록됩니다.
+          </div>
+        ) : (
+          <div className="space-y-1.5" data-testid="shipment-list">
+            {sm.logs.map((e, i) => (
+              <div
+                key={`${e.departTick}-${i}`}
+                data-testid={`shipment-row-${i}`}
+                data-completed={e.completed ? "true" : "false"}
+                data-kind={e.kind}
+                className="flex items-center gap-2 rounded-lg border border-white/6 bg-black/20 px-2.5 py-1.5"
+              >
+                <span className="shrink-0 rounded border border-white/10 bg-white/5 px-1.5 py-0.5 text-[9px] font-bold text-[var(--muted)]">
+                  {e.typeLabel}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-[11px] font-semibold text-[var(--text)]">
+                    {e.label}
+                    {e.express && <span className="ml-1 text-[9px] font-bold text-[var(--amber)]">급행</span>}
+                  </div>
+                  <div className="font-num text-[9.5px] text-[var(--dim)]">
+                    출발 {formatEventTime(e.departTick)} · 수량 {formatNumber(e.qty)}개 · 운송비 {formatWon(e.cost)}
+                  </div>
+                </div>
+                <span
+                  data-testid={`shipment-status-${i}`}
+                  className={`shrink-0 rounded-md px-1.5 py-0.5 text-[9.5px] font-bold ${
+                    e.completed ? "bg-[var(--good)]/15 text-[var(--good)]" : "bg-[var(--amber)]/15 text-[var(--amber)]"
+                  }`}
+                >
+                  {e.completed ? "완료" : "운송 중"}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
       </Card>
     </div>
   );
@@ -1340,6 +1717,34 @@ function StatsContent({ state }: { state: FactoryEmpireState }) {
           value={`×${getResearchModifiers(state).speedMult.toFixed(2)} · ×${getResearchModifiers(state).priceMult.toFixed(2)}`}
           sub={`마모 ×${getResearchModifiers(state).wearMult.toFixed(2)} · 불량 ×${getResearchModifiers(state).defectMult.toFixed(2)} · 고장 ×${getResearchModifiers(state).failureMult.toFixed(2)}`}
           testId="stats-research-mods"
+        />
+      </div>
+      <div className="grid grid-cols-2 gap-2 md:grid-cols-4" data-testid="stats-phase11">
+        <Stat
+          label="물류·운송비 (누적)"
+          value={formatWon(state.company.expenseBreakdown.logistics)}
+          sub={`트럭 일일 유류·유지비 ${formatWon(getLogisticsSummary(state).dailyUpkeep)}/일 · ${state.logistics.expressMode ? "급행 운송" : "일반 운송"}`}
+          tone="amber"
+          testId="stats-logistics-cost"
+        />
+        <Stat
+          label="창고 사용률"
+          value={`${getLogisticsSummary(state).usage.usagePct}%`}
+          sub={`${formatNumber(getLogisticsSummary(state).usage.total)}/${formatNumber(getLogisticsSummary(state).usage.capacity)}개 · Lv${state.logistics.warehouseLevel}`}
+          tone={getLogisticsSummary(state).usage.full ? "bad" : "cyan"}
+          testId="stats-warehouse-usage"
+        />
+        <Stat
+          label="보유 트럭 (5톤)"
+          value={`${state.logistics.truckCount}대`}
+          sub={`배차 슬롯 ${state.logistics.truckCount} · 운송 중 ${getLogisticsSummary(state).inTransit}건`}
+          testId="stats-truck-count"
+        />
+        <Stat
+          label="원자재 안전재고"
+          value={`${state.logistics.safetyStock}개`}
+          sub={`자동 발주 ${state.inventory.autoOrder ? "켜짐" : "꺼짐"} · 미달 시 ${getLogisticsSummary(state).autoOrderQty}개 발주`}
+          testId="stats-safety-stock"
         />
       </div>
       <Card title="설비별 실적">

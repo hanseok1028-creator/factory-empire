@@ -1,0 +1,277 @@
+{
+  "base": "http://127.0.0.1:3100",
+  "startedAt": "2026-12-31 04:30:58",
+  "checks": [
+    {
+      "name": "[가로] 레이아웃 = landscape · v0.11.0 핸들",
+      "pass": true,
+      "detail": "layout=landscape"
+    },
+    {
+      "name": "[가로] v0.10.0 세이브 마이그레이션: logistics {Lv1, 40, 1대, 일반, []} · 물류·운송비 0 · 자금 ₩39,600,000 · 2일차 유지",
+      "pass": true,
+      "detail": "logistics={'warehouseLevel': 1, 'safetyStock': 40, 'truckCount': 1, 'expressMode': False, 'shipmentLogs': []} cash=39600000 logisticsExp=0"
+    },
+    {
+      "name": "[가로] 하단 '물류' 버튼: P11 예정 배지 없음 (텍스트 = '물류') · 예정 점 없음",
+      "pass": true,
+      "detail": "text='물류'"
+    },
+    {
+      "name": "[가로] 물류 모달: 제목 '물류' · 2탭(창고·재고 / 배차·운송) · 44px 이상 · 예정 배너 없음",
+      "pass": true,
+      "detail": "tabH=44/44"
+    },
+    {
+      "name": "[가로] 창고·재고 탭 요약: 사용률 42.7% (128/300개 · 잔여 172개) · Lv1 300개 · 원자재 100개 · 완제품 8개(배치 5)",
+      "pass": true,
+      "detail": "pct=42.7% level=Lv1 · 300개"
+    },
+    {
+      "name": "[가로] 창고 확장 버튼 44px 이상 · '창고 확장 (Lv2) · ₩2,000,000' 활성",
+      "pass": true,
+      "detail": "h=44 txt=창고 확장 (Lv2) · ₩2,000,000"
+    },
+    {
+      "name": "[가로] 창고 확장 Lv1→2: 자금 −₩2,000,000 (₩37,600,000) · 투자비 ₩12,400,000 · 수용 300→600개 · 물류·운송비 불변 · 현금 불변식",
+      "pass": true,
+      "detail": "cash=37600000 capital=12400000"
+    },
+    {
+      "name": "[가로] 확장 후 UI: 창고 등급 'Lv2 · 600개' · 사용률 21.3% (128/600) · 확장 버튼 '창고 확장 (Lv3) · ₩4,500,000'",
+      "pass": true,
+      "detail": "pct=21.3% up=창고 확장 (Lv3) · ₩4,500,000"
+    },
+    {
+      "name": "[가로] 안전재고 UI: 44px ±10 버튼 · 슬라이더(20~200 · step 10) · 초기값 40개",
+      "pass": true,
+      "detail": "h=44/44"
+    },
+    {
+      "name": "[가로] 안전재고 40→60개 (+10 ×2): 자금 변동 없음 · 이벤트 로그 · UI 60개",
+      "pass": true,
+      "detail": "safety=60"
+    },
+    {
+      "name": "[가로] 안전재고 60→50개 (−10): UI 50개 · 상태 50",
+      "pass": true,
+      "detail": "safety=50"
+    },
+    {
+      "name": "[가로] 배차·운송 탭: 보유 트럭 1대/4대 · 물류·운송비 ₩0 · 일반 운송 · 빈 운송 이력 안내",
+      "pass": true,
+      "detail": "truck=1대 / 4대 expense=₩0"
+    },
+    {
+      "name": "[가로] 예상 운송비(일반): 원자재 100개 ₩10,000 · 배치 5개 ₩1,500",
+      "pass": true,
+      "detail": "quote=₩10,000"
+    },
+    {
+      "name": "[가로] 트럭 추가 구매 버튼 44px 이상 · '트럭 추가 구매 · ₩3,500,000' 활성",
+      "pass": true,
+      "detail": "h=44 txt=트럭 추가 구매 · ₩3,500,000"
+    },
+    {
+      "name": "[가로] 트럭 구매 1→2대: 자금 −₩3,500,000 (₩34,100,000) · 투자비 ₩15,900,000 · 운송비 견적 ₩10,000 → ₩7,000 (1배차)",
+      "pass": true,
+      "detail": "truck=2 cash=34100000"
+    },
+    {
+      "name": "[가로] 트럭 2대 후 UI: '2대 / 4대' · 예상 운송비 ₩7,000 · 트럭 추가 구매 버튼 유지",
+      "pass": true,
+      "detail": "truck=2대 / 4대 quote=₩7,000"
+    },
+    {
+      "name": "[가로] 급행 운송 전환: expressMode true · 자금 변동 없음 · 견적 ₩7,000 → ₩10,150 (×1.45) · 이벤트 로그",
+      "pass": true,
+      "detail": "mode=True quote=₩10,150"
+    },
+    {
+      "name": "[가로] 10x 배속 설정",
+      "pass": true,
+      "detail": "speed=10"
+    },
+    {
+      "name": "[가로] 10x 진행: 운송 이력 4건 이상 · 완료/운송 중 혼재 · 물류·운송비 누적 > 0 · 급행 표시 · 현금 불변식",
+      "pass": true,
+      "detail": "logs=4 logisticsExp=8700 batches=4 deliveries=0"
+    },
+    {
+      "name": "[가로] 운송비 원장 일치: 최근 이력 운송비 합 ≤ 누적 물류·운송비 (12건 상한으로 오래된 이력은 잘림)",
+      "pass": true,
+      "detail": "sumLogs=8700 total=8700"
+    },
+    {
+      "name": "[가로] 운송 이력 UI: 최신순 목록 · 각 행에 출발 시각·품목·수량·유형·운송비·완료 여부(완료/운송 중) · 급행 표시",
+      "pass": true,
+      "detail": "rows=4 row0=제품 출하 · HB-100 5개 배치급행 · 출발 1일차 20:36 · 수량 5개 · 운송비 ₩2,175 · 운송 중"
+    },
+    {
+      "name": "[가로] 배차·운송 탭 요약 갱신: 보유 트럭 2대/4대 · 물류·운송비 누적 표시 · 급행 · 운송 중 건수",
+      "pass": true,
+      "detail": "expense=₩8,700 expected=₩8,700"
+    },
+    {
+      "name": "[가로] 저장(flushSave) 성공",
+      "pass": true,
+      "detail": "{'lastSavedAt': 1798659107305, 'lastError': None, 'failCount': 0}"
+    },
+    {
+      "name": "[가로] 새로고침 복원: 창고 Lv2 · 안전재고 50 · 트럭 2대 · 급행 · 운송 이력 · 물류·운송비 · 자금 유지",
+      "pass": true,
+      "detail": "cash=34301300 logisticsExp=8700 logs=4"
+    },
+    {
+      "name": "[가로] 새로고침 후 물류 모달(창고·재고 기본 탭): Lv2 · 600개 · 안전재고 50개",
+      "pass": true,
+      "detail": "level=Lv2 · 600개 safety=50개"
+    },
+    {
+      "name": "[가로] pageerror 0 · console.error 0",
+      "pass": true,
+      "detail": "console=0 page=0"
+    },
+    {
+      "name": "[복원] 창고 Lv2 · 안전재고 50 · 트럭 2대 · 급행 · 운송 이력 · 물류·운송비 · 현금 불변식 유지",
+      "pass": true,
+      "detail": "cash=34301300 logisticsExp=8700"
+    },
+    {
+      "name": "[복원] 배차·운송 탭: 2대 / 4대 · 급행 · 운송 이력 행 표시",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[복원] pageerror 0 · console.error 0",
+      "pass": true,
+      "detail": "console=0 page=0"
+    },
+    {
+      "name": "[변조] logistics.safetyStock 5 (하한 20 미만) → 세이브 거부 · 새 게임(1일차 · ₩50,000,000 · 기본 물류)",
+      "pass": true,
+      "detail": "day=1 cash=50000000 safety=40"
+    },
+    {
+      "name": "[변조] safetyStock: pageerror 0 · console.error 0",
+      "pass": true,
+      "detail": "console=0 page=0"
+    },
+    {
+      "name": "[변조] logistics.truckCount 5 (최대 4대 초과) → 세이브 거부 · 새 게임",
+      "pass": true,
+      "detail": "trucks=1 cash=50000000"
+    },
+    {
+      "name": "[변조] truckCount: pageerror 0 · console.error 0",
+      "pass": true,
+      "detail": "console=0 page=0"
+    },
+    {
+      "name": "[변조] 운송 이력 arriveTick−departTick = 61틱 (소요 60틱 초과) → 세이브 거부 · 새 게임",
+      "pass": true,
+      "detail": "logs=0 cash=50000000"
+    },
+    {
+      "name": "[변조] 운송 소요 시간: pageerror 0 · console.error 0",
+      "pass": true,
+      "detail": "console=0 page=0"
+    },
+    {
+      "name": "[세로] 레이아웃 = portrait · 가로 오버플로 없음 · 하단 '물류' P11 배지 없음",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[세로] 물류 모달: 2탭 44px 이상 · 창고·재고 탭 표시 · 사용률 42.7%",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[세로] 안전재고 +10 동작: 40→50개 · 44px 버튼",
+      "pass": true,
+      "detail": "safety=50"
+    },
+    {
+      "name": "[세로] 배차·운송 탭: 보유 트럭 1대/4대 · 트럭 추가 구매 버튼 44px",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[세로] pageerror 0 · console.error 0",
+      "pass": true,
+      "detail": "console=0 page=0"
+    },
+    {
+      "name": "[PC] 레이아웃 = desktop · 좌측 레일 표시 · 가로 오버플로 없음 · 복원 상태(창고 Lv2 · 안전재고 50 · 트럭 2대 · 급행)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[PC] 하단 바: 'Phase 1~11 구현 · v0.11.0' · '물류' 버튼 P11 배지 없음",
+      "pass": true,
+      "detail": "기업 관리 재무 거래처 AI 보고 3 물류 통계 설정 Phase 1~11 구현 · v0.11.0"
+    },
+    {
+      "name": "[PC] 물류 모달(창고·재고 탭): 2탭 · Lv2 · 600개 · 사용률/안전재고 50개 · 창고 확장 (Lv3) ₩4,500,000",
+      "pass": true,
+      "detail": "w=760 pct=18% expected=18% (108/600)"
+    },
+    {
+      "name": "[PC] 배차·운송 탭: 2대 / 4대 · 급행 · 물류·운송비 · 운송 이력 행",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[PC] 재무 요약: '물류·운송비 (창고·트럭)' 행 · '물류·창고 (Phase 11)' 창고 사용률/트럭 수 · 현금 불변식 일치",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[PC] 통계 stats-phase11: 물류·운송비 누적 · 창고 사용률 · 보유 트럭 2대 · 안전재고 50개",
+      "pass": true,
+      "detail": "cost=₩8,700 usage=18% expected=18% truck=2대"
+    },
+    {
+      "name": "[PC] 기업 관리: 로드맵 'Phase 1~11 구현 완료' · '물류 · 창고 · 운송' 완료(예정 아님) · 야드 5톤 트럭 2대",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[PC] pageerror 0 · console.error 0",
+      "pass": true,
+      "detail": "console=0 page=0"
+    },
+    {
+      "name": "프로덕션 서버 종료 확인 (포트 3100 닫힘)",
+      "pass": true,
+      "detail": "port_open=False"
+    }
+  ],
+  "steps": [
+    "프로덕션 서버 시작 (next start -p 3100 · Phase 11 오프라인 모드)…",
+    "서버 준비 완료: http://127.0.0.1:3100",
+    "═══ [1] 모바일 가로 844×390 (1순위) — Phase 11 물류·창고·운송 검증 시작 ═══",
+    "스크린샷 저장: screenshots/v11-logistics/mobile-landscape-logistics-warehouse.png",
+    "스크린샷 저장: screenshots/v11-logistics/mobile-landscape-logistics-fleet.png",
+    "═══ [2] 새 브라우저 프로세스로 새로고침 복원 검증 ═══",
+    "═══ [3] 변조 세이브 거부 (safetyStock 5 / truckCount 5 / 운송 소요 61틱) ═══",
+    "═══ [4] 모바일 세로 390×844 회귀 검증 ═══",
+    "═══ [5] PC 1280×800 회귀 검증 ═══",
+    "스크린샷 저장: screenshots/v11-logistics/desktop-phase11.png"
+  ],
+  "console_errors": [],
+  "page_errors": [],
+  "screenshots": [
+    "screenshots/v11-logistics/mobile-landscape-logistics-warehouse.png",
+    "screenshots/v11-logistics/mobile-landscape-logistics-fleet.png",
+    "screenshots/v11-logistics/desktop-phase11.png"
+  ],
+  "metrics": {},
+  "ok": true,
+  "summary": {
+    "passed": 49,
+    "failed": 0,
+    "total": 49
+  }
+}

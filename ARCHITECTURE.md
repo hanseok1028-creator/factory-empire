@@ -1,6 +1,6 @@
 # FACTORY EMPIRE — 아키텍처 문서
 
-> 현실형 3D 제조 공장 경영 시뮬레이션. **Phase 1~10 구현 완료** (v0.10.0).
+> 현실형 3D 제조 공장 경영 시뮬레이션. **Phase 1~11 구현 완료** (v0.11.0).
 > **모바일 최우선(mobile-first) · 가로 화면(Landscape) 기본** — PC(1280×800)와 세로(390×844)는 반응형으로 함께 지원한다.
 > 이 문서는 1단계(기술 검토) 산출물에서 출발했으며, 4단계 이후 확장의 기준점 역할을 한다.
 
@@ -546,3 +546,33 @@ SaveFile (format: "factory-empire-save", version: 1)
 - 브라우저 검증 `scripts/verify_phase10.py` (48개 단언): 모바일 가로 844×390 최우선(v0.9.0 마이그레이션 → 연구 드로어 3트랙 9카드 → 합금 가공 최적화 시작(자금·RP 차감) → 10x 배속 6게임시간 완료 → 출하 단가 +6% 반영 → 저장·새로고침·새 브라우저 복원) + 진행 중 바·완료 배지 스크린샷·취소 50% 환급 + 변조 거부 3종 + 세로 390×844 + PC 1280×800(재무·통계·로드맵). pageerror·console.error 0, 포트 3100 종료 확인.
 - 픽스처: `scripts/fixtures/v0.9.0-state.json`(2일차 08:00 · 정상 가동 기계 3대 · 자금 ₩39,600,000 · RP 필드 없음 — v0.9.0 세이브 마이그레이션용).
 - 스크린샷 `screenshots/v10-research/`: `mobile-landscape-research-tree.png` · `mobile-landscape-research-active.png` · `desktop-phase10.png`.
+
+---
+
+## Phase 11 — 물류 · 창고 · 운송 (`src/lib/sim/logistics.ts`)
+
+### 엔진 (순수 결정적 모듈)
+- **통합 창고**: `WAREHOUSE_LEVELS` Lv1 300 → Lv2 600(₩2,000,000) → Lv3 1,000(₩4,500,000) → Lv4 1,600개(₩8,000,000). `getWarehouseUsage(state)` = 원자재 + 반제품 + 완제품 + Σ productStock(보관 제품) / `getWarehouseCapacity`. 한도를 넘는 수동 발주는 거부, 자동 발주는 남은 공간만큼 부분 입고하고 공간이 없으면 보류 + `⚠ 창고 만재` 경고(직전 로그가 같으면 중복 생략). 기존 공정별 정원(원자재 150 · 반제품 60 · 완제품 60) 합 270 < Lv1 300이라 기존 세이브는 안전하게 동작한다.
+- **안전재고**: `logistics.safetyStock` 20~200(기본 40 · 10개 단위). `processAutoOrder(state)`가 엔진 틱마다 `autoOrder && rawMaterial < safetyStock` 이면 `getAutoOrderQty`(배송 단위 100개 배수)로 발주하고, 원자재비(material) + 운송비(logistics)를 차감하고 운송 이력을 남긴다.
+- **트럭 · 운송비**: 5톤 트럭 1대(최대 4대 · 대당 ₩3,500,000 · 1회 적재 60개 · 자정 대당 ₩6,000 일일 유지비). `getTransportQuote(state, kind, qty, expressOverride?)` = `ceil(qty ÷ (60 × 트럭 수))` 배차 × 1회 기본료 + 개당 취급료 × (급행 1.45). 유형 4종: `raw_order`(원자재 발주 · ₩3,000+40/개) · `raw_delivery`(원자재 입고 · 동일) · `batch_shipment`(제품 출하 · ₩1,200+60/개) · `contract_delivery`(계약 납품 · ₩2,500+80/개).
+- **운송 옵션**: 일반(15게임분 = 60틱) / 급행(운송비 ×1.45 · 5게임분 = 20틱 · 정상 계약 납품 신뢰도 +1).
+- **운송 이력**: `dispatchTransport`가 `expenseBreakdown.logistics`에 운송비를 기록하고 `shipmentLogs`(최신이 앞 · 최대 12건 — kind·typeLabel·label·qty·departTick·arriveTick·cost·express·completed)를 남긴다. `tickLogistics`가 매 틱 도착 시각을 지난 이력을 완료(true)로 갱신, `getInTransitCount`가 운송 중(배차 슬롯) 건수.
+- **연결 지점**: `engine.ts` 자정 `tickLogisticsDay`(트럭 유지비 — 법인세 정산 전에 부과) · 틱 `tickLogistics` · 자동 발주 `processAutoOrder` · 배치 출하 `dispatchTransport("batch_shipment")` · `actions.ts` 수동 발주 · `clients.ts` `deliverContract`(운송비 + 급행 신뢰도 +1).
+- **조작**: `applyLogisticsOp` — `upgrade-warehouse` · `buy-truck` · `set-safety-stock` · `set-express`. 창고 확장·트럭 구매는 `expenseBreakdown.capital`(투자비)로 기록.
+
+### UI (모바일 가로 844×390 최우선)
+- 하단 `물류` 메뉴 활성화(Phase 11, `plannedPhase` 제거 → P11 배지 없음) → `LogisticsContent` 2탭(`창고·재고` / `배차·운송`, 각 44px).
+  - 창고·재고 탭: 사용률(%)·창고 등급·원자재(안전재고)·완제품 요약, 사용량 바, 창고 확장 버튼(44px), 안전재고 −10/+10 44px 버튼 + 슬라이더(20~200 · step 10).
+  - 배차·운송 탭: 보유 트럭·물류·운송비 누적·운송 옵션·예상 운송비 요약, 트럭 추가 구매 44px 버튼, 일반/급행 운송 전환 버튼(44px), 최근 운송 이력 12건(출발 시각·품목·수량·유형·운송비·완료 여부).
+- 재무 요약 `물류·운송비 (창고·트럭)` 행 · `물류·창고 (Phase 11)` KV · 통계 `stats-phase11` 4지표 · 기업 관리 로드맵 `Phase 1~11 구현 완료` · 하단 바 `Phase 1~11 구현 · v0.11.0`.
+- `data-testid`: `logistics-content` · `logistics-tab-warehouse|fleet` · `logistics-tab-panel-warehouse|fleet` · `logistics-usage-pct` · `logistics-warehouse-level` · `logistics-raw` · `logistics-finished` · `logistics-upgrade-warehouse` · `logistics-safety-value|-dec|-inc|-range` · `logistics-truck-count` · `logistics-expense` · `logistics-mode` · `logistics-quote-raw` · `logistics-buy-truck` · `logistics-mode-standard|express` · `shipment-list` · `shipment-row-{i}` · `shipment-status-{i}` · `shipment-empty` · `stats-logistics-cost` · `stats-warehouse-usage` · `stats-truck-count` · `stats-safety-stock`.
+
+### 세이브 (스키마 v1 유지, v0.10.0 → v0.11.0 마이그레이션)
+- v0.10.0 세이브(`logistics` · `expenseBreakdown.logistics` 없음) → `logistics: { warehouseLevel: 1, safetyStock: 40, truckCount: 1, expressMode: false, shipmentLogs: [] }` · `expenseBreakdown.logistics: 0` 기본값 보강.
+- 존재하면: `warehouseLevel` 1~4 정수 · `safetyStock` 20~200 정수 · `truckCount` 1~4 정수 · `expressMode` boolean · `shipmentLogs` ≤ 12건(각 항목: 유효 kind · typeLabel 일치 · label 1~60자 · qty 1~100,000 정수 · departTick ≥ 0 · arriveTick ≥ departTick & 소요 ≤ 60틱 · cost ≥ 0 · express/completed boolean) · `expenseBreakdown.logistics ≥ 0` 을 엄격 검증해 변조를 거부.
+
+### 검증
+- 단위 테스트 섹션 13 (전체 942개 단언 중 Phase 11 추가 81개): 창고·안전재고·트럭·급행 상수, 초기 상태·로드맵·메뉴, 창고 확장 Lv1→4(투자비·최대·자금 부족), 안전재고 설정·클램프, 자동 발주량·발주 실행·운송 이력 완료, 창고 만재 보류·부분 입고·수동 발주 제한·확장 후 발주, 트럭 구매 최대 4대·효율(배차 횟수), 급행 견적·전환·계약 신뢰도 +1, 자정 트럭 유지비, 배치 출하 운송비·이력 12건 상한·최신순, 물류 요약·AI 보고·상태 요약, v0.10.0 마이그레이션·저장/JSON 왕복, 변조 거부 28종, 결정적 480틱.
+- 브라우저 검증 `scripts/verify_phase11.py` (49개 단언): 모바일 가로 844×390 최우선(v0.10.0 마이그레이션 → P11 배지 없음 → 2탭 → 창고 확장·안전재고 → 트럭 구매·급행 전환 → 10x 배속 실제 운송 이력 → 저장·새로고침·새 브라우저 복원) + 변조 거부 3종 + 세로 390×844 + PC 1280×800(재무·통계·로드맵). pageerror·console.error 0, 포트 3100 종료 확인.
+- 픽스처: `scripts/fixtures/v0.10.0-state.json`(2일차 08:00 · 정상 가동 기계 3대 · 자금 ₩39,600,000 · research 포함 · logistics 필드 없음 — v0.10.0 세이브 마이그레이션용).
+- 스크린샷 `screenshots/v11-logistics/`: `mobile-landscape-logistics-warehouse.png` · `mobile-landscape-logistics-fleet.png` · `desktop-phase11.png`.

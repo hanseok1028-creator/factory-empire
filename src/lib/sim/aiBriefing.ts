@@ -31,6 +31,7 @@ import {
 import { departmentLabel, getEmployeeDailyPay, getExpectedDailyPay, getStaffSummary, isInDanger, negotiateSalary, roleLabel, trainEmployee } from "./employees";
 import { formatWon } from "./format";
 import { getMaintenancePerDay, getRepairCost } from "./machines";
+import { LOGISTICS, getInTransitCount, getLogisticsSummary, getWarehouseUsage } from "./logistics";
 import { TECH_BY_ID, TECH_COUNT } from "./research";
 import { appendLog, cloneState } from "./stateUtils";
 import type {
@@ -576,6 +577,19 @@ export function buildAiBriefing(s: FactoryEmpireState): AiBriefing {
   if (s.finance.loanBalance > 0 && isBankruptcyRisk(s)) {
     alerts.push({ tone: "bad", text: `파산 위험 — 보유 자금 ${formatWon(s.company.cash)} · 대출 잔액 ${formatWon(s.finance.loanBalance)}` });
   }
+  // Phase 11: 물류·창고 경고
+  const lgSummary = getLogisticsSummary(s);
+  if (lgSummary.usage.full) {
+    alerts.push({
+      tone: "bad",
+      text: `창고 만재 (${lgSummary.usage.total}/${lgSummary.usage.capacity}개) — 자동 발주 보류 · 창고 확장(Lv${lgSummary.warehouseLevel + 1 <= LOGISTICS.maxWarehouseLevel ? lgSummary.warehouseLevel + 1 : lgSummary.warehouseLevel}) 필요`,
+    });
+  } else if (lgSummary.usage.ratio >= 0.85) {
+    alerts.push({
+      tone: "warn",
+      text: `창고 사용률 ${lgSummary.usage.usagePct}% (${lgSummary.usage.total}/${lgSummary.usage.capacity}개) — 창고 확장 권장`,
+    });
+  }
 
   const staff: AiStaffReport[] = s.employees.map((e) => buildStaffReport(s, e, proposals));
   if (staff.length === 0) {
@@ -635,6 +649,12 @@ export function buildAiBriefing(s: FactoryEmpireState): AiBriefing {
         ? `연구 중 ${TECH_BY_ID[s.research.activeResearch.techId]?.name ?? s.research.activeResearch.techId} · 남은 ${s.research.activeResearch.remainingHours.toFixed(1)}시간`
         : `연구개발비 ${formatWon(s.company.expenseBreakdown.research)} · 진행 중 연구 없음`,
       tone: s.research.activeResearch ? "cyan" : "plain",
+    },
+    {
+      label: "물류 · 창고",
+      value: `창고 ${lgSummary.usage.usagePct}% · 트럭 ${lgSummary.truckCount}대`,
+      sub: `물류·운송비 ${formatWon(s.company.expenseBreakdown.logistics)} · 안전재고 ${lgSummary.safetyStock}개 · ${lgSummary.expressMode ? "급행 운송" : "일반 운송"}${lgSummary.inTransit > 0 ? ` · 운송 중 ${lgSummary.inTransit}건` : ""}`,
+      tone: lgSummary.usage.full ? "bad" : lgSummary.usage.ratio >= 0.85 ? "amber" : "plain",
     },
   ];
 
@@ -775,6 +795,19 @@ export interface AiStateSummary {
     researchExpense: number;
     active: { techId: string; name: string; remainingHours: number; totalHours: number } | null;
   };
+  /** Phase 11: 물류 · 창고 · 운송 상태 */
+  logistics: {
+    warehouseLevel: number;
+    warehouseCapacity: number;
+    warehouseUsed: number;
+    warehouseUsagePct: number;
+    safetyStock: number;
+    truckCount: number;
+    expressMode: boolean;
+    logisticsExpense: number;
+    inTransit: number;
+    recentShipments: { kind: string; typeLabel: string; label: string; qty: number; departTick: number; arriveTick: number; cost: number; express: boolean; completed: boolean }[];
+  };
   pendingProposals: { id: string; kind: AiProposalKind; title: string; evidence: string }[];
 }
 
@@ -783,6 +816,7 @@ export function buildAiStateSummary(s: FactoryEmpireState): AiStateSummary {
   const cycle = CYCLE_META[s.economy.cycle as MarketCycle] ?? CYCLE_META.stable;
   const cs = getContractsSummary(s);
   const unit = getEffectiveUnitPrice(s, prod.id);
+  const usage = getWarehouseUsage(s);
   return {
     day: s.clock.day,
     timeLabel: aiTimeLabel(s),
@@ -894,6 +928,28 @@ export function buildAiStateSummary(s: FactoryEmpireState): AiStateSummary {
             totalHours: s.research.activeResearch.totalHours,
           }
         : null,
+    },
+    logistics: {
+      warehouseLevel: s.logistics.warehouseLevel,
+      warehouseCapacity: usage.capacity,
+      warehouseUsed: usage.total,
+      warehouseUsagePct: usage.usagePct,
+      safetyStock: s.logistics.safetyStock,
+      truckCount: s.logistics.truckCount,
+      expressMode: s.logistics.expressMode,
+      logisticsExpense: s.company.expenseBreakdown.logistics,
+      inTransit: getInTransitCount(s),
+      recentShipments: s.logistics.shipmentLogs.slice(0, 5).map((e) => ({
+        kind: e.kind,
+        typeLabel: e.typeLabel,
+        label: e.label,
+        qty: e.qty,
+        departTick: e.departTick,
+        arriveTick: e.arriveTick,
+        cost: e.cost,
+        express: e.express,
+        completed: e.completed,
+      })),
     },
     pendingProposals: generateProposals(s).map((p) => ({ id: p.id, kind: p.kind, title: p.title, evidence: p.evidence })),
   };

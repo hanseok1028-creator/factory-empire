@@ -22,6 +22,7 @@ import type {
   FinanceState,
   GameSpeed,
   GraphicsPreset,
+  LogisticsState,
   MachineState,
   MarketCycle,
   PlaceableKind,
@@ -30,6 +31,9 @@ import type {
   QualityGrade,
   SettingsState,
   ShadowQuality,
+  ShipmentLogEntry,
+  TransportKind,
+  WarehouseLevel,
 } from "../sim/types";
 import { ECONOMY, PRODUCTS, TICKS_PER_DAY } from "../sim/constants";
 import {
@@ -57,6 +61,13 @@ import {
 import { getMachineBaseCycleTicks, getMachineBasePowerKw } from "../sim/machines";
 import { AI_BRIEFING, isValidProposalId, proposalKindOf } from "../sim/aiBriefing";
 import { createInitialResearch, RESEARCH, TECH_BY_ID, TECH_COUNT } from "../sim/research";
+import {
+  createInitialLogistics,
+  LOGISTICS,
+  TRANSPORT_KINDS,
+  TRANSPORT_RATES,
+  WAREHOUSE_LEVELS,
+} from "../sim/logistics";
 import type { StorageAdapter } from "./storage";
 
 export const SAVE_FORMAT = "factory-empire-save" as const;
@@ -171,6 +182,11 @@ export function validateStateObject(raw: unknown): FactoryEmpireState {
     return fail("expenseBreakdown.research 오류");
   }
   const researchExpense = (eb.research as number | undefined) ?? 0;
+  // Phase 11: v0.10.0 세이브에는 물류·운송비가 없다 → 0으로 마이그레이션
+  if (eb.logistics !== undefined && (!isFiniteNum(eb.logistics) || (eb.logistics as number) < 0)) {
+    return fail("expenseBreakdown.logistics 오류");
+  }
+  const logisticsExpense = (eb.logistics as number | undefined) ?? 0;
   if (typeof c.foundedDate !== "string") return fail("foundedDate 누락");
 
   // clock
@@ -849,6 +865,94 @@ export function validateStateObject(raw: unknown): FactoryEmpireState {
     research = { rp: rs.rp, unlockedTechs: unlocked, activeResearch };
   }
 
+  /* ── Phase 11: 물류 · 창고 · 운송(logistics) ──
+   * v0.10.0 세이브에는 없다 → warehouseLevel 1 · safetyStock 40 · truckCount 1 · expressMode false · shipmentLogs [] 기본값 보강.
+   * 존재하면 창고 레벨·안전재고·트럭 수·급행 옵션·운송 이력(최대 12건)을 엄격히 검증(변조 거부)하고 고정 키 순서로 재구성한다. */
+  let logistics: LogisticsState;
+  if (raw.logistics === undefined) {
+    logistics = createInitialLogistics();
+  } else {
+    if (!isObj(raw.logistics)) return fail("logistics 형식 오류");
+    const lg = raw.logistics;
+    if (
+      !isFiniteNum(lg.warehouseLevel) ||
+      !Number.isInteger(lg.warehouseLevel) ||
+      lg.warehouseLevel < 1 ||
+      lg.warehouseLevel > LOGISTICS.maxWarehouseLevel ||
+      !WAREHOUSE_LEVELS.some((w) => w.level === lg.warehouseLevel)
+    ) {
+      return fail("logistics.warehouseLevel 오류 (1~4)");
+    }
+    if (
+      !isFiniteNum(lg.safetyStock) ||
+      !Number.isInteger(lg.safetyStock) ||
+      lg.safetyStock < LOGISTICS.safetyStock.min ||
+      lg.safetyStock > LOGISTICS.safetyStock.max
+    ) {
+      return fail(`logistics.safetyStock 오류 (${LOGISTICS.safetyStock.min}~${LOGISTICS.safetyStock.max}개)`);
+    }
+    if (
+      !isFiniteNum(lg.truckCount) ||
+      !Number.isInteger(lg.truckCount) ||
+      lg.truckCount < LOGISTICS.truck.baseCount ||
+      lg.truckCount > LOGISTICS.truck.maxCount
+    ) {
+      return fail(`logistics.truckCount 오류 (${LOGISTICS.truck.baseCount}~${LOGISTICS.truck.maxCount}대)`);
+    }
+    if (typeof lg.expressMode !== "boolean") return fail("logistics.expressMode 오류");
+    if (!Array.isArray(lg.shipmentLogs)) return fail("logistics.shipmentLogs 형식 오류");
+    if (lg.shipmentLogs.length > LOGISTICS.transport.logCap) {
+      return fail(`logistics.shipmentLogs 개수 상한 초과 (최대 ${LOGISTICS.transport.logCap}건)`);
+    }
+    const maxTransitTicks = LOGISTICS.transport.standardMinutes * 4;
+    const logs: ShipmentLogEntry[] = lg.shipmentLogs.map((e, i) => {
+      if (!isObj(e)) return fail(`logistics.shipmentLogs[${i}] 오류`);
+      if (!TRANSPORT_KINDS.includes(e.kind as TransportKind)) return fail(`logistics.shipmentLogs[${i}].kind 오류`);
+      const kind = e.kind as TransportKind;
+      if (e.typeLabel !== TRANSPORT_RATES[kind].label) return fail(`logistics.shipmentLogs[${i}].typeLabel 오류`);
+      if (typeof e.label !== "string" || e.label.length === 0 || e.label.length > 60) {
+        return fail(`logistics.shipmentLogs[${i}].label 오류`);
+      }
+      if (!isFiniteNum(e.qty) || !Number.isInteger(e.qty) || e.qty < 1 || e.qty > 100_000) {
+        return fail(`logistics.shipmentLogs[${i}].qty 오류`);
+      }
+      if (!isFiniteNum(e.departTick) || !Number.isInteger(e.departTick) || e.departTick < 0 || e.departTick > 10_000_000_000) {
+        return fail(`logistics.shipmentLogs[${i}].departTick 오류`);
+      }
+      if (
+        !isFiniteNum(e.arriveTick) ||
+        !Number.isInteger(e.arriveTick) ||
+        e.arriveTick < e.departTick ||
+        e.arriveTick - e.departTick > maxTransitTicks
+      ) {
+        return fail(`logistics.shipmentLogs[${i}].arriveTick 오류 (운송 소요 ${maxTransitTicks}틱 이하)`);
+      }
+      if (!isFiniteNum(e.cost) || !Number.isInteger(e.cost) || e.cost < 0 || e.cost > 1_000_000_000) {
+        return fail(`logistics.shipmentLogs[${i}].cost 오류`);
+      }
+      if (typeof e.express !== "boolean") return fail(`logistics.shipmentLogs[${i}].express 오류`);
+      if (typeof e.completed !== "boolean") return fail(`logistics.shipmentLogs[${i}].completed 오류`);
+      return {
+        kind,
+        typeLabel: TRANSPORT_RATES[kind].label,
+        label: e.label,
+        qty: e.qty,
+        departTick: e.departTick,
+        arriveTick: e.arriveTick,
+        cost: e.cost,
+        express: e.express,
+        completed: e.completed,
+      } satisfies ShipmentLogEntry;
+    });
+    logistics = {
+      warehouseLevel: lg.warehouseLevel as WarehouseLevel,
+      safetyStock: lg.safetyStock,
+      truckCount: lg.truckCount,
+      expressMode: lg.expressMode,
+      shipmentLogs: logs,
+    };
+  }
+
   return {
     schema: "factory-empire-state",
     version: 1,
@@ -874,6 +978,7 @@ export function validateStateObject(raw: unknown): FactoryEmpireState {
         tax,
         penalty,
         research: researchExpense,
+        logistics: logisticsExpense,
       },
     },
     clock: {
@@ -920,6 +1025,7 @@ export function validateStateObject(raw: unknown): FactoryEmpireState {
     aiLogs,
     dismissedProposals,
     research,
+    logistics,
   };
 }
 
