@@ -1,0 +1,576 @@
+{
+  "base": "http://127.0.0.1:3100",
+  "startedAt": "2026-12-31 00:13:43",
+  "checks": [
+    {
+      "name": "PC: 3D 씬 준비 완료 (ready, frames>0)",
+      "pass": true,
+      "detail": "frames=8"
+    },
+    {
+      "name": "PC: SwiftShader WebGL 컨텍스트 사용",
+      "pass": true,
+      "detail": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)"
+    },
+    {
+      "name": "PC: 초기 자금 ₩50,000,000 · 기계 2대 · 1일차",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "PC: 초기 상태 매출 0 · 셔터 닫힘 · 기본 3인칭 · 소리 끔 시드",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "PC: 캔버스가 뷰포트 전체(1280×800) 차지",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "PC: 상단 바·좌측 레일·카메라 전환·하단 바 표시",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "PC: 상단 바 초기 표기 (날짜·시간·자금)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "PC: 소리 끔 설정 → AudioContext 미생성",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "PC: 일시정지 버튼으로 시간 정지",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "카메라: 관리 모드 전환 · 컷어웨이(지붕/남벽 숨김) 활성",
+      "pass": true,
+      "detail": "mode=manage cutaway=True"
+    },
+    {
+      "name": "카메라: 관리 모드 활성 버튼 표시",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "카메라: 3인칭 전환 · 컷어웨이 해제 · 추적 거리 유지",
+      "pass": true,
+      "detail": "boom=5.40"
+    },
+    {
+      "name": "카메라: 1인칭 전환 · 조준점 표시",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "1인칭: 마우스 드래그로 시점 회전",
+      "pass": true,
+      "detail": "yaw 0.00 → 0.26"
+    },
+    {
+      "name": "카메라: 3인칭 복귀",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "3인칭: 휠 줌 동작",
+      "pass": true,
+      "detail": "dist 5.40 → 3.48"
+    },
+    {
+      "name": "3인칭: 드래그로 카메라 회전",
+      "pass": true,
+      "detail": "camYaw 0.26 → 0.00"
+    },
+    {
+      "name": "3D 선택: 관리 뷰에서 절단기 클릭 → 선택 + 상세 패널",
+      "pass": true,
+      "detail": "selected=machine-cutter-1"
+    },
+    {
+      "name": "3D 선택: 상세 패널에 실시간 수치(누적 생산) 표시",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "3D 선택: 조립기 클릭 → 선택 변경",
+      "pass": true,
+      "detail": "selected=machine-assembler-1"
+    },
+    {
+      "name": "3D 선택: 구역(원자재 입고 존) 클릭 → 상세 표시",
+      "pass": true,
+      "detail": "selected=zone-receiving"
+    },
+    {
+      "name": "3D 선택: 외부 시설(주차장) 클릭 → 상세 표시",
+      "pass": true,
+      "detail": "selected=zone-parking"
+    },
+    {
+      "name": "이동: W 키로 캐릭터 전진",
+      "pass": true,
+      "detail": "z 0.90 → -0.60"
+    },
+    {
+      "name": "이동: Shift 달리기 속도 증가",
+      "pass": true,
+      "detail": "speed=5.50"
+    },
+    {
+      "name": "이동: AABB 충돌로 설비 관통 차단 (전진 정지)",
+      "pass": true,
+      "detail": "z=-3.63"
+    },
+    {
+      "name": "이동: 바닥 클릭 → 자동 이동 목표 설정·도달",
+      "pass": true,
+      "detail": "moved=0.75m"
+    },
+    {
+      "name": "배속 10x: 틱 진행·생산·출하·매출 발생",
+      "pass": true,
+      "detail": "+24틱 · 생산 2 · 출하 5 · 매출 ₩75,000"
+    },
+    {
+      "name": "경제 불변식: 현금 = 초기자금 + 매출 - 비용",
+      "pass": true,
+      "detail": "cash=₩50,064,500"
+    },
+    {
+      "name": "출하: 배치(5개) 단위 자동 정산 (매출 = 출하 × ₩15,000)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "배속 일시정지: 0.8초 동안 틱 변화 없음",
+      "pass": true,
+      "detail": "ticks=31"
+    },
+    {
+      "name": "배속 일시정지: 상단 바 속도 버튼 aria-pressed",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "배속 1x: 시간 진행 (>0)",
+      "pass": true,
+      "detail": "1틱"
+    },
+    {
+      "name": "배속 4x: 1x보다 빠름 (≈4배, 프레임 한계 허용)",
+      "pass": true,
+      "detail": "1x=1 · 4x=5"
+    },
+    {
+      "name": "배속 10x: 4x보다 빠름",
+      "pass": true,
+      "detail": "4x=5 · 10x=17"
+    },
+    {
+      "name": "좌측 메뉴: 기계 패널에 2대 표시",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "좌측 메뉴: 기계 선택 → 3D 선택 + 상세 패널",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "상세 패널: 절단기 이름·실시간 현황·스펙 표시",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "상세 패널: 기계 상태 실시간 표시",
+      "pass": true,
+      "detail": "현재 사이클 3 / 8 틱 (38%) 누적 생산 8개 누적 가동 17분 투입 자재 / 산출 반제품 자재 112개 → 반제품 15개 사이클 타임 "
+    },
+    {
+      "name": "조작: 절단기 가동 중지 → '정지' 표시 → 가동 재개",
+      "pass": true,
+      "detail": "enabled True→False→True"
+    },
+    {
+      "name": "좌측 메뉴: 건설 = 현재 시설 목록 + 'Phase 4 예정' 잠김 안내",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "좌측 메뉴: 셔터 선택 → 상세 패널",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "조작: 셔터 출입문 열기/닫기",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "좌측 메뉴: 생산 = HB-100 제품 카드 + 'Phase 6 예정'",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "좌측 메뉴: 직원 = 현재 인원 + 'Phase 7 예정'",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "좌측 메뉴: 연구 = 잠긴 기술 트리 + 'Phase 8 예정'",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "좌측 메뉴: 패널 닫기",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "하단 메뉴: 기업 관리 모달 (기업 요약 + 14단계 로드맵)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "하단 메뉴: 재무 모달 (매출·비용·손익 실데이터)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "하단 메뉴: 거래처 모달 (기본 판로 실데이터 + Phase 10 예정 안내)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "하단 메뉴: 물류 모달 (재고·도크 실데이터 + Phase 11 예정 안내)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "하단 메뉴: 통계 모달 (설비별 실적 + 이벤트 로그)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "하단 메뉴: 설정 모달 열림",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "설정: 자동 저장 토글 실제 반영",
+      "pass": true,
+      "detail": "True→False→True"
+    },
+    {
+      "name": "설정: 그림자 품질 높음/낮음/보통 → 2048/512/1024 적용",
+      "pass": true,
+      "detail": "2048/512/1024"
+    },
+    {
+      "name": "설정: 시야각(FOV) 슬라이더 → 70° 적용 후 58° 복원",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "설정: 시점 감도 슬라이더 실제 반영",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "설정: 카메라 모드 전환 (관리 ↔ 3인칭) 실제 반영",
+      "pass": true,
+      "detail": "('manage', 'manage', True) → ('third', 'third', False)"
+    },
+    {
+      "name": "저장: 슬롯 1에 저장 → 행에 요약 표시 + localStorage 기록",
+      "pass": true,
+      "detail": "슬롯 1 12.31 00:15:45 1일차 · ₩50,048,000 · 매출 ₩75,000 · 출하 5개 저장 불러오기"
+    },
+    {
+      "name": "저장: 토스트 알림 표시",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "저장: 슬롯 2 저장 → 삭제 → 비어 있음 (슬롯 1 유지)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "PC: pageerror 0 · console.error 0",
+      "pass": true,
+      "detail": "console=0 page=0"
+    },
+    {
+      "name": "새로고침 유지: 자동 저장에서 상태 복원 (틱·자금·매출·출하·배속 0)",
+      "pass": true,
+      "detail": "ticks 67 → 67, cash ₩50,048,000"
+    },
+    {
+      "name": "새로고침 유지: 상단 바 자금 표기 일치",
+      "pass": true,
+      "detail": "₩50,048,000"
+    },
+    {
+      "name": "불러오기: 재시작 후에도 슬롯 1 요약이 남아 있음",
+      "pass": true,
+      "detail": "슬롯 1 12.31 00:15:45 1일차 · ₩50,048,000 · 매출 ₩75,000 · 출하 5개 저장 불러오기"
+    },
+    {
+      "name": "불러오기: 슬롯 1 → 저장 시점과 완전히 동일 (틱·자금·매출·출하·배속 0)",
+      "pass": true,
+      "detail": "진행 75틱 → 복원 67틱"
+    },
+    {
+      "name": "불러오기: 완료 토스트 표시",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "PC(재시작 후): pageerror 0 · console.error 0",
+      "pass": true,
+      "detail": "console=0 page=0"
+    },
+    {
+      "name": "모바일: 3D 씬 준비 · 모바일 레이아웃 감지",
+      "pass": true,
+      "detail": "gl=ANGLE (Google, Vulkan 1.3.0 (SwiftShader"
+    },
+    {
+      "name": "모바일: 가로 스크롤 없음 (390px 뷰포트에 맞음)",
+      "pass": true,
+      "detail": "{'sw': 390, 'iw': 390, 'sh': 844, 'ih': 844}"
+    },
+    {
+      "name": "모바일: 상단 바·카메라 전환·하단 바 표시",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "모바일: 가상 조이스틱·달리기 토글 표시",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "모바일: 좌측 레일 대신 메뉴 버튼(드로어)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "모바일: 소리 끔 시드 → AudioContext 미생성",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "모바일: UI 배치 비겹침 (상단바 < 카메라전환, 조이스틱은 하단바 위·좌측 절반)",
+      "pass": true,
+      "detail": "topbar h=82 camY=88 joyY=664 navY=788"
+    },
+    {
+      "name": "모바일 조이스틱: 위로 드래그 → 전진 입력·노브 이동",
+      "pass": true,
+      "detail": "joy.y=0.63"
+    },
+    {
+      "name": "모바일 조이스틱: 캐릭터 실제 이동 + 이동 상태",
+      "pass": true,
+      "detail": "이동 0.91m"
+    },
+    {
+      "name": "모바일 조이스틱: 손을 떼면 입력 0 · 정지",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "모바일: 조이스틱 전진 → AABB 충돌로 관통 차단",
+      "pass": true,
+      "detail": "z=-3.63"
+    },
+    {
+      "name": "모바일 달리기 토글: 켜짐 상태 반영 + 달리기 상태",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "모바일 달리기: 걷기보다 빠른 이동 속도",
+      "pass": true,
+      "detail": "걷기 3.10 m/s · 달리기 5.50 m/s"
+    },
+    {
+      "name": "모바일: 관리 카메라 전환 + 컷어웨이",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "모바일 선택: 3D 탭 → 시설 선택 + 하단 시트 상세 패널",
+      "pass": true,
+      "detail": "selected=machine-cutter-1"
+    },
+    {
+      "name": "모바일 상세 시트: 하단 바 위에 배치·뷰포트 폭 맞음",
+      "pass": true,
+      "detail": "sheet bottom=788 nav top=788"
+    },
+    {
+      "name": "모바일 상세 시트: 닫기 동작",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "모바일 드로어: 건설 탭 → 시설 목록 + Phase 4 예정 안내",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "모바일 드로어: 기계 탭 → 기계 2대 목록",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "모바일 드로어: 기계 선택 → 드로어 닫히고 상세 시트 표시",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "모바일: 하단 설정 → 설정 시트 열림",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "모바일: 설정 시트 닫기",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "모바일: pageerror 0 · console.error 0",
+      "pass": true,
+      "detail": "console=0 page=0"
+    },
+    {
+      "name": "첫 실행: 저장 없이 새 게임 생성 (자금 ₩50,000,000 · 08:00 · 소리 켜짐)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "첫 실행: 상단 바 표기 (날짜 · 08:00 · 자금)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "사운드: 첫 제스처 전에는 AudioContext 미생성 (자동재생 정책 준수)",
+      "pass": true,
+      "detail": "{'started': False, 'state': 'uninitialized', 'enabled': True, 'running': 0}"
+    },
+    {
+      "name": "사운드: 첫 사용자 제스처 후 AudioContext 생성·실행",
+      "pass": true,
+      "detail": "{'started': True, 'state': 'running', 'enabled': True, 'running': 2}"
+    },
+    {
+      "name": "사운드: 설정 토글 끄기/켜기 → AudioContext enabled 반영",
+      "pass": true,
+      "detail": "off=False on=True"
+    },
+    {
+      "name": "사운드: pageerror 0 · console.error 0",
+      "pass": true,
+      "detail": "[]"
+    },
+    {
+      "name": "프로덕션 서버 종료 확인 (포트 3100 닫힘)",
+      "pass": true,
+      "detail": "port_open=False"
+    }
+  ],
+  "steps": [
+    "프로덕션 서버 시작 (next start -p 3100)…",
+    "서버 준비 완료: http://127.0.0.1:3100",
+    "═══ PC 1280×800 검증 시작 (상호작용) ═══",
+    "WebGL: ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver) · pixelRatio=1 · drawCalls=596",
+    "스크린샷 저장: screenshots/v1-3/desktop-manage-overview.png",
+    "스크린샷 저장: screenshots/v1-3/desktop-thirdperson-interior.png",
+    "스크린샷 저장: screenshots/v1-3/desktop-firstperson-interior.png",
+    "절단기 화면 좌표: (503, 318) visible=True",
+    "스크린샷 저장: screenshots/v1-3/desktop-machine-selected.png",
+    "빈 바닥 클릭 후 선택: None",
+    "3인칭 붐(벽 쪽 회전 후) = 5.52 (요청 거리 5.52)",
+    "저장 시점 스냅샷: 67틱 · 현금 ₩50,048,000 · 매출 ₩75,000 · 출하 5개",
+    "═══ PC 1280×800 검증 (브라우저 재시작 = 새로고침 유지 · 슬롯 불러오기) ═══",
+    "═══ 모바일 390×844 검증 시작 ═══",
+    "스크린샷 저장: screenshots/v1-3/mobile-thirdperson-joystick.png",
+    "모바일 절단기 화면 좌표: (50, 335)",
+    "스크린샷 저장: screenshots/v1-3/mobile-manage-drawer.png",
+    "═══ 사운드(Web Audio) · 첫 실행 검증 시작 ═══"
+  ],
+  "console_errors": [],
+  "page_errors": [],
+  "screenshots": [
+    "screenshots/v1-3/desktop-manage-overview.png",
+    "screenshots/v1-3/desktop-thirdperson-interior.png",
+    "screenshots/v1-3/desktop-firstperson-interior.png",
+    "screenshots/v1-3/desktop-machine-selected.png",
+    "screenshots/v1-3/mobile-thirdperson-joystick.png",
+    "screenshots/v1-3/mobile-manage-drawer.png"
+  ],
+  "metrics": {
+    "desktop_gl": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+    "desktop_third_boom_after_wall_turn": 5.52,
+    "desktop_10x_ticks_in_2.4s": 24,
+    "desktop_speed_ticks": {
+      "1x": 1,
+      "4x": 5,
+      "10x": 17
+    },
+    "saved_snapshot": {
+      "ticks": 67,
+      "cash": 50048000,
+      "revenue": 75000,
+      "shipped": 5,
+      "produced": 5,
+      "day": 1
+    },
+    "mobile_joystick_walk_dist": 0.91,
+    "mobile_walk_vs_run_speed": {
+      "walk": 3.1,
+      "run": 5.5
+    },
+    "sound_debug": {
+      "before": {
+        "started": false,
+        "state": "uninitialized",
+        "enabled": true,
+        "running": 0
+      },
+      "after": {
+        "started": true,
+        "state": "running",
+        "enabled": true,
+        "running": 2
+      },
+      "off": {
+        "started": true,
+        "state": "running",
+        "enabled": false,
+        "running": 2
+      },
+      "on": {
+        "started": true,
+        "state": "running",
+        "enabled": true,
+        "running": 2
+      }
+    }
+  },
+  "ok": true,
+  "summary": {
+    "passed": 97,
+    "failed": 0,
+    "total": 97
+  }
+}

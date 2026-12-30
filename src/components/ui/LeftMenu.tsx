@@ -1,0 +1,542 @@
+"use client";
+
+import { COMPANY_INITIAL, ECONOMY, FACILITIES, LEFT_MENUS, PRODUCT, type LeftMenuDef } from "@/lib/sim/constants";
+import { formatDurationMinutes, formatNumber, formatWon } from "@/lib/sim/format";
+import {
+  getMachineProgress,
+  getMachinesByFacility,
+  getThroughputPerHour,
+  getUnitMargin,
+} from "@/lib/sim/selectors";
+import type { FactoryEmpireState, Tone } from "@/lib/sim/types";
+import { Icon, type IconName } from "./Icons";
+
+export type LeftMenuId = "construct" | "machine" | "production" | "staff" | "research";
+
+const MENU_ICONS: Record<LeftMenuId, IconName> = {
+  construct: "construct",
+  machine: "machine",
+  production: "production",
+  staff: "staff",
+  research: "research",
+};
+
+const MENU_PHASE: Record<LeftMenuId, string> = {
+  construct: "Phase 4 예정",
+  machine: "Phase 5 예정",
+  production: "Phase 6 예정",
+  staff: "Phase 7 예정",
+  research: "Phase 8 예정",
+};
+
+const TONE_TEXT: Record<Tone, string> = {
+  good: "text-[var(--good)]",
+  warn: "text-[var(--amber)]",
+  bad: "text-[var(--bad)]",
+  info: "text-[var(--cyan)]",
+  neutral: "text-[var(--text)]",
+};
+
+const TONE_CHIP: Record<Tone, string> = {
+  good: "border-[var(--good)]/40 bg-[var(--good)]/10 text-[var(--good)]",
+  warn: "border-[var(--amber)]/40 bg-[var(--amber)]/10 text-[var(--amber)]",
+  bad: "border-[var(--bad)]/40 bg-[var(--bad)]/10 text-[var(--bad)]",
+  info: "border-[var(--cyan)]/40 bg-[var(--cyan)]/10 text-[var(--cyan)]",
+  neutral: "border-white/15 bg-white/5 text-[var(--muted)]",
+};
+
+export function ToneChip({ label, tone, small }: { label: string; tone: Tone; small?: boolean }) {
+  return (
+    <span
+      className={`inline-flex shrink-0 items-center gap-1 rounded-md border font-bold ${TONE_CHIP[tone]} ${
+        small ? "px-1.5 py-0.5 text-[9.5px]" : "px-2 py-0.5 text-[10.5px]"
+      }`}
+    >
+      <span className="h-1.5 w-1.5 rounded-full bg-current" />
+      {label}
+    </span>
+  );
+}
+
+/* ────────────────────────── 좌측 레일 (데스크톱) ────────────────────────── */
+export function LeftRail({
+  activeMenu,
+  onSelectMenu,
+}: {
+  activeMenu: LeftMenuId | null;
+  onSelectMenu: (id: LeftMenuId | null) => void;
+}) {
+  return (
+    <nav
+      data-testid="left-rail"
+      className="glass pointer-events-auto absolute left-3 top-1/2 z-20 flex w-[62px] -translate-y-1/2 flex-col gap-1 rounded-2xl p-1.5"
+      aria-label="좌측 메뉴"
+    >
+      {LEFT_MENUS.map((m) => {
+        const id = m.id as LeftMenuId;
+        const active = activeMenu === id;
+        return (
+          <button
+            key={id}
+            data-testid={`menu-${id}`}
+            aria-pressed={active}
+            onClick={() => onSelectMenu(active ? null : id)}
+            className={`hud-btn flex flex-col items-center gap-1 rounded-xl py-2.5 text-[10.5px] font-bold ${
+              active
+                ? "bg-[var(--amber)]/18 text-[var(--amber-strong)] shadow-[inset_0_0_0_1px_rgba(245,185,59,0.45)]"
+                : "text-[var(--muted)] hover:bg-white/5 hover:text-white"
+            }`}
+          >
+            <Icon name={MENU_ICONS[id]} size={20} />
+            <span>{m.label}</span>
+          </button>
+        );
+      })}
+    </nav>
+  );
+}
+
+/* ────────────────────────── 모바일 메뉴 버튼 ────────────────────────── */
+export function MobileMenuButton({ onOpen }: { onOpen: () => void }) {
+  return (
+    <button
+      data-testid="mobile-menu-button"
+      onClick={onOpen}
+      className="glass hud-btn pointer-events-auto absolute left-2 top-[134px] z-20 flex h-9 items-center gap-1.5 rounded-full px-2.5 text-[11px] font-bold text-[var(--text)]"
+    >
+      <Icon name="menu" size={15} />
+      메뉴
+    </button>
+  );
+}
+
+/* ────────────────────────── 좌측 패널 (카테고리) ────────────────────────── */
+interface CategoryPanelProps {
+  state: FactoryEmpireState;
+  isMobile: boolean;
+  menu: LeftMenuId;
+  selectedId: string | null;
+  onSelectMenu: (id: LeftMenuId | null) => void;
+  onClose: () => void;
+  onSelectFacility: (id: string) => void;
+}
+
+export default function CategoryPanel({
+  state,
+  isMobile,
+  menu,
+  selectedId,
+  onSelectMenu,
+  onClose,
+  onSelectFacility,
+}: CategoryPanelProps) {
+  const menuDef = LEFT_MENUS.find((m) => m.id === menu)!;
+
+  const content = (
+    <>
+      {menu === "construct" && <ConstructContent state={state} selectedId={selectedId} onSelectFacility={onSelectFacility} />}
+      {menu === "machine" && <MachineContent state={state} selectedId={selectedId} onSelectFacility={onSelectFacility} />}
+      {menu === "production" && <ProductionContent state={state} onSelectFacility={onSelectFacility} />}
+      {menu === "staff" && <StaffContent state={state} />}
+      {menu === "research" && <ResearchContent />}
+    </>
+  );
+
+  if (isMobile) {
+    return (
+      <div className="pointer-events-auto absolute inset-0 z-40" data-testid="category-drawer">
+        <div className="animate-fade absolute inset-0 bg-black/60" onClick={onClose} />
+        <aside className="glass-solid animate-drawer absolute bottom-0 left-0 top-0 flex w-[86%] max-w-[330px] flex-col rounded-r-2xl" data-testid="category-panel">
+          <div className="flex h-13 shrink-0 items-center gap-2 border-b border-white/8 px-3.5 py-3">
+            <div className="grid h-8 w-8 place-items-center rounded-lg border border-white/10 bg-white/5 text-[var(--amber)]">
+              <Icon name="map" size={17} />
+            </div>
+            <div className="leading-tight">
+              <div className="text-[14px] font-bold">공장 메뉴</div>
+              <div className="text-[10px] text-[var(--muted)]">{state.company.factoryName} · Phase 1~3</div>
+            </div>
+            <button
+              data-testid="category-close"
+              onClick={onClose}
+              className="hud-btn ml-auto grid h-9 w-9 place-items-center rounded-lg text-[var(--muted)] hover:bg-white/8 hover:text-white"
+              aria-label="메뉴 닫기"
+            >
+              <Icon name="close" size={18} />
+            </button>
+          </div>
+          <div className="grid shrink-0 grid-cols-5 gap-1 border-b border-white/8 p-2">
+            {LEFT_MENUS.map((m) => {
+              const id = m.id as LeftMenuId;
+              const active = menu === id;
+              return (
+                <button
+                  key={id}
+                  data-testid={`menu-${id}`}
+                  onClick={() => onSelectMenu(id)}
+                  className={`hud-btn flex flex-col items-center gap-0.5 rounded-lg py-1.5 text-[10px] font-bold ${
+                    active ? "bg-[var(--amber)]/18 text-[var(--amber-strong)]" : "text-[var(--muted)]"
+                  }`}
+                >
+                  <Icon name={MENU_ICONS[id]} size={17} />
+                  {m.label}
+                </button>
+              );
+            })}
+          </div>
+          <div className="scroll-thin min-h-0 flex-1 overflow-y-auto p-3">{content}</div>
+        </aside>
+      </div>
+    );
+  }
+
+  return (
+    <aside
+      data-testid="category-panel"
+      data-menu={menu}
+      className="glass animate-toast pointer-events-auto absolute bottom-[68px] left-[84px] top-[68px] z-20 flex w-[336px] flex-col overflow-hidden rounded-2xl"
+    >
+      <div className="flex h-12 shrink-0 items-center gap-2 border-b border-white/8 px-3.5">
+        <div className="grid h-7 w-7 place-items-center rounded-lg border border-white/10 bg-white/5 text-[var(--amber)]">
+          <Icon name={MENU_ICONS[menu]} size={16} />
+        </div>
+        <div className="min-w-0 leading-tight">
+          <div className="text-[13.5px] font-bold">{menuDef.label}</div>
+          <div className="truncate text-[10px] text-[var(--muted)]">{menuDef.phaseTitle}</div>
+        </div>
+        <button
+          data-testid="category-close"
+          onClick={onClose}
+          className="hud-btn ml-auto grid h-8 w-8 place-items-center rounded-lg text-[var(--muted)] hover:bg-white/8 hover:text-white"
+          aria-label="패널 닫기"
+        >
+          <Icon name="close" size={16} />
+        </button>
+      </div>
+      <div className="scroll-thin min-h-0 flex-1 overflow-y-auto p-3">{content}</div>
+    </aside>
+  );
+}
+
+/* ────────────────────────── 공용: 예정 기능 블록 ────────────────────────── */
+function PlannedBlock({ menu, badge }: { menu: LeftMenuDef; badge?: string }) {
+  return (
+    <div className="rounded-xl border border-[var(--amber)]/25 bg-[var(--amber)]/[0.06] p-3" data-testid="phase-badge">
+      <div className="flex items-center gap-2">
+        <span className="inline-flex items-center gap-1 rounded-md border border-[var(--amber)]/45 bg-[var(--amber)]/12 px-2 py-0.5 text-[10px] font-bold text-[var(--amber)]">
+          <Icon name="lock" size={11} />
+          {badge ?? `${menu.phaseTitle.split(" — ")[0]}`}
+        </span>
+        <span className="text-[11px] font-semibold text-[var(--amber)]/90">아직 구현되지 않은 기능</span>
+      </div>
+      <div className="mt-2 text-[12.5px] font-bold text-[var(--text)]">{menu.phaseTitle.split(" — ")[1] ?? menu.phaseTitle}</div>
+      <ul className="mt-2 space-y-1.5">
+        {menu.phaseSummary.map((item) => (
+          <li key={item} className="flex items-start gap-2 text-[11.5px] leading-snug text-[var(--muted)]">
+            <Icon name="lock" size={12} className="mt-0.5 shrink-0 text-[var(--dim)]" />
+            <span>{item}</span>
+          </li>
+        ))}
+      </ul>
+      <div className="mt-2.5 text-[10px] leading-relaxed text-[var(--dim)]">
+        이 단계가 열리면 이 메뉴에서 직접 조작할 수 있습니다. 현재는 잠김 상태로 표시만 됩니다.
+      </div>
+    </div>
+  );
+}
+
+function SectionTitle({ children, right }: { children: React.ReactNode; right?: React.ReactNode }) {
+  return (
+    <div className="mb-2 mt-1 flex items-center justify-between">
+      <h3 className="text-[11px] font-bold tracking-wide text-[var(--muted)]">{children}</h3>
+      {right}
+    </div>
+  );
+}
+
+/* ────────────────────────── 건설 ────────────────────────── */
+function ConstructContent({
+  state,
+  selectedId,
+  onSelectFacility,
+}: {
+  state: FactoryEmpireState;
+  selectedId: string | null;
+  onSelectFacility: (id: string) => void;
+}) {
+  const menu = LEFT_MENUS.find((m) => m.id === "construct")!;
+  return (
+    <div className="space-y-3">
+      <PlannedBlock menu={menu} />
+      <div className="rounded-xl border border-white/8 bg-white/[0.03] p-3">
+        <SectionTitle>현재 임대 공장</SectionTitle>
+        <div className="space-y-1.5 text-[11.5px]">
+          <Row k="공장명" v={COMPANY_INITIAL.factoryName} />
+          <Row k="규모" v="임대 1동 · 24m × 16m (384㎡) · 철골 7m" />
+          <Row k="일 임대료" v={`${formatWon(ECONOMY.rentPerDay)} / 일 (자정 부과)`} />
+          <Row k="보유 구역" v="입고 존 · 생산 라인 · 출하 존 · 사무실 · 휴게실" />
+        </div>
+      </div>
+      <div>
+        <SectionTitle right={<span className="text-[10px] text-[var(--dim)]">클릭 → 3D 선택</span>}>현재 시설 (Phase 2 구현)</SectionTitle>
+        <div className="space-y-1">
+          {FACILITIES.map((f) => {
+            const active = selectedId === f.id;
+            return (
+              <button
+                key={f.id}
+                data-testid={`facility-item-${f.id}`}
+                onClick={() => onSelectFacility(f.id)}
+                className={`hud-btn flex w-full items-center gap-2 rounded-lg border px-2.5 py-2 text-left ${
+                  active
+                    ? "border-[var(--amber)]/55 bg-[var(--amber)]/12"
+                    : "border-white/8 bg-white/[0.025] hover:border-white/20 hover:bg-white/[0.05]"
+                }`}
+              >
+                <span className="grid h-6 w-6 shrink-0 place-items-center rounded-md bg-white/5 text-[var(--muted)]">
+                  <Icon name={f.category === "machine" ? "machine" : f.category === "exterior" ? "logistics" : "map"} size={13} />
+                </span>
+                <span className="min-w-0 flex-1 truncate text-[12px] font-semibold">{f.name}</span>
+                <span className="shrink-0 rounded border border-white/10 px-1.5 py-0.5 text-[9px] font-semibold text-[var(--dim)]">
+                  {f.categoryLabel}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ────────────────────────── 기계 ────────────────────────── */
+function MachineContent({
+  state,
+  selectedId,
+  onSelectFacility,
+}: {
+  state: FactoryEmpireState;
+  selectedId: string | null;
+  onSelectFacility: (id: string) => void;
+}) {
+  const menu = LEFT_MENUS.find((m) => m.id === "machine")!;
+  const list = getMachinesByFacility(state);
+  const runningCount = list.filter((x) => x.status?.status === "running").length;
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center justify-between rounded-xl border border-white/8 bg-white/[0.03] px-3 py-2">
+        <span className="text-[11.5px] font-semibold text-[var(--muted)]">설치된 기계</span>
+        <span className="font-num text-[13px] font-bold text-[var(--text)]">
+          {list.length}대 <span className="text-[10px] font-semibold text-[var(--dim)]">· 가동 {runningCount}대</span>
+        </span>
+      </div>
+      <div className="space-y-2">
+        {list.map(({ def, machine, status }) => {
+          if (!machine || !status) return null;
+          const active = selectedId === def.id;
+          const pct = Math.round(getMachineProgress(machine) * 100);
+          return (
+            <button
+              key={machine.id}
+              data-testid={`machine-item-${machine.id}`}
+              onClick={() => onSelectFacility(def.id)}
+              className={`hud-btn w-full rounded-xl border p-3 text-left ${
+                active
+                  ? "border-[var(--amber)]/55 bg-[var(--amber)]/10"
+                  : "border-white/8 bg-white/[0.03] hover:border-white/20 hover:bg-white/[0.05]"
+              }`}
+            >
+              <div className="flex items-center gap-2">
+                <span className="text-[13px] font-bold text-[var(--text)]">{def.name}</span>
+                <ToneChip label={status.label} tone={status.tone} small />
+                <Icon name="chevronRight" size={14} className="ml-auto text-[var(--dim)]" />
+              </div>
+              <div className="mt-1 text-[10.5px] text-[var(--muted)]">
+                {def.specs[0].value} · {(machine.cycleTicks / 4).toFixed(1)}분/개 · 정지 가능
+              </div>
+              <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+                <div
+                  className={`h-full rounded-full transition-[width] duration-200 ${
+                    status.status === "running" ? "bg-[var(--good)]" : status.status === "off" ? "bg-[var(--dim)]" : "bg-[var(--amber)]"
+                  }`}
+                  style={{ width: `${pct}%` }}
+                />
+              </div>
+              <div className="mt-1.5 flex items-center justify-between text-[10.5px] text-[var(--muted)]">
+                <span className="font-num">사이클 {pct}%</span>
+                <span className="font-num">누적 {formatNumber(machine.unitsDone)}개</span>
+                <span className="font-num">가동 {formatDurationMinutes(machine.runtimeTicks / 4)}</span>
+              </div>
+            </button>
+          );
+        })}
+      </div>
+      <div className="rounded-lg border border-white/6 bg-black/20 px-3 py-2 text-[10.5px] leading-relaxed text-[var(--dim)]">
+        기계를 누르면 3D 씬에서 선택되고 오른쪽 상세 패널에서 가동 중지·재개와 실시간 상태를 확인할 수 있습니다.
+      </div>
+      <PlannedBlock menu={menu} />
+    </div>
+  );
+}
+
+/* ────────────────────────── 생산 ────────────────────────── */
+function ProductionContent({
+  state,
+  onSelectFacility,
+}: {
+  state: FactoryEmpireState;
+  onSelectFacility: (id: string) => void;
+}) {
+  const menu = LEFT_MENUS.find((m) => m.id === "production")!;
+  const margin = getUnitMargin();
+  const cutter = state.machines.find((m) => m.kind === "cutter");
+  const assembler = state.machines.find((m) => m.kind === "assembler");
+  return (
+    <div className="space-y-3">
+      <div className="rounded-xl border border-white/10 bg-gradient-to-br from-[#1a2a3f] to-[#101a26] p-3">
+        <div className="flex items-center gap-2">
+          <span className="rounded-md bg-[var(--cyan)]/15 px-1.5 py-0.5 font-num text-[10px] font-bold text-[var(--cyan)]">{PRODUCT.code}</span>
+          <span className="text-[14px] font-bold">{PRODUCT.name}</span>
+        </div>
+        <p className="mt-1.5 text-[11px] leading-relaxed text-[var(--muted)]">{PRODUCT.description}</p>
+        <div className="mt-2.5 grid grid-cols-3 gap-1.5 text-center">
+          <div className="rounded-lg bg-black/25 px-1 py-1.5">
+            <div className="text-[9.5px] text-[var(--dim)]">판매 단가</div>
+            <div className="font-num text-[12.5px] font-bold text-[var(--text)]">{formatWon(PRODUCT.unitPrice)}</div>
+          </div>
+          <div className="rounded-lg bg-black/25 px-1 py-1.5">
+            <div className="text-[9.5px] text-[var(--dim)]">변동 원가</div>
+            <div className="font-num text-[12.5px] font-bold text-[var(--text)]">{formatWon(margin.cost)}</div>
+          </div>
+          <div className="rounded-lg bg-black/25 px-1 py-1.5">
+            <div className="text-[9.5px] text-[var(--dim)]">개당 마진</div>
+            <div className="font-num text-[12.5px] font-bold text-[var(--good)]">
+              {formatWon(margin.margin)} <span className="text-[9.5px]">({Math.round(margin.rate * 100)}%)</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="rounded-xl border border-white/8 bg-white/[0.03] p-3">
+        <SectionTitle>생산 흐름 (Phase 2 구현)</SectionTitle>
+        <div className="space-y-1.5 text-[11.5px]">
+          <Row k={`원자재 (정원 ${ECONOMY.rawCapacity})`} v={`${formatNumber(state.inventory.rawMaterial)}개`} />
+          <Row k="└ 절단기 → 반제품" v={`${formatNumber(cutter?.unitsDone ?? 0)}개 생산`} />
+          <Row k={`반제품 (정원 ${ECONOMY.cutPartsCapacity})`} v={`${formatNumber(state.inventory.cutParts)}개`} />
+          <Row k="└ 조립기 → 완제품" v={`${formatNumber(assembler?.unitsDone ?? 0)}개 생산`} />
+          <Row k="완제품 (배치 5개)" v={`${state.inventory.finishedGoods}개 · 출하 ${formatNumber(state.production.unitsShipped)}개 (${state.production.batchesShipped}배치)`} />
+        </div>
+        <div className="mt-2.5 flex items-center justify-between rounded-lg bg-black/25 px-2.5 py-2 text-[11px]">
+          <span className="text-[var(--muted)]">시간당 생산량 (누적 평균)</span>
+          <span className="font-num font-bold text-[var(--text)]">
+            {(state.clock.elapsedTicks > 0 ? getThroughputPerHour(state) : 0).toFixed(1)}개 / 시간
+          </span>
+        </div>
+      </div>
+
+      <div className="rounded-xl border border-white/8 bg-white/[0.03] p-3">
+        <SectionTitle>설비 바로가기</SectionTitle>
+        <div className="grid grid-cols-2 gap-1.5">
+          <button
+            data-testid="production-goto-cutter"
+            onClick={() => onSelectFacility("machine-cutter-1")}
+            className="hud-btn rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-2 text-left text-[11.5px] font-semibold hover:border-white/25"
+          >
+            <span className="block text-[10px] font-normal text-[var(--dim)]">1공정</span>
+            CNC 절단기 #1
+          </button>
+          <button
+            data-testid="production-goto-assembler"
+            onClick={() => onSelectFacility("machine-assembler-1")}
+            className="hud-btn rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-2 text-left text-[11.5px] font-semibold hover:border-white/25"
+          >
+            <span className="block text-[10px] font-normal text-[var(--dim)]">2공정</span>
+            자동 조립기 #1
+          </button>
+        </div>
+      </div>
+      <PlannedBlock menu={menu} />
+    </div>
+  );
+}
+
+/* ────────────────────────── 직원 ────────────────────────── */
+function StaffContent({ state }: { state: FactoryEmpireState }) {
+  const menu = LEFT_MENUS.find((m) => m.id === "staff")!;
+  return (
+    <div className="space-y-3">
+      <div className="rounded-xl border border-white/8 bg-white/[0.03] p-3">
+        <SectionTitle>현재 인원 (기본 구성 · Phase 2)</SectionTitle>
+        <div className="space-y-2">
+          <div className="flex items-center gap-2.5 rounded-lg bg-black/20 px-2.5 py-2">
+            <span className="grid h-8 w-8 place-items-center rounded-full bg-[var(--amber)]/15 text-[var(--amber)]">
+              <Icon name="cameraThird" size={16} />
+            </span>
+            <div className="leading-tight">
+              <div className="text-[12px] font-bold">대표 1명 (오너)</div>
+              <div className="text-[10px] text-[var(--muted)]">사무실 · 경영 총괄</div>
+            </div>
+          </div>
+          <div className="flex items-center gap-2.5 rounded-lg bg-black/20 px-2.5 py-2">
+            <span className="grid h-8 w-8 place-items-center rounded-full bg-[var(--cyan)]/15 text-[var(--cyan)]">
+              <Icon name="staff" size={16} />
+            </span>
+            <div className="leading-tight">
+              <div className="text-[12px] font-bold">현장 작업자 2명 (기본 인력)</div>
+              <div className="text-[10px] text-[var(--muted)]">생산 라인 운영 · 휴게실 이용</div>
+            </div>
+          </div>
+        </div>
+        <div className="mt-2.5 text-[10.5px] leading-relaxed text-[var(--dim)]">
+          기본 인건비는 조립 공정비(개당 {formatWon(PRODUCT.assemblyCost)})에 포함되어 있습니다. 근무 {state.clock.day}일차 · 인건비 누적{" "}
+          {formatWon(state.company.expenseBreakdown.assembly)}
+        </div>
+      </div>
+      <PlannedBlock menu={menu} />
+    </div>
+  );
+}
+
+/* ────────────────────────── 연구 ────────────────────────── */
+function ResearchContent() {
+  const menu = LEFT_MENUS.find((m) => m.id === "research")!;
+  const techs = [
+    { name: "5축 CNC 정밀 가공", desc: "절단 정밀도 향상 · 고부가 제품 해금" },
+    { name: "자동화 컨베이어 라인", desc: "공정 간 이송 자동화 · 사이클 단축" },
+    { name: "AOI 자동 품질 검사", desc: "불량률 감소 · 품질 등급 상승" },
+    { name: "스마트 팩토리 MES", desc: "실시간 생산 최적화 · 설비 예지 정비" },
+  ];
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center justify-between rounded-xl border border-white/8 bg-white/[0.03] px-3 py-2.5">
+        <span className="text-[11.5px] font-semibold text-[var(--muted)]">현재 연구 수준</span>
+        <span className="font-num text-[13px] font-bold">
+          Lv.0 <span className="text-[10px] font-semibold text-[var(--dim)]">· 연구 포인트 0</span>
+        </span>
+      </div>
+      <div className="space-y-1.5">
+        {techs.map((t) => (
+          <div key={t.name} className="flex items-center gap-2.5 rounded-lg border border-white/8 border-dashed bg-white/[0.02] px-2.5 py-2">
+            <span className="grid h-7 w-7 shrink-0 place-items-center rounded-md bg-white/5 text-[var(--dim)]">
+              <Icon name="lock" size={13} />
+            </span>
+            <div className="min-w-0 leading-tight">
+              <div className="text-[12px] font-semibold text-[var(--muted)]">{t.name}</div>
+              <div className="text-[10px] text-[var(--dim)]">{t.desc}</div>
+            </div>
+            <span className="ml-auto shrink-0 rounded border border-white/10 px-1.5 py-0.5 text-[9px] font-bold text-[var(--dim)]">Phase 8</span>
+          </div>
+        ))}
+      </div>
+      <PlannedBlock menu={menu} />
+    </div>
+  );
+}
+
+function Row({ k, v, tone }: { k: string; v: string; tone?: Tone }) {
+  return (
+    <div className="flex items-start justify-between gap-3">
+      <span className="shrink-0 text-[var(--muted)]">{k}</span>
+      <span className={`text-right font-semibold ${tone ? TONE_TEXT[tone] : "text-[var(--text)]"}`}>{v}</span>
+    </div>
+  );
+}

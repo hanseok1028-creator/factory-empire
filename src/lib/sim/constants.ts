@@ -1,0 +1,469 @@
+import type { FacilityDef, MachineKind, GameSpeed, CameraMode, ShadowQuality } from "./types";
+
+/* ────────────────────────── 시간 ────────────────────────── */
+export const TICKS_PER_MINUTE = 4; // 1틱 = 0.25 게임 분
+export const MINUTES_PER_DAY = 1440;
+export const TICKS_PER_HOUR = 60 * TICKS_PER_MINUTE; // 240
+export const TICKS_PER_DAY = 24 * TICKS_PER_HOUR; // 5760
+export const START_TICK_OF_DAY = 8 * TICKS_PER_HOUR; // 08:00 시작
+/** 1x 속도에서 실제 1초 동안 흐르는 게임 분 */
+export const GAME_MINUTES_PER_REAL_SECOND = 1;
+
+export const START_DATE = { year: 2026, month: 3, day: 2 } as const; // 월요일
+export const WEEKDAYS_KR = ["일", "월", "화", "수", "목", "금", "토"] as const;
+
+export const SPEED_OPTIONS: { value: GameSpeed; label: string; sub: string; icon: string }[] = [
+  { value: 0, label: "일시정지", sub: "정지", icon: "pause" },
+  { value: 1, label: "1x", sub: "보통", icon: "play" },
+  { value: 4, label: "4x", sub: "빠름", icon: "ff" },
+  { value: 10, label: "10x", sub: "매우 빠름", icon: "fff" },
+];
+
+export const CAMERA_MODES: { value: CameraMode; label: string; sub: string }[] = [
+  { value: "first", label: "1인칭", sub: "현장 시점" },
+  { value: "third", label: "3인칭", sub: "캐릭터 추적" },
+  { value: "manage", label: "관리", sub: "조감 오빗" },
+];
+
+export const SHADOW_QUALITIES: { value: ShadowQuality; label: string; mapSize: number }[] = [
+  { value: "low", label: "낮음", mapSize: 512 },
+  { value: "medium", label: "보통", mapSize: 1024 },
+  { value: "high", label: "높음", mapSize: 2048 },
+];
+
+/* ────────────────────────── 기업 · 경제 ────────────────────────── */
+export const INITIAL_CASH = 50_000_000;
+
+export const COMPANY_INITIAL = {
+  name: "한빛정밀",
+  factoryName: "한빛정밀 제1공장",
+  tier: 1,
+  tierLabel: "소규모 임대 공장",
+  foundedDate: "2026-03-02",
+  representative: "대표 1명 (오너)",
+  address: "경기도 화성시 산업로 17-3 · 제1공장동 (임대 24m × 16m)",
+  leaseArea: 384, // ㎡ (24×16)
+} as const;
+
+export const PRODUCT = {
+  id: "hb-100",
+  code: "HB-100",
+  name: "HB-100 정밀 브래킷",
+  shortName: "정밀 브래킷",
+  spec: "탄소강 3.2T · CNC 절단 → 자동 조립 · 2차 정밀도 ±0.05mm",
+  unitPrice: 15_000,
+  materialCost: 4_500,
+  processingCost: 1_500,
+  assemblyCost: 3_000,
+  batchSize: 5,
+  description:
+    "산업용 모터·감속기 하우징에 체결되는 정밀 브래킷. 절단기에서 판재를 절단하고 조립기에서 체결·검사까지 마쳐 완성된다.",
+} as const;
+
+export const ECONOMY = {
+  rentPerDay: 240_000,
+  utilitiesPerHour: 4_000,
+  rawInitial: 120,
+  cutPartsInitial: 12,
+  finishedInitial: 3,
+  reorderThreshold: 20,
+  deliverySize: 100,
+  rawCapacity: 150,
+  cutPartsCapacity: 60,
+  finishedCapacity: 60,
+} as const;
+
+export interface MachineDef {
+  kind: MachineKind;
+  name: string;
+  model: string;
+  maker: string;
+  cycleMinutes: number;
+  cycleTicks: number;
+  powerKw: number;
+  facilityId: string;
+  machineId: string;
+}
+
+export const MACHINE_DEFS: Record<MachineKind, MachineDef> = {
+  cutter: {
+    kind: "cutter",
+    name: "CNC 절단기 #1",
+    model: "HC-3015",
+    maker: "한빛머시닝",
+    cycleMinutes: 2.0,
+    cycleTicks: 8,
+    powerKw: 15,
+    facilityId: "machine-cutter-1",
+    machineId: "cutter-1",
+  },
+  assembler: {
+    kind: "assembler",
+    name: "자동 조립기 #1",
+    model: "HA-200",
+    maker: "한빛머시닝",
+    cycleMinutes: 3.0,
+    cycleTicks: 12,
+    powerKw: 9,
+    facilityId: "machine-assembler-1",
+    machineId: "assembler-1",
+  },
+};
+
+/* ────────────────────────── 14단계 로드맵 ────────────────────────── */
+export interface RoadmapPhase {
+  phase: number;
+  title: string;
+  summary: string;
+  status: "done" | "current" | "planned";
+}
+
+export const ROADMAP: RoadmapPhase[] = [
+  { phase: 1, title: "프로젝트 구조 및 기술 검토", summary: "Next.js + Three.js + 결정적 시뮬레이션 코어 + 저장 아키텍처", status: "done" },
+  { phase: 2, title: "현실형 3D 공장 & 플레이어 이동", summary: "한빛정밀 제1공장 내·외부, 관절형 캐릭터, WASD·조이스틱·AABB 충돌", status: "done" },
+  { phase: 3, title: "카메라 3종 & 산업용 UI", summary: "1인칭·3인칭·관리 카메라, 상단·좌측·상세·하단 UI, 저장 슬롯", status: "done" },
+  { phase: 4, title: "건설 · 부지 확장", summary: "인접 부지 구매, 공장 증축, 구역 배치 편집", status: "planned" },
+  { phase: 5, title: "기계 설비 투자 · 업그레이드", summary: "신규 기계 구매·배치, 속도·정밀도 업그레이드", status: "planned" },
+  { phase: 6, title: "생산 라인 · 제품 · 품질", summary: "제품 언락, 공정 밸런스, 불량률·품질 등급", status: "planned" },
+  { phase: 7, title: "직원 채용 · 교육 · 근태", summary: "작업자·기술자·관리자 채용, 급여와 숙련도", status: "planned" },
+  { phase: 8, title: "연구개발 · 기술 트리", summary: "자동화·소재·공정 기술 연구와 설비 해금", status: "planned" },
+  { phase: 9, title: "AI 경영 비서", summary: "시장 분석·생산 조언·자동 보고 (AI 연동)", status: "planned" },
+  { phase: 10, title: "거래처 · 계약 · 수주", summary: "B2B 거래처, 납기 계약, 신뢰도와 단가 협상", status: "planned" },
+  { phase: 11, title: "물류 · 창고 · 운송", summary: "창고 확장, 배송 스케줄, 트럭 운송 관리", status: "planned" },
+  { phase: 12, title: "재무 · 회계 · 대출 · 투자", summary: "손익계산서, 현금흐름표, 대출과 설비 투자", status: "planned" },
+  { phase: 13, title: "시장 · 경쟁 · 이벤트", summary: "원자재 시세, 경쟁사, 돌발 이벤트와 위기 관리", status: "planned" },
+  { phase: 14, title: "다중 공장 · 기업 그룹 · 승급", summary: "2호 공장 설립, 지주회사, 최종 목표와 엔딩", status: "planned" },
+];
+
+/* ────────────────────────── 3D 공장 배치 (월드 좌표, 미터) ────────────────────────── */
+export const FACTORY_LAYOUT = {
+  building: { minX: -12, maxX: 12, minZ: -8, maxZ: 8, wallHeight: 7.0, roofY: 7.35 },
+  wallThickness: 0.3,
+  shutter: { x1: 3.5, x2: 8.5, height: 4.6, z: 8 },
+  walkway: {
+    horizontal: { x1: -11.4, x2: 4.2, z1: 1.7, z2: 3.0 },
+    vertical: { x1: 2.8, x2: 4.2, z1: 1.7, z2: 9.6 },
+  },
+  hazardZones: {
+    production: { x1: -5.9, x2: 3.0, z1: -5.9, z2: -2.8 },
+    receiving: { x1: -11.4, x2: -6.4, z1: -7.4, z2: -3.6 },
+    shipping: { x1: 5.1, x2: 9.5, z1: 2.4, z2: 6.9 },
+  },
+  lot: { minX: -14.2, maxX: 14.2, minZ: -9.6, maxZ: 27.5 },
+  road: { z1: 19.2, z2: 26.8 },
+  apron: { minX: -12.5, maxX: 12.5, minZ: 8, maxZ: 18.6 },
+  parking: { minX: -11.8, maxX: -4.6, minZ: 10.9, maxZ: 17.8 },
+  fence: { z: 17.95, gateX1: -1.6, gateX2: 3.0, xLeft: -14.5, xRight: 14.5 },
+} as const;
+
+/** 장비·집기 배치 (시뮬레이션·충돌·3D 공용) */
+export const PLACEMENT = {
+  cutter: { x: -3.7, z: -4.3, w: 3.0, d: 2.0, h: 2.75 },
+  assembler: { x: 0.9, z: -4.3, w: 3.0, d: 2.0, h: 2.85 },
+  conveyor: { x: -0.65, z: -4.3, w: 1.6, d: 0.7, h: 0.85 },
+  workbench: { x: -9.0, z: 0.22, w: 3.0, d: 0.85, h: 0.92 },
+  office: { minX: -11.5, maxX: -7.5, minZ: 3.5, maxZ: 7.5 },
+  officeDoor: { x1: -8.9, x2: -7.9 },
+  breakRoom: { minX: -6.8, maxX: -2.2, minZ: 3.9, maxZ: 7.5 },
+  breakDoor: { x1: -5.25, x2: -4.25 },
+  truck: { x: 6.7, z: 12.45, w: 2.5, d: 7.9 },
+  cars: [
+    { x: -10.9, z: 15.0, color: 0x2f4d73 },
+    { x: -7.3, z: 15.0, color: 0x9aa3ac },
+  ],
+  streetlights: [
+    { x: -13.4, z: 17.2 },
+    { x: 4.4, z: 18.3 },
+    { x: 13.2, z: 17.2 },
+  ],
+  columns: [-8.0, -2.6, 3.0, 8.5],
+} as const;
+
+/* ────────────────────────── 선택 가능한 시설 카탈로그 ────────────────────────── */
+export const FACILITIES: FacilityDef[] = [
+  {
+    id: "machine-cutter-1",
+    name: "CNC 절단기 #1",
+    shortName: "절단기",
+    category: "machine",
+    categoryLabel: "기계",
+    description:
+      "탄소강 판재를 CNC로 절단해 브래킷의 전개 형상을 만드는 1공정 설비. 원자재를 1개 소비해 반제품(절단 부품) 1개를 생산한다.",
+    specs: [
+      { label: "제조사 / 모델", value: "한빛머시닝 · HC-3015" },
+      { label: "정격 출력", value: "15 kW (380V 3상)" },
+      { label: "가공 범위", value: "3,000 × 1,500 mm" },
+      { label: "가공 소재", value: "탄소강 1.2 ~ 6.0T" },
+      { label: "사이클 타임", value: "2.0분 / 개 (1틱 = 0.25분)" },
+      { label: "설치일", value: "2026-03-02" },
+    ],
+    anchor: { x: -3.7, y: 1.5, z: -4.3 },
+    position: { x: -3.7, z: -4.3 },
+    phase: 2,
+  },
+  {
+    id: "machine-assembler-1",
+    name: "자동 조립기 #1",
+    shortName: "조립기",
+    category: "machine",
+    categoryLabel: "기계",
+    description:
+      "절단 부품에 리벳·부싱을 체결하고 규격을 검사하는 2공정 설비. 반제품을 1개 소비해 완제품 HB-100을 1개 생산한다.",
+    specs: [
+      { label: "제조사 / 모델", value: "한빛머시닝 · HA-200" },
+      { label: "정격 출력", value: "9 kW (공압 6 bar)" },
+      { label: "작업 반경", value: "1,400 mm · 2죠 그리퍼" },
+      { label: "검사 기능", value: "비전 치수 검사 (±0.05mm)" },
+      { label: "사이클 타임", value: "3.0분 / 개 (1틱 = 0.25분)" },
+      { label: "설치일", value: "2026-03-02" },
+    ],
+    anchor: { x: 0.9, y: 1.6, z: -4.3 },
+    position: { x: 0.9, z: -4.3 },
+    phase: 2,
+  },
+  {
+    id: "zone-receiving",
+    name: "원자재 입고 존",
+    shortName: "원자재 존",
+    category: "zone",
+    categoryLabel: "구역",
+    description:
+      "탄소강 코일·판재와 포장 자재를 보관하는 구역. 재고가 20개 이하로 떨어지면 자동 발주로 100개가 입고된다.",
+    specs: [
+      { label: "면적", value: "5.0 × 3.8 m (19.0㎡)" },
+      { label: "보관 정원", value: "150개" },
+      { label: "보관 품목", value: "탄소강 3.2T 블랭크 · 포장재" },
+      { label: "위치", value: "북서측 (북벽 랙 + 파렛트 2)" },
+    ],
+    anchor: { x: -8.9, y: 1.4, z: -5.5 },
+    position: { x: -8.9, z: -5.5 },
+    phase: 2,
+  },
+  {
+    id: "zone-shipping",
+    name: "완제품 출하 존",
+    shortName: "출하 존",
+    category: "zone",
+    categoryLabel: "구역",
+    description:
+      "완제품 파렛트를 5개 단위 배치로 포장해 출하하는 구역. 배치가 완성되면 기본 판로(한빛기계상사)로 자동 출하·정산된다.",
+    specs: [
+      { label: "면적", value: "4.4 × 4.1 m (18.0㎡)" },
+      { label: "파렛트", value: "4면 (1.3 × 1.3 m)" },
+      { label: "출하 단위", value: "5개 / 배치 · 우드 파렛트" },
+      { label: "위치", value: "남동측 (셔터 출입구 인접)" },
+    ],
+    anchor: { x: 7.3, y: 1.2, z: 4.6 },
+    position: { x: 7.3, z: 4.6 },
+    phase: 2,
+  },
+  {
+    id: "room-office",
+    name: "사무실",
+    shortName: "사무실",
+    category: "room",
+    categoryLabel: "시설",
+    description:
+      "유리 파티션으로 구분된 대표 사무실. 생산 현황과 거래 내역을 모니터링하는 책상과 서류함이 배치되어 있다.",
+    specs: [
+      { label: "면적", value: "4.0 × 4.0 m (16.0㎡)" },
+      { label: "파티션", value: "강화유리 10T · 알루미늄 프레임" },
+      { label: "집기", value: "책상 · 의자 · 모니터 · 서류함 · 화이트보드" },
+      { label: "사용 인원", value: "대표 1명" },
+    ],
+    anchor: { x: -9.5, y: 1.4, z: 5.5 },
+    position: { x: -9.5, z: 5.5 },
+    phase: 2,
+  },
+  {
+    id: "room-break",
+    name: "직원 휴게실",
+    shortName: "휴게실",
+    category: "room",
+    categoryLabel: "시설",
+    description:
+      "현장 작업자가 휴식·식사하는 공간. 테이블 4석, 음료 자판기, 정수기, 사물함이 준비되어 있다.",
+    specs: [
+      { label: "면적", value: "4.6 × 3.6 m (16.6㎡)" },
+      { label: "가구", value: "테이블 1 · 의자 4 · 사물함 4칸" },
+      { label: "비품", value: "자판기 1 · 정수기 1 · 벽시계" },
+      { label: "사용 인원", value: "현장 작업자 2명" },
+    ],
+    anchor: { x: -4.5, y: 1.3, z: 5.7 },
+    position: { x: -4.5, z: 5.7 },
+    phase: 2,
+  },
+  {
+    id: "workbench-1",
+    name: "작업대",
+    shortName: "작업대",
+    category: "facility",
+    categoryLabel: "설비",
+    description:
+      "수공구와 게이지를 두고 소형 부품을 수작업으로 다듬는 철제 작업대. 바이스와 부품함이 고정되어 있다.",
+    specs: [
+      { label: "규격", value: "3.0 × 0.85 m · 높이 0.92 m" },
+      { label: "상판", value: "적층 목재 40T · 강철 프레임" },
+      { label: "비치 공구", value: "바이스 · 공구함 · 부품함 4" },
+      { label: "위치", value: "서측 (원자재 존 남쪽)" },
+    ],
+    anchor: { x: -9.0, y: 1.1, z: 0.2 },
+    position: { x: -9.0, z: 0.2 },
+    phase: 2,
+  },
+  {
+    id: "door-shutter",
+    name: "대형 셔터 출입문",
+    shortName: "셔터",
+    category: "facility",
+    categoryLabel: "시설",
+    description:
+      "차량·화물 통행용 전동 롤업 셔터. 열면 상하차 도크와 트럭으로 바로 이어지며, 닫으면 보행자가 통과할 수 없다.",
+    specs: [
+      { label: "규격", value: "폭 5.0 m × 높이 4.6 m" },
+      { label: "구동", value: "전동 롤업 · 벽면 스위치" },
+      { label: "재질", value: "컬러강판 슬랫 · 안전 광전센서" },
+      { label: "위치", value: "남벽 동측 (출하 존 정면)" },
+    ],
+    anchor: { x: 6.0, y: 2.4, z: 8.0 },
+    position: { x: 6.0, z: 8.0 },
+    phase: 2,
+  },
+  {
+    id: "zone-dock",
+    name: "트럭 상하차 도크",
+    shortName: "상하차 도크",
+    category: "exterior",
+    categoryLabel: "외부",
+    description:
+      "5톤 박스 트럭이 셔터 앞에 정차해 완제품을 싣는 야드 구역. 콘크리트 타설 바닥과 완충 범퍼가 설치되어 있다.",
+    specs: [
+      { label: "도크 폭", value: "5.0 m (셔터 정면)" },
+      { label: "상차 차량", value: "5톤 박스 트럭 1대" },
+      { label: "바닥", value: "철망 보강 콘크리트 200mm" },
+      { label: "안전 설비", value: "휠 스토퍼 · 완충 범퍼" },
+    ],
+    anchor: { x: 6.5, y: 1.8, z: 12.0 },
+    position: { x: 6.5, z: 12.0 },
+    phase: 2,
+  },
+  {
+    id: "zone-parking",
+    name: "주차장",
+    shortName: "주차장",
+    category: "exterior",
+    categoryLabel: "외부",
+    description:
+      "임직원·방문 차량용 야외 주차장. 4개 구획 중 2면에 승용차가 주차되어 있다.",
+    specs: [
+      { label: "구획", value: "4면 (2.0 × 5.2 m)" },
+      { label: "바닥", value: "아스팔트 · 백색 차선 도색" },
+      { label: "주차 차량", value: "승용차 2대" },
+      { label: "위치", value: "야드 서측" },
+    ],
+    anchor: { x: -8.2, y: 1.0, z: 14.3 },
+    position: { x: -8.2, z: 14.3 },
+    phase: 2,
+  },
+];
+
+export const FACILITY_BY_ID: Record<string, FacilityDef> = Object.fromEntries(
+  FACILITIES.map((f) => [f.id, f]),
+);
+
+/** 좌측 메뉴 (건설 · 기계 · 생산 · 직원 · 연구) */
+export interface LeftMenuDef {
+  id: "construct" | "machine" | "production" | "staff" | "research";
+  label: string;
+  /** 이 메뉴에서 실제 동작하는 단계. 3단계(=Phase 3)까지면 활성 */
+  activePhase: number;
+  phaseTitle: string;
+  phaseSummary: string[];
+}
+
+export const LEFT_MENUS: LeftMenuDef[] = [
+  {
+    id: "construct",
+    label: "건설",
+    activePhase: 3,
+    phaseTitle: "Phase 4 예정 — 건설 · 부지 확장",
+    phaseSummary: [
+      "인접 부지 구매 및 공장 증축",
+      "구역(입고·출하·사무실) 배치 편집",
+      "셔터·파티션 등 구조물 추가 설치",
+    ],
+  },
+  {
+    id: "machine",
+    label: "기계",
+    activePhase: 3,
+    phaseTitle: "Phase 5 예정 — 기계 구매 · 업그레이드",
+    phaseSummary: [
+      "신규 절단기·조립기 구매 및 배치",
+      "사이클 타임·정밀도 업그레이드",
+      "설비별 전력·정비 관리",
+    ],
+  },
+  {
+    id: "production",
+    label: "생산",
+    activePhase: 3,
+    phaseTitle: "Phase 6 예정 — 제품 · 품질 관리",
+    phaseSummary: [
+      "추가 제품 라인 언락",
+      "공정 밸런스 조정과 불량률 관리",
+      "품질 등급 및 검사 강화",
+    ],
+  },
+  {
+    id: "staff",
+    label: "직원",
+    activePhase: 3,
+    phaseTitle: "Phase 7 예정 — 채용 · 교육 · 근태",
+    phaseSummary: [
+      "작업자·기술자·관리자 채용",
+      "교육과 숙련도, 급여·근태 관리",
+      "교대 근무와 생산성 향상",
+    ],
+  },
+  {
+    id: "research",
+    label: "연구",
+    activePhase: 3,
+    phaseTitle: "Phase 8 예정 — 연구개발 · 기술 트리",
+    phaseSummary: [
+      "자동화·소재·공정 기술 연구",
+      "스마트 팩토리 설비 해금",
+      "연구 포인트와 특허 시스템",
+    ],
+  },
+];
+
+/** 하단 바 (기업 관리 · 재무 · 거래처 · 물류 · 통계 · 설정) */
+export interface BottomMenuDef {
+  id: "company" | "finance" | "contacts" | "logistics" | "stats" | "settings";
+  label: string;
+  /** 이 메뉴가 실제 동작하는 단계. settings는 3단계부터 완전 동작 */
+  activePhase: number;
+  plannedPhase?: number;
+}
+
+export const BOTTOM_MENUS: BottomMenuDef[] = [
+  { id: "company", label: "기업 관리", activePhase: 3 },
+  { id: "finance", label: "재무", activePhase: 3 },
+  { id: "contacts", label: "거래처", activePhase: 3, plannedPhase: 10 },
+  { id: "logistics", label: "물류", activePhase: 3, plannedPhase: 11 },
+  { id: "stats", label: "통계", activePhase: 3 },
+  { id: "settings", label: "설정", activePhase: 3 },
+];
+
+export const DEFAULT_SETTINGS = {
+  cameraMode: "third" as CameraMode,
+  autosave: true,
+  shadows: "medium" as ShadowQuality,
+  sound: true,
+  lookSensitivity: 1.0,
+  fov: 58,
+};
+
+export const DEFAULT_SELECTED_FACILITY = "machine-cutter-1";
