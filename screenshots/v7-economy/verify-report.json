@@ -1,0 +1,441 @@
+{
+  "base": "http://127.0.0.1:3100",
+  "startedAt": "2026-12-31 02:47:38",
+  "checks": [
+    {
+      "name": "[가로] 레이아웃 = landscape · v0.7.0 핸들",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] v0.6.0 세이브 마이그레이션: economy 기본값 (1일차 안정 · 시세 ₩4,500 · 수요 ×1.00 · 품질 A · 다음 세금 8일차)",
+      "pass": true,
+      "detail": "{'cycle': 'stable', 'cycleStartDay': 1, 'cycleEndDay': 3, 'materialPrice': 4500, 'demandMultiplier': 1, 'qualityGrade': 'A', 'qWindowInspected': 0, 'qWindowDefects': 0, 'nextTaxDay': 8, 'taxLastRevenue': 0, 'taxLastExpense': 6600000, 'lastTaxAmount': 0, 'taxSettlements': 0, 'bankruptcyWarned': False}"
+    },
+    {
+      "name": "[가로] 마이그레이션: finance 신용도 70 · 대출 0 · productStock 3종 0 · interest/tax 0 · 활성 제품 HB-100",
+      "pass": true,
+      "detail": "{'creditScore': 70, 'loanBalance': 0, 'totalBorrowed': 0, 'totalRepaid': 0, 'loanCount': 0}"
+    },
+    {
+      "name": "[가로] 마이그레이션된 설비 4대 (절단기·조립기 + 설치 프레스·포장기) · 세이브 자금 ₩43,400,000 유지",
+      "pass": true,
+      "detail": "machines=4 cash=43400000"
+    },
+    {
+      "name": "[가로] 생산 패널: 활성 생산품 HB-100 · 적용 단가 ₩15,000 · 'Phase 7 예정' 잠금 안내 없음",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 다품종 생산품 3종 카드 (HB-100 · HP-200 · HE-300) · 전환 버튼 2개 (프레스·포장기 설치로 해금)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 제품별 단가·마진·원자재 투입량 개별 표시 (HP-200 ₩34,000·마진 ₩15,000·자재 2개 / HE-300 ₩62,000·마진 ₩31,000·자재 3개)",
+      "pass": true,
+      "detail": "HP-200 유압 하우징 단가 ₩34,000 마진 ₩15,000 자재 2개 배치 4개 재고 0개 전환"
+    },
+    {
+      "name": "[가로] 생산품 전환 버튼 44px 터치 규격",
+      "pass": true,
+      "detail": "h=44/44"
+    },
+    {
+      "name": "[가로] 오늘 시장·품질 등급: 원자재 시세 ₩4,500/개 · 경기 안정 D-3 · 수요 ×1.00 · 품질 A등급 ×1.00 (다음 판정까지 100개)",
+      "pass": true,
+      "detail": "원자재 ₩4,500/개 경기 안정 D-3 · 수요 ×1.00 품질 A 등급 ×1.00 · 다음 판정까지 100개"
+    },
+    {
+      "name": "[가로] 생산품 전환 HB-100 → HP-200: 활성 제품 변경 · HB-100 완제품 3개는 보관 재고로 이동 · 활성 재고 0",
+      "pass": true,
+      "detail": "stock={'hb-100': 3, 'hp-200': 0, 'he-300': 0} finished=0"
+    },
+    {
+      "name": "[가로] 전환 후 생산 패널: HP-200 생산 중 · 적용 단가 ₩34,000 (기준 ₩34,000 × 수요 1.00 × 품질 A 1.00)",
+      "pass": true,
+      "detail": "생산품 전환 — HP-200 유압 하우징 (프레스·CNC 성형 → 조립 · 개당 ₩34,000 · 보관 재고 0개)"
+    },
+    {
+      "name": "[가로] HP-200 카드: 변동 원가 ₩19,000 (자재 2개 ₩9,000 + 가공 ₩3,600 + 조립 ₩6,400) · 마진 ₩15,000",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 생산품 전환 HP-200 → HE-300: 적용 단가 ₩62,000 · 변동 원가 ₩31,000 (자재 3개 ₩13,500 + 가공 ₩6,200 + 조립 ₩11,300) · 배치 3개",
+      "pass": true,
+      "detail": "HE-300 HE-300 정밀 모듈  자동화 설비용 고부가 정밀 모듈. 원자재 3개를 겹쳐 가공하는 최고급 제품으로 단가가 가장 높으며, 자동 포장기 설치 후 생산할 수 있다.  적용 출하 단가 ₩62,000 변동 원가 ₩31,000 개당 마진 ₩31"
+    },
+    {
+      "name": "[가로] HE-300 → HP-200 재전환: HB-100 보관 재고 3개 그대로 유지",
+      "pass": true,
+      "detail": "{'hb-100': 3, 'hp-200': 0, 'he-300': 0}"
+    },
+    {
+      "name": "[가로] 재무 모달 3탭(요약 / 대출·신용 / 시장·경기) 존재 · 44px 터치 규격",
+      "pass": true,
+      "detail": "{'finance-tab-summary': 44, 'finance-tab-loan': 44, 'finance-tab-market': 44}"
+    },
+    {
+      "name": "[가로] 재무 요약 탭: 보유 자금 ₩43,400,000 · 현금 흐름표 · 현금 불변식 일치 표시",
+      "pass": true,
+      "detail": "✓ 현금 불변식 일치 (기초 + 순현금흐름 = 기말)"
+    },
+    {
+      "name": "[가로] 손익표 비용 항목에 대출 이자·법인세 포함 · 개당 수익성 HP-200 (적용 단가 ₩34,000 · 마진 ₩15,000)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 대출·신용 탭: 신용도 70.0/100 · 연이율 5.7% · 대출 잔액 ₩0 · 일일 이자 ₩0",
+      "pass": true,
+      "detail": "credit=70.0 / 100 rate=5.7%"
+    },
+    {
+      "name": "[가로] 대출 실행 버튼 3종 (₩1,000만 / ₩2,500만 / ₩5,000만) · 44px · 신용도 70으로 모두 활성",
+      "pass": true,
+      "detail": "{10000000: 44, 25000000: 44, 50000000: 44}"
+    },
+    {
+      "name": "[가로] 상환 버튼(부분 ₩1,000,000 / 전액) 44px · 대출 없을 때 비활성",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 대출 실행 ₩1,000만: 자금 +₩1,000만 (₩43,400,000 → ₩53,400,000) · 잔액/누적 ₩1,000만 · 신용도 70 → 68",
+      "pass": true,
+      "detail": "cash 43400000→53400000 credit=68"
+    },
+    {
+      "name": "[가로] 대출 후 UI: 잔액 ₩10,000,000 · 신용도 68.0 · 연이율 5.8% · 일일 이자 ₩1,589 · 상환 버튼 활성",
+      "pass": true,
+      "detail": "rate=5.8% daily=₩1,589"
+    },
+    {
+      "name": "[가로] 대출 실행 이벤트 로그 (+₩10,000,000)",
+      "pass": true,
+      "detail": "{'id': 9, 'tick': 0, 'type': 'finance', 'message': '은행 대출 실행 — ₩10,000,000 입금 (연이율 5.7% → 5.8% · 잔액 ₩10,000,000 · 신용도 70.0 → 68.0)', 'amount': 10000000}"
+    },
+    {
+      "name": "[가로] 부분 상환 ₩1,000,000: 자금 −₩100만 (₩52,400,000) · 잔액 ₩900만 · 신용도 68 → 68.5 · 비용(손익) 불변",
+      "pass": true,
+      "detail": "cash=52400000 bal=9000000 credit=68.5"
+    },
+    {
+      "name": "[가로] 상환 후 UI: 잔액 ₩9,000,000 · 신용도 68.5",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 전액 상환: 자금 −₩900만 (₩43,400,000 원복) · 잔액 0 · 누적 상환 ₩1,000만 · 신용도 68.5 → 73.0",
+      "pass": true,
+      "detail": "cash=43400000 credit=73"
+    },
+    {
+      "name": "[가로] 대출·상환 후 현금 불변식: 현금 = 초기 + 매출 − 비용 + 대출 실행 − 원금 상환",
+      "pass": true,
+      "detail": "cash=43400000 rev=0 exp=6600000"
+    },
+    {
+      "name": "[가로] 시장·경기 탭: 경기 안정(1~3일차 D-3) · 원자재 시세 ₩4,500/개 · 수요 ×1.000 · 품질 A 등급 ×1.00",
+      "pass": true,
+      "detail": "cycle=안정 mat=₩4,500/개"
+    },
+    {
+      "name": "[가로] 제품별 적용 단가표 3행 (HP-200 생산 중 · 적용 단가 ₩34,000 · 원가 ₩19,000 · 마진 ₩15,000) · 법인세 다음 정산 8일차",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 재무 모달 재오픈 시 요약 탭이 기본 선택",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] ₩2,500만 대출 실행 (저장 유지 검증용): 잔액 ₩25,000,000 · 자금 ₩68,400,000 · 신용도 73 → 68",
+      "pass": true,
+      "detail": "cash=68400000 credit=68"
+    },
+    {
+      "name": "[가로] pageerror 0 · console.error 0",
+      "pass": true,
+      "detail": "console=0 page=0"
+    },
+    {
+      "name": "[복원] 전환 제품·보관 재고 유지: 활성 HP-200 · HB-100 보관 재고 3개 · 활성 완제품 0",
+      "pass": true,
+      "detail": "product=hp-200 stock={'hb-100': 3, 'hp-200': 0, 'he-300': 0}"
+    },
+    {
+      "name": "[복원] 대출·신용도 유지: 잔액 ₩25,000,000 · 누적 대출 ₩35,000,000 · 누적 상환 ₩10,000,000 · 신용도 68.0",
+      "pass": true,
+      "detail": "{'creditScore': 68, 'loanBalance': 25000000, 'totalBorrowed': 35000000, 'totalRepaid': 10000000, 'loanCount': 2}"
+    },
+    {
+      "name": "[복원] 시장·품질·자금 유지: 시세 ₩4,500 · 수요 ×1.0 · 품질 A · 자금 ₩68,400,000",
+      "pass": true,
+      "detail": "cash=68400000 eco=4500/1"
+    },
+    {
+      "name": "[복원] 대출·신용 탭: 잔액 ₩25,000,000 · 신용도 68.0 · 연이율 5.8% · 일일 이자 ₩3,973",
+      "pass": true,
+      "detail": "daily=₩3,973"
+    },
+    {
+      "name": "[복원] pageerror 0 · console.error 0",
+      "pass": true,
+      "detail": "console=0 page=0"
+    },
+    {
+      "name": "[시장] 1일차 23:59:45 시작: 시세 ₩4,500 · 수요 ×1.0 · 원자재 10개 · 자동 발주 켜짐",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[시장] 자정 경과 → 2일차 시세 ₩4,470 · 수요 ×1.001 · 경기 안정(1~3일차) — 결정적 시드 갱신",
+      "pass": true,
+      "detail": "{'cycle': 'stable', 'cycleStartDay': 1, 'cycleEndDay': 3, 'materialPrice': 4470, 'demandMultiplier': 1.001, 'qualityGrade': 'A', 'qWindowInspected': 3, 'qWindowDefects': 1, 'nextTaxDay': 8, 'taxLastRevenue': 0, 'taxLastExpense': 0, 'lastTaxAmount': 0, 'taxSettlements': 0, 'bankruptcyWarned': False}"
+    },
+    {
+      "name": "[시장] 자동 발주 100개가 2일차 시세로 결제: 원자재비 +₩447,000 (100 × ₩4,470) · 재고 10 + 100 − 절단 소모",
+      "pass": true,
+      "detail": "material=447000 raw=106 cut=4"
+    },
+    {
+      "name": "[시장] 시장·경기 탭 UI: 원자재 시세 ₩4,470/개 · 수요 ×1.001 · 품질 숙련도 50",
+      "pass": true,
+      "detail": "mat=₩4,470/개 dem=×1.001"
+    },
+    {
+      "name": "[시장] pageerror 0 · console.error 0",
+      "pass": true,
+      "detail": "console=0 page=0"
+    },
+    {
+      "name": "[이자·세금] 시작 상태: 7일차 23:59:45 · 신용도 66 · 대출 ₩25,000,000 · 세금 정산 전(taxSettlements 0 · 다음 8일차)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[이자] 일일 대출 이자 자동 납부: expenseBreakdown.interest = ₩4,041 (₩25,000,000 × 5.9% ÷ 365)",
+      "pass": true,
+      "detail": "interest=4041 log=주간 법인세 정산 — 과세표준 ₩14,402,959 × 10% = ₩1,440,296 (7일차 마감)"
+    },
+    {
+      "name": "[세금] 8일차 자정 주간 법인세 정산: 과세표준 ₩14,402,959 × 10% = ₩1,440,296 · taxSettlements 1 · 다음 정산 15일차",
+      "pass": true,
+      "detail": "tax=1440296 expected=1440296 set=1"
+    },
+    {
+      "name": "[이자·세금] 신용도 정상 납부 +0.2: 66 → 66.2 · 현금 불변식(재무 포함) 유지",
+      "pass": true,
+      "detail": "credit=66.2 cash=87958663 exp=7041337"
+    },
+    {
+      "name": "[이자·세금] 자금 계산 검증: ₩90,000,000 − 임대·유지보수·급여·이자·세금·관리전기료 = ₩87,958,663",
+      "pass": true,
+      "detail": "cash=87958663 expected=87958663"
+    },
+    {
+      "name": "[이자·세금] 재무 요약: 현금 불변식 일치 표시 · 보유 자금 표시 = 실제 자금",
+      "pass": true,
+      "detail": "cash_ui=₩87,958,663"
+    },
+    {
+      "name": "[이자·세금] 대출·신용 탭: 신용도 66.2 · 연이율 5.9% · 일일 이자 ₩4,041 · 누적 이자 ₩4,041",
+      "pass": true,
+      "detail": "credit=66.2 / 100 daily=₩4,041"
+    },
+    {
+      "name": "[이자·세금] pageerror 0 · console.error 0",
+      "pass": true,
+      "detail": "console=0 page=0"
+    },
+    {
+      "name": "[파산] 시작: 자금 −₩6,000,000 (기준 −₩5,000,000 이하) · 위험 배지 표시",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[파산] 자정 경과: 경고 로그 1회 기록 · bankruptcyWarned true · 게임 계속 진행 (강제 게임오버 없음)",
+      "pass": true,
+      "detail": "cash=-6597000 log=⚠ 파산 위험 — 자금 -₩6,593,000 (기준 -₩5,000,000 이하). 대출·원가 절감 등 구조조"
+    },
+    {
+      "name": "[파산] 무대출 + 자금 마이너스 1일 → 신용도 70 → 68.5 (−1.5)",
+      "pass": true,
+      "detail": "credit=68.5"
+    },
+    {
+      "name": "[파산] 위험 배지 유지 · 탭하면 재무 대출·신용 탭 열림",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[파산] 경고 배지 탭 → 재무 모달 '대출·신용' 탭 열림",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[파산] 재무 요약 탭에 파산 위험 경고 배너 + 대출·구조조정 안내 표시",
+      "pass": true,
+      "detail": "⚠ 파산 위험 — 자금 -₩6,597,000 (기준 -₩5,000,000 이하). ‘대출·신용’ 탭에서 대출을 받거나 비용을 줄여 구조조정하세요"
+    },
+    {
+      "name": "[파산] 구조조정 대출 ₩1,000만 실행: 자금 +₩1,000만 → 기준 위로 회복 → 경고 배지 해제",
+      "pass": true,
+      "detail": "cash -6597000→3403000"
+    },
+    {
+      "name": "[파산] 자금 회복 후 파산 위험 배지 사라짐",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[파산] pageerror 0 · console.error 0",
+      "pass": true,
+      "detail": "console=0 page=0"
+    },
+    {
+      "name": "[변조] economy.materialPrice = 999,999 → 세이브 거부 · 새 게임(1일차 · 자금 ₩50,000,000 · 시세 ₩4,500 · 신용도 70 · HB-100)",
+      "pass": true,
+      "detail": "ticks=1 cash=50000000 mat=4500"
+    },
+    {
+      "name": "[변조] materialPrice 변조: pageerror 0 · console.error 0",
+      "pass": true,
+      "detail": "console=0 page=0"
+    },
+    {
+      "name": "[변조] finance.creditScore = 150 → 세이브 거부 · 새 게임(신용도 70 · 대출 0)",
+      "pass": true,
+      "detail": "credit=70 cash=50000000"
+    },
+    {
+      "name": "[변조] production.productId = 'zz-999' → 세이브 거부 · 새 게임(HB-100)",
+      "pass": true,
+      "detail": "product=hb-100 cash=50000000"
+    },
+    {
+      "name": "[변조] finance.loanBalance만 ₩5,000,000 (누적 대출·상환 불일치) → 세이브 거부 · 새 게임",
+      "pass": true,
+      "detail": "bal=0 cash=50000000"
+    },
+    {
+      "name": "[변조] loanBalance 변조: pageerror 0 · console.error 0",
+      "pass": true,
+      "detail": "console=0 page=0"
+    },
+    {
+      "name": "[세로] 레이아웃 = portrait · v0.6.0 마이그레이션 (신용도 70 · 시세 ₩4,500)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[세로] 생산 패널: 다품종 3종 카드 · 전환 버튼 44px · 원자재 시세 · 품질 등급",
+      "pass": true,
+      "detail": "h=44"
+    },
+    {
+      "name": "[세로] 생산품 전환 동작: HP-200 · 적용 단가 ₩34,000 · HB-100 보관 재고 3개",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[세로] 재무 모달 3탭 · 44px · 요약 탭 표시",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[세로] 대출 실행 동작: 잔액 ₩1,000만 · 자금 +₩1,000만 · 신용도 68",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[세로] pageerror 0 · console.error 0",
+      "pass": true,
+      "detail": "console=0 page=0"
+    },
+    {
+      "name": "[PC] 레이아웃 = desktop · 좌측 레일 표시 · 가로 오버플로 없음",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[PC] 좌측 생산 패널: 활성 HP-200 · 다품종 3종 카드 · 오늘 시장·품질 등급 · 전환 버튼",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[PC] 생산품 전환 HP-200 → HE-300: 적용 단가 ₩62,000 · 변동 원가 ₩31,000 · 이벤트 로그",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[PC] 재무 모달 폭 760px · 3탭 44px · 요약 탭 현금 불변식 일치",
+      "pass": true,
+      "detail": "w=760"
+    },
+    {
+      "name": "[PC] 대출·신용 탭: 잔액 ₩25,000,000 · 신용도 68.0 · 연이율 5.8% · 대출 상품 3종 · 상환 버튼",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[PC] 시장·경기 탭: 제품별 적용 단가표 3행 (HE-300 생산 중) · 경기·시세·수요·품질 등급",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[PC] 통계 모달 Phase 6 지표 회귀: 재직 직원 · 인건비 · 평균 숙련도 · 만족도",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[PC] pageerror 0 · console.error 0",
+      "pass": true,
+      "detail": "console=0 page=0"
+    },
+    {
+      "name": "프로덕션 서버 종료 확인 (포트 3100 닫힘)",
+      "pass": true,
+      "detail": "port_open=False"
+    }
+  ],
+  "steps": [
+    "프로덕션 서버 시작 (next start -p 3100)…",
+    "서버 준비 완료: http://127.0.0.1:3100",
+    "═══ [1] 모바일 가로 844×390 (1순위) — Phase 7 검증 시작 ═══",
+    "스크린샷 저장: screenshots/v7-economy/mobile-landscape-product-switch.png",
+    "스크린샷 저장: screenshots/v7-economy/mobile-landscape-finance-overview.png",
+    "스크린샷 저장: screenshots/v7-economy/mobile-landscape-finance-summary.png",
+    "스크린샷 저장: screenshots/v7-economy/mobile-landscape-finance-loan.png",
+    "스크린샷 저장: screenshots/v7-economy/mobile-landscape-finance-loan-actions.png",
+    "═══ [2] 새 브라우저 프로세스로 새로고침 복원 검증 ═══",
+    "═══ [3] 자정 시장 갱신 · 원자재 시세 반영 검증 ═══",
+    "═══ [4] 자정 대출 이자 자동 납부 · 주간 법인세 정산 검증 ═══",
+    "═══ [5] 파산 위험 경고 (자금 ≤ −₩5,000,000) — 강제 종료 없음 · 대출 안내 ═══",
+    "═══ [6] 변조 세이브 거부 (economy / finance / production.productId) ═══",
+    "═══ [7] 모바일 세로 390×844 회귀 ═══",
+    "═══ [8] PC 1280×800 회귀 검증 ═══",
+    "스크린샷 저장: screenshots/v7-economy/desktop-phase7.png"
+  ],
+  "console_errors": [],
+  "page_errors": [],
+  "screenshots": [
+    "screenshots/v7-economy/mobile-landscape-product-switch.png",
+    "screenshots/v7-economy/mobile-landscape-finance-overview.png",
+    "screenshots/v7-economy/mobile-landscape-finance-summary.png",
+    "screenshots/v7-economy/mobile-landscape-finance-loan.png",
+    "screenshots/v7-economy/mobile-landscape-finance-loan-actions.png",
+    "screenshots/v7-economy/desktop-phase7.png"
+  ],
+  "metrics": {},
+  "ok": true,
+  "summary": {
+    "passed": 80,
+    "failed": 0,
+    "total": 80
+  }
+}

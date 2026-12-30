@@ -22,6 +22,56 @@ export type MachineStatus = "running" | "idle" | "starved" | "blocked" | "off" |
 export type FacilityCategory = "machine" | "zone" | "room" | "facility" | "exterior";
 export type Tone = "good" | "warn" | "bad" | "neutral" | "info";
 
+/* ────────────────────────── Phase 7: 제품 · 품질 등급 · 시장 · 금융 ────────────────────────── */
+export type ProductId = "hb-100" | "hp-200" | "he-300";
+export type QualityGrade = "S" | "A" | "B";
+export type MarketCycle = "stable" | "boom" | "recession";
+
+/** Phase 7: 시장·경기·품질 등급 상태 (모두 결정적) */
+export interface EconomyState {
+  /** 현재 경기 사이클 (안정 / 호황 / 침체) */
+  cycle: MarketCycle;
+  /** 현재 사이클 시작 일차 (포함) */
+  cycleStartDay: number;
+  /** 현재 사이클 종료 일차 (포함) — 다음 날 새 사이클 */
+  cycleEndDay: number;
+  /** 오늘 원자재 시세 (원/개) — 3,800 ~ 5,400 */
+  materialPrice: number;
+  /** 오늘 완제품 수요 배율 — 0.90 ~ 1.15 */
+  demandMultiplier: number;
+  /** 최근 품질 검사 구간으로 판정한 품질 등급 (S +12% / A 0% / B −8%) */
+  qualityGrade: QualityGrade;
+  /** 현재 품질 등급 판정 구간의 누적 검사/불량 수 (구간이 차면 등급 재판정 후 초기화) */
+  qWindowInspected: number;
+  qWindowDefects: number;
+  /** 다음 주간 법인세 정산 일차 */
+  nextTaxDay: number;
+  /** 직전 세금 정산 시점의 누적 매출 (구간 손익 계산 기준) */
+  taxLastRevenue: number;
+  /** 직전 세금 정산 시점의 누적 비용(세금 제외) */
+  taxLastExpense: number;
+  /** 직전 정산 법인세 */
+  lastTaxAmount: number;
+  /** 누적 세금 정산 횟수 */
+  taxSettlements: number;
+  /** 파산 위험 경고 로그를 이미 남겼는지 (자금이 기준 위로 회복되면 해제) */
+  bankruptcyWarned: boolean;
+}
+
+/** Phase 7: 은행 대출 · 기업 신용도 상태 */
+export interface FinanceState {
+  /** 기업 신용도 0~100 (기본 70) */
+  creditScore: number;
+  /** 대출 잔액 (원) */
+  loanBalance: number;
+  /** 누적 대출 실행액 (원) */
+  totalBorrowed: number;
+  /** 누적 원금 상환액 (원) */
+  totalRepaid: number;
+  /** 누적 대출 실행 횟수 */
+  loanCount: number;
+}
+
 /* ────────────────────────── Phase 6: 직원(인사) 시스템 ────────────────────────── */
 export type EmployeeRole = "production" | "quality" | "maintenance" | "office";
 export type EmployeeRank = "사원" | "대리" | "과장" | "팀장";
@@ -213,6 +263,10 @@ export interface CompanyState {
     maintenance: number;
     /** Phase 6: 인건비 (일일 급여 정산 + 채용 계약금 + 교육비 + 퇴직금) */
     payroll: number;
+    /** Phase 7: 대출 이자 (일일 자동 납부) */
+    interest: number;
+    /** Phase 7: 법인세 (주간 간이 정산) */
+    tax: number;
   };
 }
 
@@ -320,6 +374,12 @@ export interface FactoryEmpireState {
   applicants: ApplicantState[];
   /** Phase 6: 지원자 결정적 생성 시퀀스 (다음 지원자 id 번호) */
   applicantSeq: number;
+  /** Phase 7: 시장·경기·품질 등급 상태 */
+  economy: EconomyState;
+  /** Phase 7: 대출·신용도 상태 */
+  finance: FinanceState;
+  /** Phase 7: 비활성 제품의 완제품 재고 (활성 제품 재고는 inventory.finishedGoods) */
+  productStock: Record<string, number>;
 }
 
 /** Phase 5: 기계 상세 조작 정보 (수리·업그레이드) */
@@ -401,3 +461,8 @@ export interface FacilityDetail {
 
 /** Phase 5: 상세 패널에서 실행하는 조작 */
 export type DetailOpType = "repair" | "upgrade" | "buy-raw" | "toggle-auto-order";
+
+/** Phase 7: 재무(대출·상환) 조작 */
+export type FinanceOp =
+  | { type: "take-loan"; amount: number }
+  | { type: "repay-loan"; amount: number | "full" };

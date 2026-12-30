@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { SceneManager, type GhostInfo } from "@/game/SceneManager";
 import { SoundManager } from "@/game/sound";
 import { buyRawMaterial, repairMachine, setAutoOrder, toggleMachine, toggleShutter, upgradeMachine } from "@/lib/sim/actions";
+import { applyFinanceOp, isBankruptcyRisk, switchProduct } from "@/lib/sim/economy";
 import { demolishStructure, placeStructure, purchaseExpansion } from "@/lib/sim/construction";
 import { GAME_MINUTES_PER_REAL_SECOND, PLACEABLES } from "@/lib/sim/constants";
 import { applyStaffOp, getEmployeeDetail } from "@/lib/sim/employees";
@@ -16,8 +17,10 @@ import type {
   ExpansionSide,
   FacilityDetail,
   FactoryEmpireState,
+  FinanceOp,
   GameSpeed,
   PlaceableKind,
+  ProductId,
   SettingsState,
   StaffOp,
 } from "@/lib/sim/types";
@@ -30,7 +33,7 @@ import EmployeeDetail from "./ui/EmployeeDetail";
 import { Icon } from "./ui/Icons";
 import Joystick from "./ui/Joystick";
 import CategoryPanel, { LeftRail, MobileMenuButton, type LeftMenuId } from "./ui/LeftMenu";
-import ModalHost from "./ui/Modals";
+import ModalHost, { type FinanceTab } from "./ui/Modals";
 import TopBar, { type LayoutMode } from "./ui/TopBar";
 
 type ToastTone = "info" | "good" | "warn" | "bad";
@@ -84,6 +87,7 @@ export default function GameShell() {
   const [selectedEmpId, setSelectedEmpId] = useState<string | null>(null);
   const [activeMenu, setActiveMenu] = useState<LeftMenuId | null>(null);
   const [activeModal, setActiveModal] = useState<BottomMenuId | null>(null);
+  const [financeTab, setFinanceTab] = useState<FinanceTab>("summary");
   const [toast, setToast] = useState<ToastState | null>(null);
   const [layout, setLayout] = useState<LayoutMode>("desktop");
   const [runToggle, setRunToggle] = useState(false);
@@ -359,7 +363,7 @@ export default function GameShell() {
   useEffect(() => {
     const w = window as unknown as { __FACTORY_EMPIRE__?: Record<string, unknown> };
     w.__FACTORY_EMPIRE__ = {
-      version: "0.6.0",
+      version: "0.7.0",
       getState: () => stateRef.current,
       getScene: () => sceneRef.current?.getDebug() ?? null,
       getSound: () => soundRef.current?.getDebug() ?? null,
@@ -542,6 +546,41 @@ export default function GameShell() {
         showToast(nextOn ? "원자재 자동 발주를 켰습니다" : "원자재 자동 발주를 껐습니다 — 수동 발주만 사용", nextOn ? "good" : "warn");
         getSound().playClick();
       }
+    },
+    [commit, getSound, showToast],
+  );
+
+  /* ─────────────── Phase 7: 재무(대출·상환) · 생산품 전환 핸들러 ─────────────── */
+  const handleFinanceOp = useCallback(
+    (op: FinanceOp) => {
+      const cur = stateRef.current;
+      if (!cur) return;
+      const res = applyFinanceOp(cur, op);
+      if (!res.ok) {
+        showToast(res.reason ?? "재무 조작에 실패했습니다", "warn");
+        getSound().playError();
+        return;
+      }
+      commit(() => res.state);
+      showToast(res.message ?? "완료", "good");
+      getSound().playSuccess();
+    },
+    [commit, getSound, showToast],
+  );
+
+  const handleSwitchProduct = useCallback(
+    (productId: ProductId) => {
+      const cur = stateRef.current;
+      if (!cur) return;
+      const res = switchProduct(cur, productId);
+      if (!res.ok) {
+        showToast(res.reason ?? "생산품을 전환할 수 없습니다", "warn");
+        getSound().playError();
+        return;
+      }
+      commit(() => res.state);
+      showToast(res.message ?? "생산품을 전환했습니다", "good");
+      getSound().playSuccess();
     },
     [commit, getSound, showToast],
   );
@@ -816,6 +855,7 @@ export default function GameShell() {
   const openModal = useCallback(
     (id: BottomMenuId) => {
       setActiveModal((prev) => (prev === id ? null : id));
+      if (id === "finance") setFinanceTab("summary");
       if (id === "settings" && saveRef.current) setSlots(saveRef.current.listSlots());
       getSound().playClick();
     },
@@ -853,6 +893,7 @@ export default function GameShell() {
   const detail = snap && selectedId ? getFacilityDetail(snap, selectedId) : null;
   const empView = snap && selectedEmpId ? getEmployeeDetail(snap, selectedEmpId) : null;
   const brokenMachines = snap ? getBrokenMachines(snap) : [];
+  const bankruptcyRisk = snap ? isBankruptcyRisk(snap) : false;
   const landscape = layout === "landscape";
   const portrait = layout === "portrait";
 
@@ -915,6 +956,30 @@ export default function GameShell() {
             >
               <span className="animate-blink h-2 w-2 rounded-full bg-[var(--bad)]" />
               <span className="whitespace-nowrap">설비 고장 {brokenMachines.length}대 · 수리 필요</span>
+            </button>
+          )}
+
+          {/* Phase 7: 파산 위험 경고 배지 (강제 게임오버 없음 — 탭하면 재무 대출·신용 탭 열기) */}
+          {bankruptcyRisk && (
+            <button
+              data-testid="bankruptcy-alert"
+              onClick={() => {
+                setActiveMenu(null);
+                setFinanceTab("loan");
+                setActiveModal("finance");
+                getSound().playError();
+              }}
+              className="glass hud-btn pointer-events-auto absolute z-30 flex items-center gap-1.5 rounded-full border border-[var(--bad)]/60 bg-[var(--bad)]/20 px-2.5 text-[10.5px] font-bold text-[var(--bad)]"
+              style={
+                landscape
+                  ? { left: "calc(8px + env(safe-area-inset-left))", top: `calc(${brokenMachines.length > 0 ? 118 : 84}px + env(safe-area-inset-top))`, height: 30 }
+                  : portrait
+                    ? { left: "8px", top: `calc(${brokenMachines.length > 0 ? 194 : 160}px + env(safe-area-inset-top))`, height: 30 }
+                    : { left: "84px", top: brokenMachines.length > 0 ? "106px" : "70px", height: 32 }
+              }
+            >
+              <span className="animate-blink h-2 w-2 rounded-full bg-[var(--bad)]" />
+              <span className="whitespace-nowrap">⚠ 파산 위험 · 자금 {formatWon(snap ? snap.company.cash : 0)} — 대출·구조조정</span>
             </button>
           )}
 
@@ -986,6 +1051,7 @@ export default function GameShell() {
               onPurchaseExpansion={handlePurchaseExpansion}
               onDetailOp={handleDetailOp}
               onStaffOp={handleStaffOp}
+              onSwitchProduct={handleSwitchProduct}
             />
           )}
 
@@ -1063,6 +1129,9 @@ export default function GameShell() {
               onImportFile={handleImportFile}
               onSettingChange={handleSettingChange}
               onResetGame={handleResetGame}
+              financeTab={financeTab}
+              onFinanceTab={setFinanceTab}
+              onFinanceOp={handleFinanceOp}
             />
           )}
         </div>

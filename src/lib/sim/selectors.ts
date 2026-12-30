@@ -4,6 +4,7 @@ import {
   ECONOMY,
   FACILITIES,
   getMachineStage,
+  INITIAL_CASH,
   MACHINE_ECONOMY,
   PLACEABLES,
   PRODUCT,
@@ -12,6 +13,11 @@ import {
   TICKS_PER_MINUTE,
   WEEKDAYS_KR,
 } from "./constants";
+import {
+  getActiveProduct,
+  getEffectiveUnitPrice,
+  getProductMargin,
+} from "./economy";
 import { getFacilityDef } from "./construction";
 import {
   getEffectiveDefectRate,
@@ -36,6 +42,7 @@ import type {
   MachineOpsDetail,
   MachineState,
   ProcurementDetail,
+  ProductId,
   RuntimeItem,
   Tone,
 } from "./types";
@@ -88,8 +95,17 @@ export function getProfitMargin(s: Pick<FactoryEmpireState, "company">): number 
   return getNetProfit(s) / s.company.totalRevenue;
 }
 
-export function getUnitMargin(): { revenue: number; cost: number; margin: number; rate: number } {
-  const cost = PRODUCT.materialCost + PRODUCT.processingCost + PRODUCT.assemblyCost;
+/** 개당 수익성 — 상태를 주면 오늘 시세·수요·품질 배율을 반영한 활성 제품(또는 지정 제품) 기준 */
+export function getUnitMargin(
+  s?: Pick<FactoryEmpireState, "production" | "economy">,
+  productId?: ProductId,
+): { revenue: number; cost: number; margin: number; rate: number } {
+  if (s) {
+    const m = getProductMargin(s, productId);
+    return { revenue: m.unitPrice, cost: m.unitCost, margin: m.margin, rate: m.rate };
+  }
+  // 상태 없는 기존 호출: 기본 제품 기준가
+  const cost = PRODUCT.rawPerUnit * PRODUCT.materialCost + PRODUCT.processingCost + PRODUCT.assemblyCost;
   const margin = PRODUCT.unitPrice - cost;
   return { revenue: PRODUCT.unitPrice, cost, margin, rate: margin / PRODUCT.unitPrice };
 }
@@ -361,8 +377,10 @@ export function getFacilityDetail(s: FactoryEmpireState, id: string): FacilityDe
     case "zone-receiving": {
       const raw = s.inventory.rawMaterial;
       const auto = s.inventory.autoOrder;
+      const unitPrice = s.economy.materialPrice;
+      const prod = getActiveProduct(s);
       const chip =
-        raw <= 0
+        raw < prod.rawPerUnit
           ? statusChip("재고 없음 · 생산 정지", "bad")
           : raw <= ECONOMY.reorderThreshold && auto
             ? statusChip("발주 임박", "warn")
@@ -372,7 +390,7 @@ export function getFacilityDetail(s: FactoryEmpireState, id: string): FacilityDe
                 ? statusChip("재고 주의", "warn")
                 : statusChip("정상", "good");
       const makeBuy = (qty: number): ProcurementDetail["buy50"] => {
-        const cost = qty * PRODUCT.materialCost;
+        const cost = qty * unitPrice;
         return {
           qty,
           cost,
@@ -382,7 +400,7 @@ export function getFacilityDetail(s: FactoryEmpireState, id: string): FacilityDe
       };
       const procurement: ProcurementDetail = {
         autoOrder: auto,
-        unitPrice: PRODUCT.materialCost,
+        unitPrice,
         rawQty: raw,
         rawCapacity: ECONOMY.rawCapacity,
         buy50: makeBuy(MACHINE_ECONOMY.manualOrderQuantities[0]),
@@ -399,30 +417,40 @@ export function getFacilityDetail(s: FactoryEmpireState, id: string): FacilityDe
             value: auto ? `켜짐 — ${ECONOMY.reorderThreshold}개 이하 시 ${ECONOMY.deliverySize}개 입고` : "꺼짐 — 수동 발주만",
             tone: auto ? "good" : "warn",
           },
-          { label: "입고 단위 · 단가", value: `${ECONOMY.deliverySize}개 · ${formatWon(PRODUCT.materialCost)} / 개` },
+          { label: "오늘 원자재 시세", value: `${formatWon(unitPrice)} / 개 (기준 ₩4,500)` },
+          { label: "입고 단위 · 단가", value: `${ECONOMY.deliverySize}개 · ${formatWon(unitPrice)} / 개` },
+          { label: "활성 제품 투입량", value: `${prod.code} 1개당 원자재 ${prod.rawPerUnit}개` },
           { label: "누적 입고", value: `${s.production.deliveriesReceived}회 (수동 ${s.production.manualOrders}회)` },
-          { label: "현재 부족 시", value: raw <= 0 ? "자재 부족으로 절단 공정 정지" : "원자재 정상 공급", tone: raw <= 0 ? "bad" : "good" },
+          { label: "현재 부족 시", value: raw < prod.rawPerUnit ? "자재 부족으로 1공정(절단) 정지" : "원자재 정상 공급", tone: raw < prod.rawPerUnit ? "bad" : "good" },
         ],
         procurement,
       };
     }
     case "zone-shipping": {
+      const prod = getActiveProduct(s);
+      const eff = getEffectiveUnitPrice(s, prod.id);
       const fin = s.inventory.finishedGoods;
-      const remain = PRODUCT.batchSize - fin;
-      const full = fin >= PRODUCT.batchSize;
+      const remain = prod.batchSize - fin;
+      const full = fin >= prod.batchSize;
       const chip = full ? statusChip("출하 가능", "good") : statusChip("배치 적재 중", "info");
       return {
         ...base,
         statusLabel: chip.label,
         statusTone: chip.tone,
         runtime: [
-          { label: "완제품 재고", value: `${fin}개 / 배치 ${PRODUCT.batchSize}개` },
+          { label: "활성 제품", value: `${prod.code} ${prod.shortName} · 배치 ${prod.batchSize}개` },
+          { label: "완제품 재고", value: `${fin}개 / 배치 ${prod.batchSize}개` },
           { label: "다음 출하까지", value: `${remain}개 남음` },
           { label: "누적 출하", value: `${formatNumber(s.production.unitsShipped)}개 (${s.production.batchesShipped}배치)` },
-          { label: "배치당 매출", value: formatWon(PRODUCT.batchSize * PRODUCT.unitPrice) },
+          {
+            label: "적용 출하 단가",
+            value: `${formatWon(eff.unitPrice)} / 개 (기준 ${formatWon(eff.base)} × 수요 ${eff.demandMult.toFixed(2)} × 품질 ${eff.grade} ${eff.gradeMult.toFixed(2)})`,
+            tone: eff.unitPrice >= eff.base ? "good" : "warn",
+          },
+          { label: "배치당 매출", value: formatWon(eff.batchRevenue) },
           { label: "최근 배치 매출", value: formatWon(s.production.lastBatchRevenue) },
         ],
-        progress: { value: fin / PRODUCT.batchSize, label: `${fin}/${PRODUCT.batchSize}` },
+        progress: { value: fin / prod.batchSize, label: `${fin}/${prod.batchSize}` },
       };
     }
     case "room-office":
@@ -528,16 +556,35 @@ export function getFinanceSummary(s: FactoryEmpireState) {
   const profit = revenue - expenses;
   const rows = [
     { key: "material", label: "원자재비", amount: b.material },
-    { key: "processing", label: "가공비 (전력·소모품)", amount: b.processing },
-    { key: "assembly", label: "조립비 (직무·공압)", amount: b.assembly },
+    { key: "processing", label: "가공비 (1공정·소매품)", amount: b.processing },
+    { key: "assembly", label: "조립비 (2공정·공압)", amount: b.assembly },
     { key: "utilities", label: "관리·기본 전기료", amount: b.utilities },
     { key: "power", label: "설비 전력비 (실측 kWh)", amount: b.power ?? 0 },
     { key: "maintenance", label: "정비·유지보수비", amount: b.maintenance ?? 0 },
     { key: "payroll", label: "인건비 (급여·채용·교육)", amount: b.payroll ?? 0 },
     { key: "rent", label: "임대료", amount: b.rent },
+    { key: "interest", label: "대출 이자", amount: b.interest ?? 0 },
+    { key: "tax", label: "법인세 (주간 정산)", amount: b.tax ?? 0 },
     { key: "capital", label: "시설·기계 투자", amount: b.capital ?? 0 },
   ];
-  return { revenue, expenses, profit, rows, margin: revenue > 0 ? profit / revenue : 0 };
+  // Phase 7: 현금 흐름표 — 영업(매출−비용) + 재무(대출 실행−원금 상환) = 순현금흐름
+  const borrowed = s.finance.totalBorrowed;
+  const repaid = s.finance.totalRepaid;
+  const netCashFlow = profit + borrowed - repaid;
+  const closingCash = s.company.cash;
+  return {
+    revenue,
+    expenses,
+    profit,
+    rows,
+    margin: revenue > 0 ? profit / revenue : 0,
+    financing: { borrowed, repaid, net: borrowed - repaid },
+    openingCash: INITIAL_CASH,
+    netCashFlow,
+    closingCash,
+    /** 현금 불변식: 기초 + 영업이익 + 대출실행 − 원금상환 = 기말 자금 */
+    cashBalanced: Math.abs(INITIAL_CASH + netCashFlow - closingCash) < 1e-6,
+  };
 }
 
 /* ────────────────────────── Phase 5: 생산·설비 지표 ────────────────────────── */

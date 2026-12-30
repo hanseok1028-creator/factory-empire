@@ -1,0 +1,48 @@
+/**
+ * FACTORY EMPIRE — 상태 복제·이벤트 로그 공용 유틸 (engine ↔ economy 순환 참조 방지용 분리 모듈)
+ */
+import type { EventType, FactoryEmpireState } from "./types";
+
+/** 상태 전체 깊은 복제 (불변 업데이트용) — 새 객체 필드를 추가하면 여기에도 반드시 추가한다 */
+export function cloneState(s: FactoryEmpireState): FactoryEmpireState {
+  return {
+    ...s,
+    company: {
+      ...s.company,
+      expenseBreakdown: { ...s.company.expenseBreakdown },
+    },
+    clock: { ...s.clock },
+    machines: s.machines.map((m) => ({ ...m })),
+    inventory: { ...s.inventory },
+    production: { ...s.production },
+    facilities: { ...s.facilities },
+    eventLog: s.eventLog.slice(),
+    settings: { ...s.settings },
+    built: s.built.map((b) => ({ ...b })),
+    expansion: { ...s.expansion },
+    employees: s.employees.map((e) => ({ ...e })),
+    applicants: s.applicants.map((a) => ({ ...a })),
+    economy: { ...s.economy },
+    finance: { ...s.finance },
+    productStock: { ...s.productStock },
+  };
+}
+
+/** 이벤트 로그 추가 (최신이 앞 · 최대 40건 보관) */
+export function pushLog(s: FactoryEmpireState, type: EventType, message: string, amount?: number): void {
+  const entry = {
+    id: s.nextEventId,
+    tick: s.clock.elapsedTicks,
+    type,
+    message,
+    ...(amount !== undefined ? { amount } : {}),
+  };
+  s.nextEventId += 1;
+  s.eventLog.unshift(entry);
+  if (s.eventLog.length > 40) s.eventLog.length = 40;
+}
+
+/** 외부(시설 조작 액션 등)에서 이벤트 로그를 추가할 때 사용 */
+export function appendLog(s: FactoryEmpireState, type: EventType, message: string, amount?: number): void {
+  pushLog(s, type, message, amount);
+}

@@ -11,9 +11,16 @@ import {
   LEFT_MENUS,
   PLACEABLES,
   PLACEABLE_KINDS,
-  PRODUCT,
+  PRODUCTS,
   type LeftMenuDef,
 } from "@/lib/sim/constants";
+import {
+  getActiveProduct,
+  getEffectiveUnitPrice,
+  getMarketSummary,
+  getProductMargin,
+  getProductUnlock,
+} from "@/lib/sim/economy";
 import { getBuildingBounds } from "@/lib/sim/layout";
 import { getFacilityDef } from "@/lib/sim/construction";
 import {
@@ -40,7 +47,7 @@ import {
   getUnitMargin,
   getUtilization,
 } from "@/lib/sim/selectors";
-import type { ExpansionSide, FactoryEmpireState, PlaceableKind, StaffOp, Tone } from "@/lib/sim/types";
+import type { ExpansionSide, FactoryEmpireState, PlaceableKind, ProductId, StaffOp, Tone } from "@/lib/sim/types";
 import { Icon, type IconName } from "./Icons";
 import type { LayoutMode } from "./TopBar";
 
@@ -57,7 +64,7 @@ const MENU_ICONS: Record<LeftMenuId, IconName> = {
 const MENU_PHASE: Record<LeftMenuId, string> = {
   construct: "Phase 4 구현",
   machine: "Phase 5 구현",
-  production: "Phase 5 구현",
+  production: "Phase 5·7 구현",
   staff: "Phase 6 구현",
   research: "Phase 8 예정",
 };
@@ -166,6 +173,8 @@ interface CategoryPanelProps {
   onDetailOp?: (op: { type: "buy-raw" | "toggle-auto-order"; qty?: number }) => void;
   /** Phase 6: 직원 패널의 채용 등 인사 조작 */
   onStaffOp?: (op: StaffOp) => void;
+  /** Phase 7: 생산 패널의 활성 생산품 전환 */
+  onSwitchProduct?: (productId: ProductId) => void;
 }
 
 export default function CategoryPanel({
@@ -181,6 +190,7 @@ export default function CategoryPanel({
   onPurchaseExpansion,
   onDetailOp,
   onStaffOp,
+  onSwitchProduct,
 }: CategoryPanelProps) {
   const menuDef = LEFT_MENUS.find((m) => m.id === menu)!;
   const landscape = layout === "landscape";
@@ -197,7 +207,7 @@ export default function CategoryPanel({
         />
       )}
       {menu === "machine" && <MachineContent state={state} selectedId={selectedId} onSelectFacility={onSelectFacility} />}
-      {menu === "production" && <ProductionContent state={state} onSelectFacility={onSelectFacility} onDetailOp={onDetailOp} />}
+      {menu === "production" && <ProductionContent state={state} onSelectFacility={onSelectFacility} onDetailOp={onDetailOp} onSwitchProduct={onSwitchProduct} />}
       {menu === "staff" && <StaffContent state={state} onSelectFacility={onSelectFacility} onStaffOp={onStaffOp} />}
       {menu === "research" && <ResearchContent />}
     </>
@@ -220,7 +230,7 @@ export default function CategoryPanel({
             </div>
             <div className="leading-tight">
               <div className="text-[14px] font-bold">공장 메뉴</div>
-              <div className="text-[10px] text-[var(--muted)]">{state.company.factoryName} · Phase 1~6</div>
+              <div className="text-[10px] text-[var(--muted)]">{state.company.factoryName} · Phase 1~7</div>
             </div>
             <button
               data-testid="category-close"
@@ -602,17 +612,22 @@ function MachineContent({
   );
 }
 
-/* ────────────────────────── 생산 (Phase 5: 생산라인·재고·품질) ────────────────────────── */
+/* ────────────────────────── 생산 (Phase 5·7: 생산라인·재고·품질 등급·다품종·시세) ────────────────────────── */
 function ProductionContent({
   state,
   onSelectFacility,
   onDetailOp,
+  onSwitchProduct,
 }: {
   state: FactoryEmpireState;
   onSelectFacility: (id: string) => void;
   onDetailOp?: (op: { type: "buy-raw" | "toggle-auto-order"; qty?: number }) => void;
+  onSwitchProduct?: (productId: ProductId) => void;
 }) {
-  const margin = getUnitMargin();
+  const prod = getActiveProduct(state);
+  const margin = getProductMargin(state, prod.id);
+  const eff = getEffectiveUnitPrice(state, prod.id);
+  const market = getMarketSummary(state);
   const cutMachines = state.machines.filter((m) => getMachineStage(m.kind) === "cut");
   const asmMachines = state.machines.filter((m) => getMachineStage(m.kind) === "assemble");
   const cutDone = cutMachines.reduce((n, m) => n + m.unitsDone, 0);
@@ -625,32 +640,128 @@ function ProductionContent({
   const maintenanceDay = getDailyMaintenanceCost(state);
   const auto = state.inventory.autoOrder;
   const raw = state.inventory.rawMaterial;
-  const raw50 = PRODUCT.materialCost * 50;
-  const raw100 = PRODUCT.materialCost * 100;
+  const matPrice = state.economy.materialPrice;
+  const raw50 = matPrice * 50;
+  const raw100 = matPrice * 100;
   const cash = state.company.cash;
+  const gradeTone: Tone = market.qualityGrade === "S" ? "good" : market.qualityGrade === "B" ? "bad" : "info";
+  const cycleTone: Tone = market.cycle === "boom" ? "good" : market.cycle === "recession" ? "bad" : "info";
   return (
-    <div className="space-y-3">
-      <div className="rounded-xl border border-white/10 bg-gradient-to-br from-[#1a2a3f] to-[#101a26] p-3">
+    <div className="space-y-3" data-testid="production-panel">
+      {/* 활성 생산품 */}
+      <div className="rounded-xl border border-white/10 bg-gradient-to-br from-[#1a2a3f] to-[#101a26] p-3" data-testid="production-active-product">
         <div className="flex items-center gap-2">
-          <span className="rounded-md bg-[var(--cyan)]/15 px-1.5 py-0.5 font-num text-[10px] font-bold text-[var(--cyan)]">{PRODUCT.code}</span>
-          <span className="text-[14px] font-bold">{PRODUCT.name}</span>
+          <span className="rounded-md bg-[var(--cyan)]/15 px-1.5 py-0.5 font-num text-[10px] font-bold text-[var(--cyan)]">{prod.code}</span>
+          <span className="truncate text-[14px] font-bold">{prod.name}</span>
         </div>
-        <p className="mt-1.5 text-[11px] leading-relaxed text-[var(--muted)]">{PRODUCT.description}</p>
+        <p className="mt-1.5 text-[11px] leading-relaxed text-[var(--muted)]">{prod.description}</p>
         <div className="mt-2.5 grid grid-cols-3 gap-1.5 text-center">
           <div className="rounded-lg bg-black/25 px-1 py-1.5">
-            <div className="text-[9.5px] text-[var(--dim)]">판매 단가</div>
-            <div className="font-num text-[12.5px] font-bold text-[var(--text)]">{formatWon(PRODUCT.unitPrice)}</div>
+            <div className="text-[9.5px] text-[var(--dim)]">적용 출하 단가</div>
+            <div data-testid="production-unit-price" className="font-num text-[12.5px] font-bold text-[var(--cyan)]">{formatWon(margin.unitPrice)}</div>
           </div>
           <div className="rounded-lg bg-black/25 px-1 py-1.5">
             <div className="text-[9.5px] text-[var(--dim)]">변동 원가</div>
-            <div className="font-num text-[12.5px] font-bold text-[var(--text)]">{formatWon(margin.cost)}</div>
+            <div className="font-num text-[12.5px] font-bold text-[var(--text)]">{formatWon(margin.unitCost)}</div>
           </div>
           <div className="rounded-lg bg-black/25 px-1 py-1.5">
             <div className="text-[9.5px] text-[var(--dim)]">개당 마진</div>
-            <div className="font-num text-[12.5px] font-bold text-[var(--good)]">
+            <div className={`font-num text-[12.5px] font-bold ${margin.margin >= 0 ? "text-[var(--good)]" : "text-[var(--bad)]"}`}>
               {formatWon(margin.margin)} <span className="text-[9.5px]">({Math.round(margin.rate * 100)}%)</span>
             </div>
           </div>
+        </div>
+        <div className="mt-1.5 text-[9.5px] leading-snug text-[var(--dim)]">
+          기준 {formatWon(margin.basePrice)} × 수요 {eff.demandMult.toFixed(2)} × 품질 {eff.grade} {eff.gradeMult.toFixed(2)} = {formatWon(eff.unitPrice)} · 원자재 {margin.rawPerUnit}개({formatWon(margin.materialCost)}) + 가공 {formatWon(margin.processingCost)} + 조립 {formatWon(margin.assemblyCost)}
+        </div>
+      </div>
+
+      {/* 다품종 생산품 전환 */}
+      <div className="rounded-xl border border-white/8 bg-white/[0.03] p-2" data-testid="production-products">
+        <div className="mb-1 flex items-center justify-between">
+          <h3 className="text-[10.5px] font-bold tracking-wide text-[var(--muted)]">생산품 전환 (3종)</h3>
+          <span className="text-[9.5px] text-[var(--dim)]">제품별 재고·단가·투입량</span>
+        </div>
+        <div className="space-y-1">
+          {PRODUCTS.map((p) => {
+            const active = p.id === state.production.productId;
+            const un = getProductUnlock(state, p.id);
+            const mg = getProductMargin(state, p.id);
+            const stock = active ? state.inventory.finishedGoods : state.productStock[p.id] ?? 0;
+            return (
+              <div
+                key={p.id}
+                data-testid={`product-card-${p.id}`}
+                className={`rounded-lg border px-2 py-1.5 ${active ? "border-[var(--amber)]/55 bg-[var(--amber)]/[0.08]" : "border-white/8 bg-black/20"}`}
+              >
+                <div className="flex items-center justify-between gap-1.5">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1">
+                      <span className="rounded bg-[var(--cyan)]/15 px-1.5 py-0.5 font-num text-[9px] font-bold leading-none text-[var(--cyan)]">{p.code}</span>
+                      <span className="truncate text-[11.5px] font-bold leading-tight">{p.shortName}</span>
+                      {active && (
+                        <span data-testid={`product-active-${p.id}`} className="rounded bg-[var(--amber)]/25 px-1.5 py-0.5 text-[9px] font-bold leading-none text-[var(--amber)]">
+                          생산 중
+                        </span>
+                      )}
+                    </div>
+                    <div className="mt-0.5 flex flex-wrap gap-x-1.5 gap-y-0 text-[9.5px] leading-tight text-[var(--muted)]">
+                      <span>
+                        단가 <b className="font-num text-[var(--text)]">{formatWon(mg.unitPrice)}</b>
+                      </span>
+                      <span>
+                        마진 <b className={`font-num ${mg.margin >= 0 ? "text-[var(--good)]" : "text-[var(--bad)]"}`}>{formatWon(mg.margin)}</b>
+                      </span>
+                      <span>자재 {mg.rawPerUnit}개</span>
+                      <span>배치 {p.batchSize}개</span>
+                      <span>재고 {stock}개</span>
+                    </div>
+                  </div>
+                  {!active && un.unlocked && (
+                    <button
+                      data-testid={`product-switch-${p.id}`}
+                      onClick={() => onSwitchProduct?.(p.id)}
+                      className="hud-btn flex h-11 min-h-[44px] shrink-0 items-center gap-1 rounded-lg border border-[var(--cyan)]/45 bg-[var(--cyan)]/10 px-2 text-[11px] font-bold text-[var(--cyan)] hover:bg-[var(--cyan)]/18"
+                    >
+                      전환
+                    </button>
+                  )}
+                </div>
+                {!un.unlocked && (
+                  <div data-testid={`product-locked-${p.id}`} className="mt-1 flex items-center gap-1 text-[10px] font-semibold leading-tight text-[var(--amber)]">
+                    <Icon name="lock" size={11} />
+                    {un.reason} — 건설 메뉴에서 설치 후 생산 가능
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* 오늘 시장 · 품질 등급 (한 줄 스트립) */}
+      <div className="rounded-xl border border-white/8 bg-white/[0.03] px-2.5 py-1.5" data-testid="production-market">
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[10px] leading-tight">
+          <span className="whitespace-nowrap text-[var(--muted)]">
+            원자재{" "}
+            <b data-testid="production-material-price" className={`font-num ${matPrice > 4500 ? "text-[var(--bad)]" : matPrice < 4500 ? "text-[var(--good)]" : "text-[var(--text)]"}`}>
+              {formatWon(matPrice)}/개
+            </b>
+          </span>
+          <span data-testid="production-cycle-box" className="whitespace-nowrap text-[var(--muted)]">
+            경기{" "}
+            <b className={`font-num ${cycleTone === "good" ? "text-[var(--good)]" : cycleTone === "bad" ? "text-[var(--bad)]" : "text-[var(--cyan)]"}`}>
+              {market.cycleLabel} D-{market.daysLeft}
+            </b>{" "}
+            · 수요 ×{market.demandMultiplier.toFixed(2)}
+          </span>
+          <span data-testid="production-quality-box" className="whitespace-nowrap text-[var(--muted)]">
+            품질{" "}
+            <b data-testid="production-quality-grade" className={`font-num ${gradeTone === "good" ? "text-[var(--good)]" : gradeTone === "bad" ? "text-[var(--bad)]" : "text-[var(--cyan)]"}`}>
+              {market.qualityGrade} 등급 ×{market.gradeMult.toFixed(2)}
+            </b>{" "}
+            · 다음 판정까지 {market.windowRemaining}개
+          </span>
         </div>
       </div>
 
@@ -661,9 +772,9 @@ function ProductionContent({
           <Row
             k={`원자재 (정원 ${ECONOMY.rawCapacity})`}
             v={`${formatNumber(raw)}개`}
-            tone={raw <= 0 ? "bad" : raw <= ECONOMY.reorderThreshold ? "warn" : undefined}
+            tone={raw < prod.rawPerUnit ? "bad" : raw <= ECONOMY.reorderThreshold ? "warn" : undefined}
           />
-          <Row k={`└ 1공정 절단·프레스·CNC ${cutMachines.length}대`} v={`${formatNumber(cutDone)}개 생산`} />
+          <Row k={`└ 1공정 절단·프레스·CNC ${cutMachines.length}대 (제품당 자재 ${prod.rawPerUnit}개)`} v={`${formatNumber(cutDone)}개 생산`} />
           <Row k={`반제품 (정원 ${ECONOMY.cutPartsCapacity})`} v={`${formatNumber(state.inventory.cutParts)}개`} />
           <Row
             k="└ 품질 검사 불량품"
@@ -671,7 +782,7 @@ function ProductionContent({
             tone={state.production.defects > 0 ? "warn" : "good"}
           />
           <Row k={`조립·포장 ${asmMachines.length}대 → 완제품`} v={`${formatNumber(asmDone - state.production.defects)}개 양품`} />
-          <Row k="완제품 (배치 5개)" v={`${state.inventory.finishedGoods}개 · 출하 ${formatNumber(state.production.unitsShipped)}개 (${state.production.batchesShipped}배치)`} />
+          <Row k={`완제품 (배치 ${prod.batchSize}개)`} v={`${state.inventory.finishedGoods}개 · 출하 ${formatNumber(state.production.unitsShipped)}개 (${state.production.batchesShipped}배치)`} />
         </div>
         <div className="mt-2.5 rounded-lg bg-black/25 px-2.5 py-2 text-[11px]">
           <div className="flex items-center justify-between">
@@ -689,9 +800,9 @@ function ProductionContent({
         </div>
       </div>
 
-      {/* Phase 5: 원자재 수동 발주 · 자동 발주 토글 */}
+      {/* Phase 5·7: 원자재 수동 발주(오늘 시세) · 자동 발주 토글 */}
       <div className="rounded-xl border border-white/8 bg-white/[0.03] p-3" data-testid="production-procurement">
-        <SectionTitle right={<span className="text-[10px] text-[var(--dim)]">개당 {formatWon(PRODUCT.materialCost)}</span>}>원자재 발주</SectionTitle>
+        <SectionTitle right={<span className="text-[10px] text-[var(--dim)]">오늘 시세 {formatWon(matPrice)}/개</span>}>원자재 발주</SectionTitle>
         <div className="grid grid-cols-2 gap-1.5">
           <button
             data-testid="production-buy-50"
@@ -733,7 +844,7 @@ function ProductionContent({
               자동 발주 {auto ? "켜짐" : "꺼짐"}
             </span>
             <span className="block text-[9.5px] text-[var(--dim)]">
-              {auto ? `${ECONOMY.reorderThreshold}개 이하 시 ${ECONOMY.deliverySize}개 자동 입고` : "수동 발주만 사용 중"}
+              {auto ? `${ECONOMY.reorderThreshold}개 이하 시 ${ECONOMY.deliverySize}개 자동 입고 (오늘 시세 결제)` : "수동 발주만 사용 중"}
             </span>
           </span>
           <span
@@ -744,14 +855,14 @@ function ProductionContent({
             />
           </span>
         </button>
-        {raw <= 0 && (
+        {raw < prod.rawPerUnit && (
           <div className="mt-2 rounded-lg border border-[var(--bad)]/45 bg-[var(--bad)]/10 px-2.5 py-1.5 text-[10.5px] font-semibold text-[var(--bad)]">
             원자재 부족 — 1공정(절단·프레스·CNC) 생산이 정지되었습니다. 발주하세요.
           </div>
         )}
         {raw <= ECONOMY.reorderThreshold && auto && (
           <div className="mt-2 text-[10px] leading-relaxed text-[var(--amber)]">
-            재고 {ECONOMY.reorderThreshold}개 이하 — 다음 계기 시 {ECONOMY.deliverySize}개 자동 입고 예정
+            재고 {ECONOMY.reorderThreshold}개 이하 — 다음 계기 시 {ECONOMY.deliverySize}개 자동 입고 예정 ({formatWon(ECONOMY.deliverySize * matPrice)})
           </div>
         )}
       </div>

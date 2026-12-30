@@ -1,4 +1,4 @@
-import type { FacilityDef, MachineKind, GameSpeed, CameraMode, ShadowQuality, GraphicsPreset, ExpansionSide, PlaceableKind } from "./types";
+import type { FacilityDef, MachineKind, GameSpeed, CameraMode, ShadowQuality, GraphicsPreset, ExpansionSide, PlaceableKind, ProductId } from "./types";
 
 /* ────────────────────────── 시간 ────────────────────────── */
 export const TICKS_PER_MINUTE = 4; // 1틱 = 0.25 게임 분
@@ -45,20 +45,87 @@ export const COMPANY_INITIAL = {
   leaseArea: 384, // ㎡ (24×16)
 } as const;
 
-export const PRODUCT = {
-  id: "hb-100",
-  code: "HB-100",
-  name: "HB-100 정밀 브래킷",
-  shortName: "정밀 브래킷",
-  spec: "탄소강 3.2T · CNC 절단 → 자동 조립 · 2차 정밀도 ±0.05mm",
-  unitPrice: 15_000,
-  materialCost: 4_500,
-  processingCost: 1_500,
-  assemblyCost: 3_000,
-  batchSize: 5,
-  description:
-    "산업용 모터·감속기 하우징에 체결되는 정밀 브래킷. 절단기에서 판재를 절단하고 조립기에서 체결·검사까지 마쳐 완성된다.",
-} as const;
+/** Phase 7: 생산 가능한 제품 정의 (원자재 투입량·판매가·마진·배치 개별) */
+export interface ProductDef {
+  id: ProductId;
+  code: string;
+  name: string;
+  shortName: string;
+  spec: string;
+  description: string;
+  /** 기준 판매 단가 (수요 배율·품질 등급 배율 적용 전) */
+  unitPrice: number;
+  /** 기준 원자재 단가 (원/개, 개당 기준 시세) */
+  materialCost: number;
+  /** 완제품 1개당 원자재 투입량 (개) */
+  rawPerUnit: number;
+  /** 1공정 가공비 */
+  processingCost: number;
+  /** 2공정 조립비 */
+  assemblyCost: number;
+  batchSize: number;
+  /** 설비 적합 안내 */
+  machineHint: string;
+  /** 생산 해금 조건 — 필요한 설비 종류 */
+  unlock: { kind: "none" } | { kind: "machine"; kinds: MachineKind[]; label: string };
+}
+
+export const PRODUCTS: ProductDef[] = [
+  {
+    id: "hb-100",
+    code: "HB-100",
+    name: "HB-100 정밀 브래킷",
+    shortName: "정밀 브래킷",
+    spec: "탄소강 3.2T · CNC 절단 → 자동 조립 · 2차 정밀도 ±0.05mm",
+    unitPrice: 15_000,
+    materialCost: 4_500,
+    rawPerUnit: 1,
+    processingCost: 1_500,
+    assemblyCost: 3_000,
+    batchSize: 5,
+    machineHint: "CNC 절단 → 자동 조립",
+    unlock: { kind: "none" },
+    description:
+      "산업용 모터·감속기 하우징에 체결되는 정밀 브래킷. 절단기에서 판재를 절단하고 조립기에서 체결·검사까지 마쳐 완성된다.",
+  },
+  {
+    id: "hp-200",
+    code: "HP-200",
+    name: "HP-200 유압 하우징",
+    shortName: "유압 하우징",
+    spec: "고장력강 6.0T · 프레스/CNC 성형 → 정밀 조립 · 내압 210bar",
+    unitPrice: 34_000,
+    materialCost: 4_500,
+    rawPerUnit: 2,
+    processingCost: 3_600,
+    assemblyCost: 6_400,
+    batchSize: 4,
+    machineHint: "프레스·CNC 성형 → 조립",
+    unlock: { kind: "machine", kinds: ["press", "cnc"], label: "프레스 또는 CNC 가공기" },
+    description:
+      "유압 실린더용 고장력 하우징. 두꺼운 판재(원자재 2개)를 프레스·CNC로 성형해 단가가 높고, 프레스 또는 CNC 가공기 설치 후 생산할 수 있다.",
+  },
+  {
+    id: "he-300",
+    code: "HE-300",
+    name: "HE-300 정밀 모듈",
+    shortName: "정밀 모듈",
+    spec: "합금강 3겹 적층 · 자동화 포장 라인 → 정밀 모듈 · 단가 최고",
+    unitPrice: 62_000,
+    materialCost: 4_500,
+    rawPerUnit: 3,
+    processingCost: 6_200,
+    assemblyCost: 11_300,
+    batchSize: 3,
+    machineHint: "자동 포장기(자동화 라인) → 정밀 모듈",
+    unlock: { kind: "machine", kinds: ["packager"], label: "자동 포장기" },
+    description:
+      "자동화 설비용 고부가 정밀 모듈. 원자재 3개를 겹쳐 가공하는 최고급 제품으로 단가가 가장 높으며, 자동 포장기 설치 후 생산할 수 있다.",
+  },
+];
+
+/** 기본 생산품 (HB-100) — 기존 코드·테스트 호환용 별칭 */
+export const PRODUCT = PRODUCTS[0];
 
 export const ECONOMY = {
   rentPerDay: 240_000,
@@ -268,7 +335,7 @@ export const ROADMAP: RoadmapPhase[] = [
   { phase: 4, title: "건설 · 부지 확장", summary: "터치 건설·배치 편집기, 동·북측 공장 증축, 모바일 우선 UI", status: "done" },
   { phase: 5, title: "기계 설비 투자 · 업그레이드", summary: "내구도·고장·정비, Lv1~3 업그레이드, 생산라인·재고·품질(불량률), 전력·유지보수", status: "done" },
   { phase: 6, title: "직원 채용 · 교육 · 승진 · 3D 작업자", summary: "개별 직원 데이터·성장, 채용·교육·승진·부서/기계 배치·급여 협상·해고, 기계별 인력 효과, 일일 급여 정산, 3D 작업자 NPC", status: "done" },
-  { phase: 7, title: "생산 라인 고도화 · 제품 · 품질 등급", summary: "제품 언락, 공정 밸런스, 불량률·품질 등급", status: "planned" },
+  { phase: 7, title: "제품 판매 · 품질 등급 · 경제 심화", summary: "다품종 3종 전환, 품질 등급(S/A/B) 단가 보너스, 원자재 시세·경기 사이클, 은행 대출·신용도·이자, 주간 법인세, 현금 흐름표, 파산 위험 경고", status: "done" },
   { phase: 8, title: "연구개발 · 기술 트리", summary: "자동화·소재·공정 기술 연구와 설비 해금", status: "planned" },
   { phase: 9, title: "AI 경영 비서", summary: "시장 분석·생산 조언·자동 보고 (AI 연동)", status: "planned" },
   { phase: 10, title: "거래처 · 계약 · 수주", summary: "B2B 거래처, 납기 계약, 신뢰도와 단가 협상", status: "planned" },
@@ -550,8 +617,8 @@ export const LEFT_MENUS: LeftMenuDef[] = [
   {
     id: "production",
     label: "생산",
-    activePhase: 5,
-    phaseTitle: "Phase 5 구현 — 생산라인 · 재고 · 품질 검사",
+    activePhase: 7,
+    phaseTitle: "Phase 5·7 구현 — 생산라인 · 다품종 · 품질 등급 · 시세",
     phaseSummary: [
       "원자재 → 반제품 → 품질 검사 → 완제품 → 출하",
       "불량률 판정·불량품 수량 추적",

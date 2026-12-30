@@ -1,7 +1,23 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { COMPANY_INITIAL, ECONOMY, getGraphicsProfile, GRAPHICS_PRESETS, PRODUCT, ROADMAP, TICKS_PER_DAY, TICKS_PER_HOUR, TICKS_PER_MINUTE } from "@/lib/sim/constants";
+import { COMPANY_INITIAL, ECONOMY, getGraphicsProfile, GRAPHICS_PRESETS, PRODUCTS, ROADMAP, TICKS_PER_DAY, TICKS_PER_HOUR, TICKS_PER_MINUTE } from "@/lib/sim/constants";
+import {
+  FINANCE,
+  getActiveProduct,
+  getCreditLabel,
+  getDailyInterest,
+  getEffectiveUnitPrice,
+  getInterestRate,
+  getLoanOffers,
+  getMarketSummary,
+  getProductMargin,
+  getRepayPlan,
+  isBankruptcyRisk,
+  MARKET,
+  QUALITY_GRADE_LABEL,
+  QUALITY_WINDOW,
+} from "@/lib/sim/economy";
 import { getBuildingBounds } from "@/lib/sim/layout";
 import type { LayoutMode } from "./TopBar";
 import { formatDurationMinutes, formatNumber, formatSignedWon, formatWon } from "@/lib/sim/format";
@@ -21,12 +37,15 @@ import {
   getUtilization,
 } from "@/lib/sim/selectors";
 import { getDailyPayrollTotal, getStaffSummary } from "@/lib/sim/employees";
-import type { CameraMode, FactoryEmpireState, GraphicsPreset, SettingsState, Tone } from "@/lib/sim/types";
+import type { CameraMode, FactoryEmpireState, FinanceOp, GraphicsPreset, SettingsState, Tone } from "@/lib/sim/types";
 import type { SlotMeta } from "@/lib/save/saveManager";
 import { Icon, type IconName } from "./Icons";
 import { ToneChip } from "./LeftMenu";
 
 export type ModalId = "company" | "finance" | "contacts" | "logistics" | "stats" | "settings";
+
+/** Phase 7: 재무 모달 탭 */
+export type FinanceTab = "summary" | "loan" | "market";
 
 interface ModalHostProps {
   modal: ModalId;
@@ -42,11 +61,15 @@ interface ModalHostProps {
   onImportFile: (file: File) => void;
   onSettingChange: (partial: Partial<SettingsState>) => void;
   onResetGame: () => void;
+  /** Phase 7: 재무 모달 탭 상태 · 대출/상환 조작 */
+  financeTab?: FinanceTab;
+  onFinanceTab?: (tab: FinanceTab) => void;
+  onFinanceOp?: (op: FinanceOp) => void;
 }
 
 const MODAL_META: Record<ModalId, { title: string; subtitle: string; icon: IconName }> = {
-  company: { title: "기업 관리", subtitle: "한빛정밀 · 기업 현황과 14단계 로드맵 (Phase 1~6 완료)", icon: "company" },
-  finance: { title: "재무", subtitle: "매출 · 비용 · 손익 요약 (실시간)", icon: "finance" },
+  company: { title: "기업 관리", subtitle: "한빛정밀 · 기업 현황과 14단계 로드맵 (Phase 1~7 완료)", icon: "company" },
+  finance: { title: "재무", subtitle: "손익·현금흐름 · 대출·신용 · 시장·경기 (3탭)", icon: "finance" },
   contacts: { title: "거래처", subtitle: "기본 판로 현황 + Phase 10 예정 안내", icon: "contacts" },
   logistics: { title: "물류", subtitle: "재고 · 도크 현황 + Phase 11 예정 안내", icon: "logistics" },
   stats: { title: "통계", subtitle: "생산 · 설비 · 이벤트 로그", icon: "stats" },
@@ -206,7 +229,14 @@ export default function ModalHost(props: ModalHostProps) {
   return (
     <Modal meta={meta} onClose={onClose} isMobile={isMobile}>
       {modal === "company" && <CompanyContent state={state} />}
-      {modal === "finance" && <FinanceContent state={state} />}
+      {modal === "finance" && (
+        <FinanceContent
+          state={state}
+          tab={props.financeTab ?? "summary"}
+          onTab={props.onFinanceTab ?? (() => undefined)}
+          onFinanceOp={props.onFinanceOp}
+        />
+      )}
       {modal === "contacts" && <ContactsContent state={state} />}
       {modal === "logistics" && <LogisticsContent state={state} />}
       {modal === "stats" && <StatsContent state={state} />}
@@ -265,14 +295,14 @@ function CompanyContent({ state }: { state: FactoryEmpireState }) {
           <KV k="야드" v="주차장 4면 · 상하차 도크 · 5톤 트럭 1대" />
         </Card>
         <Card title="운영 요약">
-          <KV k="생산 제품" v={`${PRODUCT.code} ${PRODUCT.shortName}`} />
+          <KV k="생산 제품" v={`${getActiveProduct(state).code} ${getActiveProduct(state).shortName} (전체 ${PRODUCTS.length}종 중 활성)`} />
           <KV k="누적 생산 / 출하" v={`${formatNumber(state.production.unitsProduced)}개 / ${formatNumber(state.production.unitsShipped)}개`} />
           <KV k="원자재 자동 발주" v={`${state.production.deliveriesReceived}회 (100개 단위) · ${state.inventory.autoOrder ? "켜짐" : "꺼짐(수동)"}`} />
           <KV k="셔터 출입문" v={state.facilities.shutterOpen ? "열림" : "닫힘"} tone={state.facilities.shutterOpen ? "good" : "neutral"} />
         </Card>
       </div>
 
-      <Card title="개발 로드맵 — 14단계 (Phase 1~6 구현 완료)">
+      <Card title="개발 로드맵 — 14단계 (Phase 1~7 구현 완료)">
         <div className="grid grid-cols-1 gap-1.5 md:grid-cols-2">
           {ROADMAP.map((p) => {
             const done = p.status === "done";
@@ -307,14 +337,88 @@ function CompanyContent({ state }: { state: FactoryEmpireState }) {
   );
 }
 
-/* ────────────────────────── 재무 ────────────────────────── */
-function FinanceContent({ state }: { state: FactoryEmpireState }) {
+/* ────────────────────────── 재무 (Phase 7: 요약 / 대출·신용 / 시장·경기 3탭) ────────────────────────── */
+const FINANCE_TABS: { id: FinanceTab; label: string; testId: string }[] = [
+  { id: "summary", label: "요약", testId: "finance-tab-summary" },
+  { id: "loan", label: "대출·신용", testId: "finance-tab-loan" },
+  { id: "market", label: "시장·경기", testId: "finance-tab-market" },
+];
+
+function Bar({ pct, tone = "cyan" }: { pct: number; tone?: "cyan" | "amber" | "good" | "bad" }) {
+  const cls =
+    tone === "amber"
+      ? "from-[var(--amber)]/70 to-[var(--amber)]"
+      : tone === "good"
+        ? "from-[var(--good)]/70 to-[var(--good)]"
+        : tone === "bad"
+          ? "from-[var(--bad)]/70 to-[var(--bad)]"
+          : "from-[var(--cyan)]/70 to-[var(--cyan)]";
+  return (
+    <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-white/8">
+      <div className={`h-full rounded-full bg-gradient-to-r ${cls}`} style={{ width: `${Math.max(0, Math.min(100, pct))}%` }} />
+    </div>
+  );
+}
+
+function FinanceContent({
+  state,
+  tab,
+  onTab,
+  onFinanceOp,
+}: {
+  state: FactoryEmpireState;
+  tab: FinanceTab;
+  onTab: (tab: FinanceTab) => void;
+  onFinanceOp?: (op: FinanceOp) => void;
+}) {
+  return (
+    <div className="space-y-3" data-testid="finance-content">
+      <div className="grid grid-cols-3 gap-1.5" role="tablist" aria-label="재무 탭">
+        {FINANCE_TABS.map((t) => {
+          const active = tab === t.id;
+          return (
+            <button
+              key={t.id}
+              role="tab"
+              aria-selected={active}
+              data-testid={t.testId}
+              onClick={() => onTab(t.id)}
+              className={`hud-btn flex h-11 min-h-[44px] items-center justify-center rounded-xl border text-[12px] font-bold ${
+                active
+                  ? "border-[var(--amber)]/60 bg-[var(--amber)] text-[#14181d] shadow-[0_0_14px_rgba(245,185,59,0.3)]"
+                  : "border-white/10 bg-black/25 text-[var(--muted)] hover:text-white"
+              }`}
+            >
+              {t.label}
+            </button>
+          );
+        })}
+      </div>
+      {tab === "summary" && <FinanceSummaryTab state={state} />}
+      {tab === "loan" && <FinanceLoanTab state={state} onFinanceOp={onFinanceOp} />}
+      {tab === "market" && <FinanceMarketTab state={state} />}
+    </div>
+  );
+}
+
+function FinanceSummaryTab({ state }: { state: FactoryEmpireState }) {
   const fin = getFinanceSummary(state);
-  const margin = getUnitMargin();
+  const prod = getActiveProduct(state);
+  const margin = getProductMargin(state, prod.id);
+  const risk = isBankruptcyRisk(state);
   const maxRow = Math.max(...fin.rows.map((r) => r.amount), 1);
   const finEvents = state.eventLog.filter((e) => e.amount !== undefined).slice(0, 14);
   return (
-    <div className="space-y-3">
+    <div className="space-y-3" data-testid="finance-tab-panel-summary">
+      {risk && (
+        <div
+          data-testid="finance-bankruptcy-warning"
+          className="rounded-xl border border-[var(--bad)]/55 bg-[var(--bad)]/12 px-3 py-2.5 text-[11.5px] font-semibold leading-relaxed text-[var(--bad)]"
+        >
+          ⚠ 파산 위험 — 자금 {formatWon(state.company.cash)} (기준 {formatWon(FINANCE.bankruptcyThreshold)} 이하). ‘대출·신용’ 탭에서
+          대출을 받거나 비용을 줄여 구조조정하세요.
+        </div>
+      )}
       <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
         <Stat label="보유 자금" value={formatWon(state.company.cash)} tone="amber" testId="finance-cash" />
         <Stat label="누적 매출" value={formatWon(fin.revenue)} tone="cyan" testId="finance-revenue" />
@@ -328,37 +432,41 @@ function FinanceContent({ state }: { state: FactoryEmpireState }) {
         />
       </div>
 
-      <Card title="비용 구성 (누적)">
-        <div className="space-y-2.5">
-          {fin.rows.map((r) => {
-            const pct = fin.expenses > 0 ? (r.amount / fin.expenses) * 100 : 0;
-            return (
-              <div key={r.key}>
-                <div className="flex items-center justify-between text-[11.5px]">
-                  <span className="text-[var(--muted)]">{r.label}</span>
-                  <span className="font-num font-semibold">
-                    {formatWon(r.amount)} <span className="text-[10px] text-[var(--dim)]">({pct.toFixed(0)}%)</span>
-                  </span>
-                </div>
-                <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-white/8">
-                  <div
-                    className="h-full rounded-full bg-gradient-to-r from-[var(--cyan)]/70 to-[var(--cyan)]"
-                    style={{ width: `${Math.max(r.amount > 0 ? 3 : 0, (r.amount / maxRow) * 100)}%` }}
-                  />
-                </div>
+      <Card title="현금 흐름 · 손익표 (누적)" right={<span className="text-[10px] text-[var(--dim)]">기초 + 영업 + 재무 = 기말</span>}>
+        <div data-testid="cash-flow" className="grid grid-cols-1 gap-x-5 md:grid-cols-2">
+          <div>
+            <div className="mb-1 text-[10px] font-bold tracking-wide text-[var(--cyan)]">영업 활동</div>
+            <KV k="제품 판매 매출" v={formatSignedWon(fin.revenue)} tone="info" />
+            <KV k="비용 합계 (원자재·인건비·임대·이자·세금 등)" v={formatSignedWon(-fin.expenses)} tone="bad" />
+            <KV k="영업 순이익" v={formatSignedWon(fin.profit)} tone={fin.profit >= 0 ? "good" : "bad"} />
+          </div>
+          <div>
+            <div className="mb-1 text-[10px] font-bold tracking-wide text-[var(--amber)]">재무 활동</div>
+            <KV k="은행 대출 실행" v={formatSignedWon(fin.financing.borrowed)} tone={fin.financing.borrowed > 0 ? "info" : undefined} />
+            <KV k="대출 원금 상환" v={formatSignedWon(-fin.financing.repaid)} tone={fin.financing.repaid > 0 ? "warn" : undefined} />
+            <div className="mt-2 border-t border-white/10 pt-1">
+              <KV k="순현금흐름 (영업 + 재무)" v={formatSignedWon(fin.netCashFlow)} tone={fin.netCashFlow >= 0 ? "good" : "bad"} />
+              <KV k="기초 자금" v={formatWon(fin.openingCash)} />
+              <KV k="기말 자금 (현재 보유)" v={formatWon(fin.closingCash)} tone="warn" />
+              <div
+                data-testid="cash-flow-balanced"
+                className={`mt-1 text-right text-[10px] font-semibold ${fin.cashBalanced ? "text-[var(--good)]" : "text-[var(--bad)]"}`}
+              >
+                {fin.cashBalanced ? "✓ 현금 불변식 일치 (기초 + 순현금흐름 = 기말)" : "✗ 현금 불변식 불일치"}
               </div>
-            );
-          })}
+            </div>
+          </div>
         </div>
       </Card>
 
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-        <Card title="개당 수익성 (HB-100)">
-          <KV k="판매 단가" v={formatWon(margin.revenue)} />
-          <KV k="원자재비" v={formatWon(PRODUCT.materialCost)} />
-          <KV k="가공비 (절단)" v={formatWon(PRODUCT.processingCost)} />
-          <KV k="조립비 (조립)" v={formatWon(PRODUCT.assemblyCost)} />
-          <KV k="개당 마진" v={`${formatWon(margin.margin)} (${Math.round(margin.rate * 100)}%)`} tone="good" />
+        <Card title={`개당 수익성 (${prod.code} ${prod.shortName})`} right={<span className="text-[10px] text-[var(--dim)]">오늘 시세·품질 반영</span>}>
+          <KV k="기준 판매 단가" v={formatWon(margin.basePrice)} />
+          <KV k="적용 출하 단가" v={`${formatWon(margin.unitPrice)} (수요 ×${margin.demandMult.toFixed(2)} · 품질 ${margin.grade} ×${QUALITY_GRADE_LABEL[margin.grade].includes("+12") ? "1.12" : margin.grade === "B" ? "0.92" : "1.00"})`} tone="info" />
+          <KV k={`원자재비 (${margin.rawPerUnit}개 × ${formatWon(state.economy.materialPrice)})`} v={formatWon(margin.materialCost)} />
+          <KV k="가공비 (1공정)" v={formatWon(margin.processingCost)} />
+          <KV k="조립비 (2공정)" v={formatWon(margin.assemblyCost)} />
+          <KV k="개당 마진" v={`${formatWon(margin.margin)} (${Math.round(margin.rate * 100)}%)`} tone={margin.margin >= 0 ? "good" : "bad"} />
           <KV k="고정비" v={`임대 ${formatWon(ECONOMY.rentPerDay)}/일 · 관리·전기 ${formatWon(ECONOMY.utilitiesPerHour)}/시간`} />
           <KV
             k="설비 전력·유지보수 (실측)"
@@ -368,6 +476,7 @@ function FinanceContent({ state }: { state: FactoryEmpireState }) {
             k="인건비 (급여·채용·교육)"
             v={`누적 ${formatWon(state.company.expenseBreakdown.payroll)} · 일 급여 ${formatWon(getDailyPayrollTotal(state))}/일`}
           />
+          <KV k="대출 이자 · 법인세" v={`이자 ${formatWon(state.company.expenseBreakdown.interest)} · 세금 ${formatWon(state.company.expenseBreakdown.tax)}`} />
         </Card>
         <Card title="최근 재무 이벤트" right={<span className="text-[10px] text-[var(--dim)]">최신 14건</span>}>
           {finEvents.length === 0 ? (
@@ -389,12 +498,298 @@ function FinanceContent({ state }: { state: FactoryEmpireState }) {
           )}
         </Card>
       </div>
+
+      <Card title="비용 구성 (누적)">
+        <div className="space-y-2.5">
+          {fin.rows.map((r) => {
+            const pct = fin.expenses > 0 ? (r.amount / fin.expenses) * 100 : 0;
+            return (
+              <div key={r.key}>
+                <div className="flex items-center justify-between text-[11.5px]">
+                  <span className="text-[var(--muted)]">{r.label}</span>
+                  <span className="font-num font-semibold">
+                    {formatWon(r.amount)} <span className="text-[10px] text-[var(--dim)]">({pct.toFixed(0)}%)</span>
+                  </span>
+                </div>
+                <Bar pct={r.amount > 0 ? Math.max(3, (r.amount / maxRow) * 100) : 0} />
+              </div>
+            );
+          })}
+        </div>
+      </Card>
+    </div>
+  );
+}
+
+function FinanceLoanTab({ state, onFinanceOp }: { state: FactoryEmpireState; onFinanceOp?: (op: FinanceOp) => void }) {
+  const f = state.finance;
+  const rate = getInterestRate(f.creditScore);
+  const dailyInterest = getDailyInterest(state);
+  const credit = getCreditLabel(f.creditScore);
+  const offers = getLoanOffers(state);
+  const repay = getRepayPlan(state);
+  const creditTone = credit.tone === "good" ? "good" : credit.tone === "info" ? "cyan" : credit.tone === "bad" ? "bad" : "amber";
+  return (
+    <div className="space-y-3" data-testid="finance-tab-panel-loan">
+      <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
+        <Stat label="기업 신용도" value={`${f.creditScore.toFixed(1)} / 100`} tone={creditTone} sub={`${credit.label} · 기본 70`} testId="loan-credit" />
+        <Stat label="현재 적용 연이율" value={`${rate.toFixed(1)}%`} tone="amber" sub="신용도별 4.5% ~ 8.5%" testId="loan-rate" />
+        <Stat
+          label="대출 잔액"
+          value={formatWon(f.loanBalance)}
+          tone={f.loanBalance > 0 ? "bad" : "plain"}
+          sub={`누적 실행 ${formatWon(f.totalBorrowed)} · 상환 ${formatWon(f.totalRepaid)}`}
+          testId="loan-balance"
+        />
+        <Stat
+          label="일일 이자 (자정 자동 납부)"
+          value={formatWon(dailyInterest)}
+          tone={dailyInterest > 0 ? "bad" : "plain"}
+          sub={`누적 이자 ${formatWon(state.company.expenseBreakdown.interest)}`}
+          testId="loan-daily-interest"
+        />
+      </div>
+
+      <Card title="기업 신용도 (0 ~ 100)" right={<ToneChip label={`${credit.label} · ${f.creditScore.toFixed(1)}`} tone={credit.tone} small />}>
+        <Bar pct={f.creditScore} tone={credit.tone === "good" ? "good" : credit.tone === "bad" ? "bad" : "amber"} />
+        <div className="mt-2 grid grid-cols-2 gap-1.5 text-[10.5px] text-[var(--muted)]">
+          <div className="rounded-lg bg-black/20 px-2.5 py-1.5">
+            <span className="text-[var(--dim)]">신용도 ↑</span> · 대출 정상 이자 납부 (+0.2/일) · 원금 ₩100만 상환 (+0.5) · 무대출 정상 운영 (+0.1/일)
+          </div>
+          <div className="rounded-lg bg-black/20 px-2.5 py-1.5">
+            <span className="text-[var(--dim)]">신용도 ↓</span> · 대출 실행 (−0.2/₩100만) · 자정 시 자금 마이너스(연체) (−2.5/일)
+          </div>
+        </div>
+      </Card>
+
+      <Card title={`대출 실행 — 총 한도 ${formatWon(FINANCE.maxLoanBalance)}`} right={<span className="text-[10px] text-[var(--dim)]">잔액 {formatWon(f.loanBalance)}</span>}>
+        <div className="grid grid-cols-1 gap-2 md:grid-cols-3">
+          {offers.map((o) => (
+            <div key={o.id} className="rounded-xl border border-white/8 bg-black/25 p-2.5" data-testid={`loan-offer-row-${o.amount}`}>
+              <div className="flex items-center justify-between">
+                <span className="font-num text-[13.5px] font-extrabold text-[var(--text)]">{formatWon(o.amount)}</span>
+                <span className="rounded-md border border-white/10 bg-white/5 px-1.5 py-0.5 text-[9.5px] text-[var(--dim)]">신용도 {o.minCredit}+</span>
+              </div>
+              <div className="mt-1 text-[10.5px] text-[var(--muted)]">
+                연이율 <b className="text-[var(--amber-strong)]">{o.rate.toFixed(1)}%</b> · 일 이자 {formatWon(o.dailyInterest)}
+              </div>
+              <button
+                data-testid={`take-loan-${o.amount}`}
+                disabled={!o.enabled || !onFinanceOp}
+                onClick={() => onFinanceOp?.({ type: "take-loan", amount: o.amount })}
+                className={`hud-btn mt-2 flex h-11 min-h-[44px] w-full items-center justify-center rounded-lg text-[11.5px] font-bold ${
+                  o.enabled
+                    ? "bg-[var(--amber)] text-[#14181d] hover:bg-[var(--amber-strong)]"
+                    : "border border-white/8 bg-white/5 text-[var(--dim)] opacity-60"
+                }`}
+              >
+                대출 실행
+              </button>
+              {!o.enabled && o.reason && <div className="mt-1 text-[9.5px] leading-snug text-[var(--amber)]">{o.reason}</div>}
+            </div>
+          ))}
+        </div>
+      </Card>
+
+      <Card title="원금 상환" right={<span className="text-[10px] text-[var(--dim)]">잔액 {formatWon(repay.balance)}</span>}>
+        <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
+          <button
+            data-testid="repay-partial"
+            disabled={!repay.partialEnabled || !onFinanceOp}
+            onClick={() => onFinanceOp?.({ type: "repay-loan", amount: repay.partialAmount })}
+            className={`hud-btn flex h-11 min-h-[44px] items-center justify-center rounded-xl border text-[11.5px] font-bold ${
+              repay.partialEnabled
+                ? "border-[var(--cyan)]/45 bg-[var(--cyan)]/10 text-[var(--cyan)] hover:bg-[var(--cyan)]/18"
+                : "border-white/8 bg-black/25 text-[var(--dim)] opacity-60"
+            }`}
+          >
+            부분 상환 {formatWon(repay.partialAmount)}
+          </button>
+          <button
+            data-testid="repay-full"
+            disabled={!repay.fullEnabled || !onFinanceOp}
+            onClick={() => onFinanceOp?.({ type: "repay-loan", amount: "full" })}
+            className={`hud-btn flex h-11 min-h-[44px] items-center justify-center rounded-xl border text-[11.5px] font-bold ${
+              repay.fullEnabled
+                ? "border-[var(--good)]/45 bg-[var(--good)]/10 text-[var(--good)] hover:bg-[var(--good)]/18"
+                : "border-white/8 bg-black/25 text-[var(--dim)] opacity-60"
+            }`}
+          >
+            전액 상환 {formatWon(repay.fullAmount)}
+          </button>
+        </div>
+        {(!repay.partialEnabled || !repay.fullEnabled) && (
+          <div className="mt-2 text-[10px] leading-relaxed text-[var(--amber)]">
+            {repay.partialReason ?? repay.fullReason} · 자금이 부족하면 원금 상환은 자정 이자 납부 후 다시 시도하세요.
+          </div>
+        )}
+        <div className="mt-2.5 grid grid-cols-2 gap-2 text-[11px] md:grid-cols-3">
+          <div className="rounded-lg bg-black/20 px-2.5 py-2">
+            <div className="text-[10px] text-[var(--dim)]">누적 대출 실행 ({f.loanCount}회)</div>
+            <div className="font-num mt-0.5 font-bold text-[var(--cyan)]">{formatWon(f.totalBorrowed)}</div>
+          </div>
+          <div className="rounded-lg bg-black/20 px-2.5 py-2">
+            <div className="text-[10px] text-[var(--dim)]">누적 원금 상환</div>
+            <div className="font-num mt-0.5 font-bold text-[var(--good)]">{formatWon(f.totalRepaid)}</div>
+          </div>
+          <div className="rounded-lg bg-black/20 px-2.5 py-2">
+            <div className="text-[10px] text-[var(--dim)]">누적 이자 납부</div>
+            <div className="font-num mt-0.5 font-bold text-[var(--amber-strong)]">{formatWon(state.company.expenseBreakdown.interest)}</div>
+          </div>
+        </div>
+      </Card>
+    </div>
+  );
+}
+
+function FinanceMarketTab({ state }: { state: FactoryEmpireState }) {
+  const m = getMarketSummary(state);
+  const matPct = ((m.materialPrice - MARKET.materialMin) / (MARKET.materialMax - MARKET.materialMin)) * 100;
+  const demPct = ((m.demandMultiplier - MARKET.demandMin) / (MARKET.demandMax - MARKET.demandMin)) * 100;
+  const cycleTone: "good" | "bad" | "cyan" = m.cycle === "boom" ? "good" : m.cycle === "recession" ? "bad" : "cyan";
+  return (
+    <div className="space-y-3" data-testid="finance-tab-panel-market">
+      <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
+        <Stat label="경기 사이클" value={m.cycleLabel} tone={cycleTone} sub={`${m.cycleStartDay}~${m.cycleEndDay}일차 · D-${m.daysLeft}`} testId="market-cycle" />
+        <Stat
+          label="원자재 시세 (오늘)"
+          value={`${formatWon(m.materialPrice)}/개`}
+          tone={m.materialPrice > MARKET.materialBase ? "bad" : m.materialPrice < MARKET.materialBase ? "good" : "plain"}
+          sub={`기준 ₩4,500 · 범위 ₩3,800~₩5,400`}
+          testId="market-material-price"
+        />
+        <Stat
+          label="완제품 수요 배율"
+          value={`×${m.demandMultiplier.toFixed(3)}`}
+          tone={m.demandMultiplier >= 1 ? "good" : "bad"}
+          sub="범위 ×0.90 ~ ×1.15"
+          testId="market-demand-multiplier"
+        />
+        <Stat
+          label="품질 등급"
+          value={`${m.qualityGrade} 등급`}
+          tone={m.qualityGrade === "S" ? "good" : m.qualityGrade === "B" ? "bad" : "cyan"}
+          sub={`출하 단가 ×${m.gradeMult.toFixed(2)} · 다음 판정까지 ${m.windowRemaining}개`}
+          testId="market-quality-grade"
+        />
+      </div>
+
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+        <Card title="경기 사이클 (3일 / 5일 주기 · 결정적 시드)">
+          <div className="flex items-center justify-between text-[11.5px]">
+            <span className="text-[var(--muted)]">현재 사이클</span>
+            <span className="font-bold">{m.cycleLabel} ({m.cycle === "boom" ? "호황" : m.cycle === "recession" ? "침체" : "안정"}) · {m.cycleStartDay}~{m.cycleEndDay}일차</span>
+          </div>
+          <div className="mt-1.5 text-[10.5px] leading-relaxed text-[var(--dim)]">
+            {m.cycle === "boom"
+              ? "호황: 원자재 가격과 완제품 수요가 함께 상승 — 판매 단가 ×1.10, 시세 약 +10%"
+              : m.cycle === "recession"
+                ? "침체: 수요가 줄어 판매 단가 ×0.94, 원자재 시세는 약 −10%로 하락"
+                : "안정: 시세·수요 모두 기준값 부근에서 소폭 변동"}
+          </div>
+          <div className="mt-2.5 text-[11.5px]">
+            <div className="flex items-center justify-between">
+              <span className="text-[var(--muted)]">원자재 시세</span>
+              <span className="font-num font-bold">{formatWon(m.materialPrice)} / 개</span>
+            </div>
+            <Bar pct={matPct} tone={m.materialPrice > MARKET.materialBase ? "bad" : m.materialPrice < MARKET.materialBase ? "good" : "cyan"} />
+            <div className="mt-0.5 flex justify-between text-[9.5px] text-[var(--dim)]"><span>₩3,800</span><span>₩4,500</span><span>₩5,400</span></div>
+            <div className="mt-2 flex items-center justify-between">
+              <span className="text-[var(--muted)]">완제품 수요 배율</span>
+              <span className="font-num font-bold">×{m.demandMultiplier.toFixed(3)}</span>
+            </div>
+            <Bar pct={demPct} tone={m.demandMultiplier >= 1 ? "good" : "bad"} />
+            <div className="mt-0.5 flex justify-between text-[9.5px] text-[var(--dim)]"><span>×0.90</span><span>×1.00</span><span>×1.15</span></div>
+          </div>
+          <div className="mt-2 text-[10px] leading-relaxed text-[var(--dim)]">
+            매일 자정 시세와 수요가 결정적 시드로 갱신됩니다. 원자재 자동·수동 발주 모두 오늘 시세로 결제되고, 출하는 오늘 수요 배율과 품질 등급이 적용됩니다.
+          </div>
+        </Card>
+
+        <Card title="품질 등급 (S / A / B)" right={<ToneChip label={QUALITY_GRADE_LABEL[m.qualityGrade]} tone={m.qualityGrade === "S" ? "good" : m.qualityGrade === "B" ? "bad" : "info"} small />}>
+          <KV k="현재 등급" v={`${m.qualityGrade} · 출하 단가 ×${m.gradeMult.toFixed(2)}`} tone={m.qualityGrade === "S" ? "good" : m.qualityGrade === "B" ? "bad" : "info"} />
+          <KV k="등급별 보너스" v="S +12% · A 기준 · B −8%" />
+          <KV k="최근 검사 구간" v={`${m.windowInspected} / ${QUALITY_WINDOW}개 · 불량 ${m.windowDefects}개 (${m.windowInspected > 0 ? ((m.windowDefects / m.windowInspected) * 100).toFixed(1) : "0.0"}%)`} />
+          <KV k="품질검사 직원 평균 숙련도" v={`${m.qualitySkill.toFixed(0)} / 100`} tone={m.qualitySkill >= 60 ? "good" : "warn"} />
+          <KV k="판정 기준" v="숙련도 보정 후 불량률 ≤2.0% S · ≤4.5% A · 초과 B" />
+          <div className="mt-1.5">
+            <Bar pct={(m.windowInspected / QUALITY_WINDOW) * 100} tone="amber" />
+            <div className="mt-1 text-[10px] text-[var(--dim)]">다음 품질 판정까지 검사 {m.windowRemaining}개 남음 (구간이 차면 최근 불량률로 등급 재판정)</div>
+          </div>
+          <div className="mt-2 text-[10px] leading-relaxed text-[var(--dim)]">
+            불량률이 낮을수록, 품질관리부 직원의 숙련도가 높을수록 좋은 등급이 나옵니다. 설비 업그레이드(Lv2·3)와 품질 직원 교육·배치가 S등급의 지름길입니다.
+          </div>
+        </Card>
+      </div>
+
+      <Card title="제품별 적용 단가 · 마진 (오늘 시세·수요·품질 반영)">
+        <div className="scroll-thin overflow-x-auto rounded-lg border border-white/8">
+          <table className="w-full min-w-[430px] text-[11.5px]">
+            <thead className="bg-white/[0.04] text-[10.5px] text-[var(--muted)]">
+              <tr>
+                <th className="px-2.5 py-2 text-left font-semibold">제품</th>
+                <th className="px-2 py-2 text-right font-semibold">투입 자재</th>
+                <th className="px-2 py-2 text-right font-semibold">기준 단가</th>
+                <th className="px-2 py-2 text-right font-semibold">적용 단가</th>
+                <th className="px-2 py-2 text-right font-semibold">원가</th>
+                <th className="px-2.5 py-2 text-right font-semibold">개당 마진</th>
+              </tr>
+            </thead>
+            <tbody>
+              {PRODUCTS.map((p) => {
+                const mg = getProductMargin(state, p.id);
+                const active = p.id === state.production.productId;
+                return (
+                  <tr key={p.id} data-testid={`market-product-row-${p.id}`} className={`border-t border-white/5 ${active ? "bg-[var(--amber)]/[0.06]" : ""}`}>
+                    <td className="px-2.5 py-2 font-semibold">
+                      {p.code} {active ? <span className="ml-1 rounded bg-[var(--amber)]/20 px-1 py-0.5 text-[9px] font-bold text-[var(--amber)]">생산 중</span> : null}
+                    </td>
+                    <td className="font-num px-2 py-2 text-right">{mg.rawPerUnit}개</td>
+                    <td className="font-num px-2 py-2 text-right">{formatWon(mg.basePrice)}</td>
+                    <td className="font-num px-2 py-2 text-right font-bold text-[var(--cyan)]">{formatWon(mg.unitPrice)}</td>
+                    <td className="font-num px-2 py-2 text-right">{formatWon(mg.unitCost)}</td>
+                    <td className={`font-num px-2.5 py-2 text-right font-bold ${mg.margin >= 0 ? "text-[var(--good)]" : "text-[var(--bad)]"}`}>
+                      {formatWon(mg.margin)}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </Card>
+
+      <Card title="세금 정산 (주간 간이 법인세 10%)">
+        <div className="grid grid-cols-2 gap-2 text-[11px] md:grid-cols-4">
+          <div className="rounded-lg bg-black/20 px-2.5 py-2">
+            <div className="text-[10px] text-[var(--dim)]">다음 정산일</div>
+            <div className="font-num mt-0.5 font-bold">{m.nextTaxDay}일차 자정</div>
+          </div>
+          <div className="rounded-lg bg-black/20 px-2.5 py-2">
+            <div className="text-[10px] text-[var(--dim)]">지난 정산 법인세</div>
+            <div className="font-num mt-0.5 font-bold text-[var(--amber-strong)]">{formatWon(m.lastTaxAmount)}</div>
+          </div>
+          <div className="rounded-lg bg-black/20 px-2.5 py-2">
+            <div className="text-[10px] text-[var(--dim)]">누적 법인세</div>
+            <div className="font-num mt-0.5 font-bold">{formatWon(state.company.expenseBreakdown.tax)}</div>
+          </div>
+          <div className="rounded-lg bg-black/20 px-2.5 py-2">
+            <div className="text-[10px] text-[var(--dim)]">정산 횟수</div>
+            <div className="font-num mt-0.5 font-bold">{m.taxSettlements}회</div>
+          </div>
+        </div>
+        <div className="mt-2 text-[10px] leading-relaxed text-[var(--dim)]">
+          7일마다 자정에 주간 매출 − 주간 비용(세금 제외)의 흑자분에 간이 세율 10%를 부과합니다. 결손이면 0원이며, 세금과 대출 이자는 모두 손익표의 비용에 포함됩니다.
+        </div>
+      </Card>
     </div>
   );
 }
 
 /* ────────────────────────── 거래처 ────────────────────────── */
 function ContactsContent({ state }: { state: FactoryEmpireState }) {
+  const prod = getActiveProduct(state);
+  const eff = getEffectiveUnitPrice(state, prod.id);
   return (
     <div className="space-y-3">
       <PhaseBanner
@@ -413,7 +808,7 @@ function ContactsContent({ state }: { state: FactoryEmpireState }) {
               <span className="rounded-md border border-white/12 bg-white/5 px-1.5 py-0.5 text-[9.5px] font-bold text-[var(--muted)]">기본 거래처</span>
             </div>
             <div className="mt-0.5 text-[11px] text-[var(--muted)]">
-              완제품 5개 배치 단위 자동 출하 · 개당 {formatWon(PRODUCT.unitPrice)} · 배치당 {formatWon(PRODUCT.batchSize * PRODUCT.unitPrice)}
+              {prod.code} 완제품 {prod.batchSize}개 배치 단위 자동 출하 · 적용 단가 {formatWon(eff.unitPrice)} (기준 {formatWon(prod.unitPrice)} × 수요 {eff.demandMult.toFixed(2)} × 품질 {eff.grade}) · 배치당 {formatWon(eff.batchRevenue)}
             </div>
           </div>
           <div className="text-right">
@@ -430,7 +825,7 @@ function ContactsContent({ state }: { state: FactoryEmpireState }) {
           </div>
           <div className="rounded-lg bg-black/20 px-2.5 py-2">
             <div className="text-[10px] text-[var(--dim)]">출하 대기 완제품</div>
-            <div className="font-num mt-0.5 font-bold">{state.inventory.finishedGoods} / {PRODUCT.batchSize}개</div>
+            <div className="font-num mt-0.5 font-bold">{state.inventory.finishedGoods} / {prod.batchSize}개</div>
           </div>
           <div className="rounded-lg bg-black/20 px-2.5 py-2">
             <div className="text-[10px] text-[var(--dim)]">누적 매출</div>
@@ -454,6 +849,9 @@ function ContactsContent({ state }: { state: FactoryEmpireState }) {
 
 /* ────────────────────────── 물류 ────────────────────────── */
 function LogisticsContent({ state }: { state: FactoryEmpireState }) {
+  const prod = getActiveProduct(state);
+  const eff = getEffectiveUnitPrice(state, prod.id);
+  const matPrice = state.economy.materialPrice;
   return (
     <div className="space-y-3">
       <PhaseBanner
@@ -464,14 +862,14 @@ function LogisticsContent({ state }: { state: FactoryEmpireState }) {
       <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
         <Stat label={`원자재 (정원 ${ECONOMY.rawCapacity})`} value={`${formatNumber(state.inventory.rawMaterial)}개`} tone="amber" sub={`재발주 기준 ${ECONOMY.reorderThreshold}개`} />
         <Stat label={`반제품 (정원 ${ECONOMY.cutPartsCapacity})`} value={`${formatNumber(state.inventory.cutParts)}개`} tone="cyan" sub="절단기 → 조립기" />
-        <Stat label={`완제품 (배치 ${PRODUCT.batchSize})`} value={`${state.inventory.finishedGoods}개`} tone="good" sub={`누적 출하 ${formatNumber(state.production.unitsShipped)}개`} />
-        <Stat label="자동 입고" value={`${state.production.deliveriesReceived}회`} sub={`${ECONOMY.deliverySize}개 · ${formatWon(ECONOMY.deliverySize * PRODUCT.materialCost)} · 수동 ${state.production.manualOrders}회`} />
+        <Stat label={`완제품 (배치 ${prod.batchSize})`} value={`${state.inventory.finishedGoods}개`} tone="good" sub={`${prod.code} · 누적 출하 ${formatNumber(state.production.unitsShipped)}개`} />
+        <Stat label="자동 입고" value={`${state.production.deliveriesReceived}회`} sub={`${ECONOMY.deliverySize}개 · ${formatWon(ECONOMY.deliverySize * matPrice)} (오늘 시세 ${formatWon(matPrice)}) · 수동 ${state.production.manualOrders}회`} />
       </div>
       <Card title="도크 · 출하 설비 현황 (Phase 2 구현)">
         <KV k="대형 셔터 출입문" v={state.facilities.shutterOpen ? "열림 — 통행 가능" : "닫힘 — 통행 차단"} tone={state.facilities.shutterOpen ? "good" : "neutral"} />
         <KV k="상차 트럭" v="5톤 박스 트럭 1대 정차 중 (상하차 도크)" />
         <KV k="자동 발주 규칙" v={`${state.inventory.autoOrder ? `${ECONOMY.reorderThreshold}개 이하 → ${ECONOMY.deliverySize}개 입고` : "꺼짐 — 생산 메뉴·입고 존에서 수동 발주"}`} />
-        <KV k="자동 출하 규칙" v={`완제품 ${PRODUCT.batchSize}개 누적 → ${formatWon(PRODUCT.batchSize * PRODUCT.unitPrice)} 정산`} />
+        <KV k="자동 출하 규칙" v={`${prod.code} 완제품 ${prod.batchSize}개 누적 → ${formatWon(eff.batchRevenue)} 정산 (수요 ×${eff.demandMult.toFixed(2)} · 품질 ${eff.grade})`} />
         <KV k="누적 출하 배치" v={`${state.production.batchesShipped}배치 (${formatNumber(state.production.unitsShipped)}개)`} />
       </Card>
       <Card title="Phase 11에서 추가될 기능 (예정)">
@@ -889,7 +1287,7 @@ function SettingsContent({
       {/* 게임 정보 */}
       <section className="flex flex-col gap-2 rounded-xl border border-white/8 bg-white/[0.025] p-3.5 md:flex-row md:items-center">
         <div className="flex-1 text-[10.5px] leading-relaxed text-[var(--dim)]">
-          FACTORY EMPIRE v0.6.0 — Phase 1~6 구현 (모바일 우선 가로 UI · 터치 건설·배치 · 부지 확장 · 설비 내구도·고장·정비·업그레이드 · 생산라인·품질·수동 발주 · 직원 채용·교육·승진·배치·급여·해고 · 3D 작업자 NPC · 그래픽 프리셋).<br />
+          FACTORY EMPIRE v0.7.0 — Phase 1~7 구현 (모바일 우선 가로 UI · 터치 건설·배치 · 부지 확장 · 설비 내구도·고장·정비·업그레이드 · 생산라인·품질·수동 발주 · 직원 채용·교육·승진·배치·급여·해고 · 3D 작업자 NPC · 다품종 3종·품질 등급(S/A/B)·원자재 시세·경기 사이클·은행 대출·신용도·법인세·현금흐름표·파산 위험 경고).<br />
           저장 스키마 v1 · 저장 데이터는 브라우저 localStorage에만 보관되며 외부로 전송되지 않습니다.
         </div>
         <button

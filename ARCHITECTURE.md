@@ -67,15 +67,18 @@ factory-empire/
 ├─ ARCHITECTURE.md / README.md
 ├─ next.config.ts · tsconfig.json · postcss.config.mjs · package.json
 ├─ scripts/
-│  ├─ sim-core-test.ts          # 시뮬레이션 코어 + Phase 4·5·6 단위 테스트 (npx tsx, 436개 단언)
+│  ├─ sim-core-test.ts          # 시뮬레이션 코어 + Phase 4·5·6·7 단위 테스트 (npx tsx, 571개 단언)
 │  ├─ verify_phase1_3.py        # (이전 단계) PC+모바일+사운드 브라우저 검증
 │  ├─ verify_phase4_mobile.py   # Phase 4 모바일 우선·터치 배치·부지 확장 Playwright 검증 (95개 단언)
 │  ├─ verify_phase5.py          # Phase 5 생산라인·품질·기계 업그레이드/고장/정비 검증 (91개 단언)
-│  └─ verify_phase6.py          # Phase 6 직원 채용·교육·승진·배치·급여·3D 작업자 검증 (66개 단언)
+│  ├─ verify_phase6.py          # Phase 6 직원 채용·교육·승진·배치·급여·3D 작업자 검증 (66개 단언)
+│  ├─ verify_phase7.py          # Phase 7 다품종·품질 등급·시세/경기·대출/신용도·법인세·파산 경고 검증 (80개 단언)
+│  └─ fixtures/                 # v0.6.0(마이그레이션용) · v0.7.0 세이브 픽스처
 ├─ screenshots/
 │  ├─ v1-3/ · v4-mobile/        # Phase 1~4 검증 스크린샷
 │  ├─ v5-production/            # Phase 5 스크린샷 + verify-report.json
-│  └─ v6-employees/             # Phase 6 스크린샷 4종 + verify-report.json
+│  ├─ v6-employees/             # Phase 6 스크린샷 4종 + verify-report.json
+│  └─ v7-economy/               # Phase 7 스크린샷 6종 + verify-report.json
 └─ src/
    ├─ app/
    │  ├─ layout.tsx · page.tsx · globals.css
@@ -111,6 +114,8 @@ factory-empire/
       │  ├─ actions.ts          # 시설 조작 액션 (셔터 개폐, 기계 가동/정지)
       │  ├─ construction.ts     # (Phase 4) 배치 검증·설치·철거·부지 확장·동적 FacilityDef
       │  ├─ employees.ts       # (Phase 6) 직원 데이터·성장·채용/교육/승진/배치/급여/해고·기계 인력 효과·일일 급여 (순수 함수)
+      │  ├─ economy.ts         # (Phase 7) 제품 카탈로그·품질 등급·시장/경기 사이클·대출/신용도/이자·법인세·초기값 (순수 함수)
+      │  ├─ stateUtils.ts      # 상태 깊은 복제(cloneState)·이벤트 로그(appendLog) — engine↔economy 순환 참조 방지
       │  ├─ selectors.ts        # 시계·재무·기계 상태·시설 상세(실시간+스펙, 설치물 포함)
       │  ├─ daylight.ts         # 게임 시각 → 낮/노을/밤 조명 파라미터
       │  ├─ collision.ts        # 원-AABB 스윕 이동, Ray-AABB, 3인칭 붐, 오빗 카메라 수학
@@ -209,8 +214,8 @@ factory-empire/
 | 14 | 다중 공장 · 기업 그룹 · 승급 | ⏳ 예정 | 2호 공장, 지주회사, 최종 목표 |
 
 ### 가짜 버튼 금지 원칙
-- 아직 구현되지 않은 기능(Phase 7~14)은 **눌러도 아무 일도 없는 버튼으로 만들지 않는다.**
-  - 좌측 `건설`(Phase 4)·`기계`(Phase 5)·`생산`(Phase 5)·`직원`(Phase 6)은 모두 실제로 동작하는 조작만 제공한다.
+- 아직 구현되지 않은 기능(Phase 8~14)은 **눌러도 아무 일도 없는 버튼으로 만들지 않는다.**
+  - 좌측 `건설`(Phase 4)·`기계`(Phase 5)·`생산`(Phase 5·7)·`직원`(Phase 6)은 모두 실제로 동작하는 조작만 제공한다.
   - `연구`는 기술 트리 미리보기와 `Phase 8 예정` 배지의 비활성 목록.
   - 하단 `거래처`·`물류` 모달은 현재의 실제 데이터와 `Phase 10/11 예정` 안내 배너.
   - 설정 모달의 모든 항목(카메라 3종·FOV·감도·자동 저장·3슬롯 저장/불러오기/삭제·JSON 내보내기/불러오기·그래픽 프리셋 3종·소리·새 게임)은 실제 동작한다.
@@ -360,3 +365,43 @@ SaveFile (format: "factory-empire-save", version: 1)
 ### 검증
 - 단위 테스트 `scripts/sim-core-test.ts` 섹션 8 (102개 단언): 초기 직원·지원자 결정성·v0.5.0 마이그레이션·저장 왕복 일치·변조 거부 17종·채용·교육·승진·기계 배치(속도·불량·마모·피로도)·부서/교대·피로/휴게실/만족도·일일 급여 정산·현금 불변식·퇴사 위험/경고/자발 퇴사·급여 협상·해고·상세 뷰·철거 시 배정 해제.
 - 브라우저 검증 `scripts/verify_phase6.py` (66개 단언): 모바일 가로 844×390 최우선(마이그레이션·3D 작업자 색상·직원 패널·채용·상세 시트 5버튼 44px·교육 2회→승진→급여 협상→배치→3D 이동·기계 상세 인력 효과·피로 상승·3D 작업자 클릭·해고·저장) + 새 프로세스 복원 + 자정 급여 정산 + 변조 세이브 거부 + 세로 390×844 + PC 1280×800.
+
+---
+
+## 12. Phase 7 — 제품 판매 · 품질 등급 · 경제 심화
+
+### 상태 (`FactoryEmpireState`에 추가)
+- `economy: EconomyState`: `cycle`(stable/boom/recession) · `cycleStartDay`·`cycleEndDay`(3일/5일 주기) · `materialPrice`(₩3,800~₩5,400) · `demandMultiplier`(×0.90~×1.15) · `qualityGrade`(S/A/B) · `qWindowInspected`·`qWindowDefects`(품질 판정 구간 100개) · `nextTaxDay`·`taxLastRevenue`·`taxLastExpense`·`lastTaxAmount`·`taxSettlements`(주간 법인세) · `bankruptcyWarned`
+- `finance: FinanceState`: `creditScore`(0~100, 기본 70) · `loanBalance` · `totalBorrowed` · `totalRepaid` · `loanCount`
+- `productStock: Record<ProductId, number>`: 비활성 제품의 보관 완제품 재고(활성 제품 재고는 `inventory.finishedGoods`, `productStock[활성]`은 항상 0)
+- `company.expenseBreakdown.interest`·`tax` 추가
+- `production.productId` ∈ `hb-100 | hp-200 | he-300`
+
+### 규칙 (`src/lib/sim/economy.ts` — 순수 함수)
+| 항목 | 공식 / 값 |
+|---|---|
+| 제품 카탈로그 | `HB-100 정밀 브래킷` ₩15,000 · 자재 1 · 가공 ₩1,500 · 조립 ₩3,000 · 배치 5 (기본) / `HP-200 유압 하우징` ₩34,000 · 자재 2 · 가공 ₩3,600 · 조립 ₩6,400 · 배치 4 (프레스 또는 CNC 가공기 설치 필요) / `HE-300 정밀 모듈` ₩62,000 · 자재 3 · 가공 ₩6,200 · 조립 ₩11,300 · 배치 3 (자동 포장기 설치 필요) |
+| 생산품 전환 | `switchProduct`: 해금 조건 확인 후 `productStock[이전] ← inventory.finishedGoods`, `inventory.finishedGoods ← productStock[새 제품]` 교체, `production.productId` 변경, 로그 |
+| 원자재 투입 | 1공정 1회 = 활성 제품 `rawPerUnit` 소비 + `processingCost` 부과. `evaluateMachine` 자재 부족 판정도 `rawMaterial < rawPerUnit` |
+| 적용 출하 단가 | `round(기준 단가 × economy.demandMultiplier × QUALITY_GRADE_MULTIPLIER[grade])` (S 1.12 / A 1.00 / B 0.92) · 배치 매출 = 배치 수 × 적용 단가 |
+| 품질 등급 | 검사 100개 구간마다 `evaluateQualityGrade(불량, 검사, 품질검사 직원 평균 숙련도)` — 보정 불량률 = 불량률 × (1 − 숙련도/100 × 0.5) ≤ 2.0% → S, ≤ 4.5% → A, 초과 → B. 등급 변경 시 로그 |
+| 시장·경기 | 결정적 시드(`hash01`): 사이클 0 = 안정 3일(1일차 기준값 ₩4,500 · ×1.00), 이후 3일/5일 주기로 안정 40% · 호황 30%(시세 ×1.10 · 수요 ×1.10) · 침체 30%(시세 ×0.90 · 수요 ×0.94) + 일별 ±2% 지터, 범위 클램프. 자정마다 `applyMarketDay` |
+| 시세 반영 | 자동 발주(100개)·수동 발주(50/100개)·입고 존 상세 모두 `economy.materialPrice`로 결제 |
+| 신용도·이자 | 연이율 = 8.5 − 신용도/100 × 4.0 (4.5%~8.5%, 0.1% 단위) · 일일 이자 = `round(잔액 × 연이율 ÷ 365)` → 자정 `expenseBreakdown.interest` 자동 납부 |
+| 대출 | ₩1,000만(신용도 20+) / ₩2,500만(40+) / ₩5,000만(60+) · 총 한도 ₩8,000만 · 실행 시 신용도 −0.2/₩100만 · 원금 상환 시 신용도 +0.5/₩100만 · 정상 이자 납부 +0.2/일 · 자금 마이너스(연체) −2.5/일 · 무대출 정상 운영 +0.1/일 |
+| 법인세 | 8일차부터 7일마다 자정(8·15·22…일차): 과세표준 = 주간 매출 − 주간 비용(세금 제외), 흑자분 × 10% → `expenseBreakdown.tax`. 결손이면 0원. 정산 후 `taxLastRevenue`·`taxLastExpense` 기준점 갱신 |
+| 현금 불변식 | `현금 = 초기 자금 + 누적 매출 − 누적 비용 + 누적 대출 실행 − 누적 원금 상환` (`getFinanceSummary.cashBalanced`) |
+| 파산 위험 | `자금 ≤ −₩5,000,000` → UI 경고 배지(탭하면 재무 대출·신용 탭) + 재무 요약 경고 배너 + 자정 1회 경고 로그. 강제 게임오버 없음, 자금 회복 시 해제 |
+
+### UI
+- `재무` 모달 3탭(`요약` / `대출·신용` / `시장·경기`) — 탭·버튼 모두 44px. 요약: 지표 4종 · 현금 흐름·손익표(영업/재무 2열) · 개당 수익성 · 최근 이벤트 · 비용 구성. 대출·신용: 신용도 바 · 연이율 · 잔액 · 일일 이자 · 대출 3종 · 부분/전액 상환 · 누적 요약. 시장·경기: 사이클 · 시세/수요 바 · 품질 등급 구간 · 제품별 적용 단가표 · 세금 정산.
+- 좌측 `생산` 패널: 활성 생산품 카드(적용 단가·변동 원가·마진) · 생산품 전환 3종 카드(단가·마진·자재/배치/재고, 해금 사유) · 오늘 시장·품질 등급 스트립 · 원자재 발주는 오늘 시세로 표시.
+- `GameShell`: 파산 위험 배지(`bankruptcy-alert`), 대출·상환/제품 전환 핸들러, 재무 탭 상태.
+
+### 세이브 (스키마 v1 유지, v0.6.0 → v0.7.0 마이그레이션)
+- `economy` 없음 → 현재 일차의 결정적 시장값 + 품질 A + 다음 세금일 + 과세 기준점(기존 누적 매출·비용 이월). `finance` 없음 → 신용도 70 · 대출 0. `productStock` 없음 → 3종 0. `interest`·`tax` 없음 → 0.
+- 존재하면 범위·형식을 엄격히 검증(시세/수요 범위, 사이클 길이 2~4일 차, 품질 구간, 신용도 0~100, `loanBalance === totalBorrowed − totalRepaid`, 제품 재고, 알 수 없는 제품 id, 활성 제품 재고 불일치 등)해 변조를 거부.
+
+### 검증
+- 단위 테스트 섹션 9(135개 단언): 제품 3종·해금·전환(재고 교체)·제품별 생산/투입량/매출/원가·품질 등급 판정과 단가 보너스·시장/경기 결정성과 범위·시세 반영 발주·대출/상환/신용도/이자·법인세 정산·현금 불변식·파산 경고·마이그레이션·변조 거부 28종·결정성.
+- 브라우저 검증 `scripts/verify_phase7.py`(80개 단언): 가로 844×390(마이그레이션·생산품 전환·재무 3탭·대출 실행→부분→전액 상환·저장/복원) + 자정 시장 갱신 + 이자·법인세 + 파산 경고 + 변조 거부 4종 + 세로 390×844 + PC 1280×800.

@@ -1,4 +1,5 @@
-import { ECONOMY, getMachineStage, MACHINE_ECONOMY, PRODUCT, TICKS_PER_DAY, TICKS_PER_HOUR, TICKS_PER_MINUTE } from "./constants";
+import { ECONOMY, getMachineStage, MACHINE_ECONOMY, TICKS_PER_DAY, TICKS_PER_HOUR, TICKS_PER_MINUTE } from "./constants";
+import { applyMarketDay, getActiveProduct, getEffectiveUnitPrice, recordInspection, tickFinanceDay } from "./economy";
 import {
   getDailyPayrollTotal,
   getEffectiveDefectRate,
@@ -13,49 +14,14 @@ import {
   getMaintenancePerDay,
   hash01,
 } from "./machines";
-import type { EventType, FactoryEmpireState, MachineState } from "./types";
+import { appendLog, cloneState, pushLog } from "./stateUtils";
+import type { FactoryEmpireState, MachineState } from "./types";
+
+// 기존 import 경로 호환을 위한 재수출
+export { appendLog, cloneState } from "./stateUtils";
 
 /** 최대 1회 advance에서 처리할 틱 수 (안전 상한) */
 const MAX_TICKS_PER_ADVANCE = 20000;
-
-export function cloneState(s: FactoryEmpireState): FactoryEmpireState {
-  return {
-    ...s,
-    company: {
-      ...s.company,
-      expenseBreakdown: { ...s.company.expenseBreakdown },
-    },
-    clock: { ...s.clock },
-    machines: s.machines.map((m) => ({ ...m })),
-    inventory: { ...s.inventory },
-    production: { ...s.production },
-    facilities: { ...s.facilities },
-    eventLog: s.eventLog.slice(),
-    settings: { ...s.settings },
-    built: s.built.map((b) => ({ ...b })),
-    expansion: { ...s.expansion },
-    employees: s.employees.map((e) => ({ ...e })),
-    applicants: s.applicants.map((a) => ({ ...a })),
-  };
-}
-
-function pushLog(s: FactoryEmpireState, type: EventType, message: string, amount?: number): void {
-  const entry = {
-    id: s.nextEventId,
-    tick: s.clock.elapsedTicks,
-    type,
-    message,
-    ...(amount !== undefined ? { amount } : {}),
-  };
-  s.nextEventId += 1;
-  s.eventLog.unshift(entry);
-  if (s.eventLog.length > 40) s.eventLog.length = 40;
-}
-
-/** 외부(시설 조작 액션 등)에서 이벤트 로그를 추가할 때 사용 */
-export function appendLog(s: FactoryEmpireState, type: EventType, message: string, amount?: number): void {
-  pushLog(s, type, message, amount);
-}
 
 type ExpenseKey = keyof FactoryEmpireState["company"]["expenseBreakdown"];
 
@@ -66,15 +32,16 @@ function charge(s: FactoryEmpireState, key: ExpenseKey, amount: number): void {
   s.company.cash -= amount;
 }
 
-/** 기계 상태 판정 (UI·상세 패널과 동일 규칙) */
+/** 기계 상태 판정 (UI·상세 패널과 동일 규칙) — 활성 제품의 원자재 투입량 반영 */
 export function evaluateMachine(
-  s: Pick<FactoryEmpireState, "inventory" | "clock" | "settings">,
+  s: Pick<FactoryEmpireState, "inventory" | "clock" | "settings" | "production">,
   m: MachineState,
 ): { status: "running" | "starved" | "blocked" | "off" | "broken"; canRun: boolean } {
   if (m.broken) return { status: "broken", canRun: false };
   if (!m.enabled) return { status: "off", canRun: false };
+  const prod = getActiveProduct(s);
   if (getMachineStage(m.kind) === "cut") {
-    if (s.inventory.rawMaterial <= 0) return { status: "starved", canRun: false };
+    if (s.inventory.rawMaterial < prod.rawPerUnit) return { status: "starved", canRun: false };
     if (s.inventory.cutParts >= ECONOMY.cutPartsCapacity) return { status: "blocked", canRun: false };
     return { status: "running", canRun: true };
   }
@@ -93,10 +60,12 @@ function tickOnce(s: FactoryEmpireState): void {
   clock.elapsedTicks += 1;
   clock.tickOfDay += 1;
 
-  // ── 자정: 일자 증가 + 일 임대료 + 설비 유지보수비 ──
+  // ── 자정: 일자 증가 + 시장·경기 갱신 + 일 임대료 + 유지보수비 + 급여 + 이자·법인세·신용도 ──
   if (clock.tickOfDay >= TICKS_PER_DAY) {
     clock.tickOfDay = 0;
     clock.day += 1;
+    // Phase 7: 결정적 시장·경기 갱신 (원자재 시세 · 수요 배율 · 사이클)
+    applyMarketDay(s, clock.day);
     const rent = ECONOMY.rentPerDay;
     charge(s, "rent", rent);
     pushLog(s, "finance", `임대료 일할 부과 (${clock.day - 1}일차 마감)`, -rent);
@@ -113,6 +82,8 @@ function tickOnce(s: FactoryEmpireState): void {
       charge(s, "payroll", payroll);
       pushLog(s, "finance", `직원 급여 ${s.employees.length}명 일일 정산 (${clock.day - 1}일차 마감)`, -payroll);
     }
+    // Phase 7: 일일 대출 이자 납부 · 주간 법인세 정산 · 신용도 변동 · 파산 위험 경고
+    tickFinanceDay(s);
   }
 
   // ── Phase 6: 직원 피로·만족도·효율 갱신 + 매시 상태 판정(휴식·퇴사 위험) ──
@@ -132,14 +103,15 @@ function tickOnce(s: FactoryEmpireState): void {
     }
   }
 
-  // ── 원자재 자동 발주(입고) — 자동 발주 토글이 켜져 있을 때만 ──
+  // ── 원자재 자동 발주(입고) — 자동 발주 토글이 켜져 있을 때만 (Phase 7: 오늘 시세 반영) ──
   if (s.inventory.autoOrder && s.inventory.rawMaterial <= ECONOMY.reorderThreshold) {
     const qty = ECONOMY.deliverySize;
-    const cost = qty * PRODUCT.materialCost;
+    const unitPrice = s.economy.materialPrice;
+    const cost = qty * unitPrice;
     s.inventory.rawMaterial += qty;
     s.production.deliveriesReceived += 1;
     charge(s, "material", cost);
-    pushLog(s, "delivery", `원자재 ${qty}개 자동 입고 — ${formatWon(cost)}`, -cost);
+    pushLog(s, "delivery", `원자재 ${qty}개 자동 입고 — ${formatWon(cost)} (시세 ${formatWon(unitPrice)}/개)`);
   }
 
   // ── 기계 가공 ──
@@ -184,17 +156,22 @@ function tickOnce(s: FactoryEmpireState): void {
     m.unitsDone += 1;
 
     if (getMachineStage(m.kind) === "cut") {
-      s.inventory.rawMaterial -= 1;
+      // Phase 7: 활성 제품별 원자재 투입량 · 가공비
+      const prod = getActiveProduct(s);
+      s.inventory.rawMaterial -= prod.rawPerUnit;
       s.inventory.cutParts += 1;
-      charge(s, "processing", PRODUCT.processingCost);
+      charge(s, "processing", prod.processingCost);
     } else {
       // 2공정: 반제품 → 품질 검사(불량률 판정) → 완제품
+      const prod = getActiveProduct(s);
       s.inventory.cutParts -= 1;
       s.production.inspected += 1;
-      charge(s, "assembly", PRODUCT.assemblyCost);
+      charge(s, "assembly", prod.assemblyCost);
       // Phase 6: 배정 직원 숙련도에 따른 불량률 배율 반영
       const defectRate = wf.count > 0 ? getEffectiveDefectRate(s, m) : getDefectRate(m);
       const isDefect = hash01(clock.elapsedTicks, mi, 2) < defectRate;
+      // Phase 7: 품질 검사 구간 누적 → 구간이 차면 최근 불량률·품질 숙련도로 등급(S/A/B) 재판정
+      recordInspection(s, isDefect);
       if (isDefect) {
         s.production.defects += 1;
         pushLog(
@@ -206,16 +183,22 @@ function tickOnce(s: FactoryEmpireState): void {
         s.inventory.finishedGoods += 1;
         s.production.unitsProduced += 1;
 
-        // 배치 단위 자동 출하·정산
-        while (s.inventory.finishedGoods >= PRODUCT.batchSize) {
-          s.inventory.finishedGoods -= PRODUCT.batchSize;
-          const amount = PRODUCT.batchSize * PRODUCT.unitPrice;
-          s.production.unitsShipped += PRODUCT.batchSize;
+        // 배치 단위 자동 출하·정산 (Phase 7: 제품별 배치·수요 배율·품질 등급 배율 반영)
+        while (s.inventory.finishedGoods >= prod.batchSize) {
+          s.inventory.finishedGoods -= prod.batchSize;
+          const eff = getEffectiveUnitPrice(s, prod.id);
+          const amount = prod.batchSize * eff.unitPrice;
+          s.production.unitsShipped += prod.batchSize;
           s.production.batchesShipped += 1;
           s.production.lastBatchRevenue = amount;
           s.company.totalRevenue += amount;
           s.company.cash += amount;
-          pushLog(s, "shipment", `완제품 ${PRODUCT.batchSize}개 출하 — ${formatWon(amount)} 입금`, amount);
+          pushLog(
+            s,
+            "shipment",
+            `${prod.code} ${prod.batchSize}개 출하 — ${formatWon(amount)} 입금 (품질 ${eff.grade} · 수요 ×${eff.demandMult.toFixed(2)} · 개당 ${formatWon(eff.unitPrice)})`,
+            amount,
+          );
         }
       }
     }
@@ -273,6 +256,8 @@ export function isStateFinite(s: FactoryEmpireState): boolean {
     s.company.expenseBreakdown.power,
     s.company.expenseBreakdown.maintenance,
     s.company.expenseBreakdown.payroll,
+    s.company.expenseBreakdown.interest,
+    s.company.expenseBreakdown.tax,
     s.clock.day,
     s.clock.tickOfDay,
     s.clock.elapsedTicks,
@@ -305,6 +290,24 @@ export function isStateFinite(s: FactoryEmpireState): boolean {
     ...s.employees.flatMap((e) => [e.age, e.salary, e.experience, e.skill, e.efficiency, e.satisfaction, e.fatigue, e.dangerHours, e.hiredDay]),
     ...s.applicants.flatMap((a) => [a.age, a.expectedSalary, a.signingBonus, a.skill, a.experience]),
     s.applicantSeq,
+    // Phase 7: 시장·경기·품질·금융
+    s.economy.cycleStartDay,
+    s.economy.cycleEndDay,
+    s.economy.materialPrice,
+    s.economy.demandMultiplier,
+    s.economy.qWindowInspected,
+    s.economy.qWindowDefects,
+    s.economy.nextTaxDay,
+    s.economy.taxLastRevenue,
+    s.economy.taxLastExpense,
+    s.economy.lastTaxAmount,
+    s.economy.taxSettlements,
+    s.finance.creditScore,
+    s.finance.loanBalance,
+    s.finance.totalBorrowed,
+    s.finance.totalRepaid,
+    s.finance.loanCount,
+    ...Object.values(s.productStock),
   ];
   return nums.every((n) => Number.isFinite(n));
 }

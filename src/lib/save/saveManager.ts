@@ -2,6 +2,7 @@ import type {
   ApplicantState,
   CameraMode,
   DepartmentId,
+  EconomyState,
   EmployeePayType,
   EmployeePersonality,
   EmployeeRank,
@@ -11,15 +12,28 @@ import type {
   EmployeeStatus,
   EventLogEntry,
   FactoryEmpireState,
+  FinanceState,
   GameSpeed,
   GraphicsPreset,
   MachineState,
+  MarketCycle,
   PlaceableKind,
   PlacedObject,
+  ProductId,
+  QualityGrade,
   SettingsState,
   ShadowQuality,
 } from "../sim/types";
-import { TICKS_PER_DAY } from "../sim/constants";
+import { ECONOMY, PRODUCTS, TICKS_PER_DAY } from "../sim/constants";
+import {
+  createInitialEconomy,
+  createInitialFinance,
+  createInitialProductStock,
+  FINANCE,
+  getProduct,
+  MARKET,
+  QUALITY_WINDOW,
+} from "../sim/economy";
 import {
   createInitialApplicants,
   createInitialEmployees,
@@ -121,6 +135,15 @@ export function validateStateObject(raw: unknown): FactoryEmpireState {
     return fail("expenseBreakdown.payroll 오류");
   }
   const payroll = (eb.payroll as number | undefined) ?? 0;
+  // Phase 7: v0.6.0 세이브에는 대출 이자·법인세가 없다 → 0으로 마이그레이션
+  if (eb.interest !== undefined && (!isFiniteNum(eb.interest) || (eb.interest as number) < 0)) {
+    return fail("expenseBreakdown.interest 오류");
+  }
+  if (eb.tax !== undefined && (!isFiniteNum(eb.tax) || (eb.tax as number) < 0)) {
+    return fail("expenseBreakdown.tax 오류");
+  }
+  const interest = (eb.interest as number | undefined) ?? 0;
+  const tax = (eb.tax as number | undefined) ?? 0;
   if (typeof c.foundedDate !== "string") return fail("foundedDate 누락");
 
   // clock
@@ -171,6 +194,9 @@ export function validateStateObject(raw: unknown): FactoryEmpireState {
     if (v !== undefined && (!isFiniteNum(v) || v < 0)) return fail(`production.${k} 오류`);
   }
   if (typeof raw.production.productId !== "string") return fail("production.productId 오류");
+  // Phase 7: 활성 생산품은 카탈로그(HB-100 / HP-200 / HE-300) 중 하나여야 한다
+  if (!getProduct(raw.production.productId)) return fail(`production.productId 알 수 없는 제품: ${String(raw.production.productId).slice(0, 24)}`);
+  const productId = raw.production.productId as ProductId;
   if (!isObj(raw.facilities) || typeof raw.facilities.shutterOpen !== "boolean") return fail("facilities.shutterOpen 오류");
 
   // eventLog
@@ -389,6 +415,135 @@ export function validateStateObject(raw: unknown): FactoryEmpireState {
     applicantSeq = raw.applicantSeq;
   }
 
+  /* ── Phase 7: 시장·경기(economy) · 대출·신용도(finance) · 제품별 재고(productStock) ──
+   * v0.6.0 세이브에는 없다 → 현재 일차의 결정적 시장값 · 신용도 70 · 대출 0 · 재고 0 으로 기본값 보강.
+   * 세금 기준점은 이전 누적 매출·비용으로 잡아(마이그레이션 이전 손익은 과세하지 않음).
+   * 존재하면 항목별 범위·형식을 엄격히 검증(변조 거부)하고 고정 키 순서로 재구성한다. */
+  const clockDay = cl.day as number;
+  const totalRevenueNum = c.totalRevenue as number;
+  const totalExpensesNum = c.totalExpenses as number;
+
+  let economy: EconomyState;
+  if (raw.economy === undefined) {
+    economy = createInitialEconomy(clockDay);
+    economy.taxLastRevenue = totalRevenueNum;
+    economy.taxLastExpense = Math.max(0, totalExpensesNum - tax);
+  } else {
+    if (!isObj(raw.economy)) return fail("economy 형식 오류");
+    const eco = raw.economy;
+    const VALID_CYCLES: MarketCycle[] = ["stable", "boom", "recession"];
+    if (!VALID_CYCLES.includes(eco.cycle as MarketCycle)) return fail("economy.cycle 오류");
+    if (!isFiniteNum(eco.cycleStartDay) || !Number.isInteger(eco.cycleStartDay) || eco.cycleStartDay < 1 || eco.cycleStartDay > 1_000_000) {
+      return fail("economy.cycleStartDay 오류");
+    }
+    if (
+      !isFiniteNum(eco.cycleEndDay) ||
+      !Number.isInteger(eco.cycleEndDay) ||
+      eco.cycleEndDay < eco.cycleStartDay + 2 ||
+      eco.cycleEndDay > eco.cycleStartDay + 4
+    ) {
+      return fail("economy.cycleEndDay 오류 (사이클 길이 3~5일)");
+    }
+    if (!isFiniteNum(eco.materialPrice) || eco.materialPrice < MARKET.materialMin || eco.materialPrice > MARKET.materialMax) {
+      return fail(`economy.materialPrice 오류 (범위 ₩${MARKET.materialMin}~₩${MARKET.materialMax})`);
+    }
+    if (!isFiniteNum(eco.demandMultiplier) || eco.demandMultiplier < MARKET.demandMin || eco.demandMultiplier > MARKET.demandMax) {
+      return fail("economy.demandMultiplier 오류 (범위 0.90~1.15)");
+    }
+    const VALID_GRADES: QualityGrade[] = ["S", "A", "B"];
+    if (!VALID_GRADES.includes(eco.qualityGrade as QualityGrade)) return fail("economy.qualityGrade 오류");
+    if (!isFiniteNum(eco.qWindowInspected) || !Number.isInteger(eco.qWindowInspected) || eco.qWindowInspected < 0 || eco.qWindowInspected >= QUALITY_WINDOW) {
+      return fail("economy.qWindowInspected 오류");
+    }
+    if (!isFiniteNum(eco.qWindowDefects) || !Number.isInteger(eco.qWindowDefects) || eco.qWindowDefects < 0 || eco.qWindowDefects > eco.qWindowInspected) {
+      return fail("economy.qWindowDefects 오류");
+    }
+    if (!isFiniteNum(eco.nextTaxDay) || !Number.isInteger(eco.nextTaxDay) || eco.nextTaxDay < 1 || eco.nextTaxDay > 1_000_000) {
+      return fail("economy.nextTaxDay 오류");
+    }
+    for (const k of ["taxLastRevenue", "taxLastExpense", "lastTaxAmount"] as const) {
+      if (!isFiniteNum(eco[k]) || (eco[k] as number) < 0) return fail(`economy.${k} 오류`);
+    }
+    if (!isFiniteNum(eco.taxSettlements) || !Number.isInteger(eco.taxSettlements) || eco.taxSettlements < 0 || eco.taxSettlements > 1_000_000) {
+      return fail("economy.taxSettlements 오류");
+    }
+    if (typeof eco.bankruptcyWarned !== "boolean") return fail("economy.bankruptcyWarned 오류");
+    economy = {
+      cycle: eco.cycle as MarketCycle,
+      cycleStartDay: eco.cycleStartDay,
+      cycleEndDay: eco.cycleEndDay,
+      materialPrice: eco.materialPrice,
+      demandMultiplier: eco.demandMultiplier,
+      qualityGrade: eco.qualityGrade as QualityGrade,
+      qWindowInspected: eco.qWindowInspected,
+      qWindowDefects: eco.qWindowDefects,
+      nextTaxDay: eco.nextTaxDay,
+      taxLastRevenue: eco.taxLastRevenue as number,
+      taxLastExpense: eco.taxLastExpense as number,
+      lastTaxAmount: eco.lastTaxAmount as number,
+      taxSettlements: eco.taxSettlements,
+      bankruptcyWarned: eco.bankruptcyWarned as boolean,
+    };
+  }
+
+  let finance: FinanceState;
+  if (raw.finance === undefined) {
+    finance = createInitialFinance();
+  } else {
+    if (!isObj(raw.finance)) return fail("finance 형식 오류");
+    const fin = raw.finance;
+    if (!isFiniteNum(fin.creditScore) || fin.creditScore < FINANCE.creditMin || fin.creditScore > FINANCE.creditMax) {
+      return fail("finance.creditScore 오류 (0~100)");
+    }
+    if (!isFiniteNum(fin.loanBalance) || !Number.isInteger(fin.loanBalance) || fin.loanBalance < 0 || fin.loanBalance > FINANCE.maxLoanBalance) {
+      return fail("finance.loanBalance 오류");
+    }
+    if (!isFiniteNum(fin.totalBorrowed) || !Number.isInteger(fin.totalBorrowed) || fin.totalBorrowed < 0 || fin.totalBorrowed > 10_000_000_000) {
+      return fail("finance.totalBorrowed 오류");
+    }
+    if (!isFiniteNum(fin.totalRepaid) || !Number.isInteger(fin.totalRepaid) || fin.totalRepaid < 0 || fin.totalRepaid > fin.totalBorrowed) {
+      return fail("finance.totalRepaid 오류");
+    }
+    if (fin.loanBalance !== fin.totalBorrowed - fin.totalRepaid) {
+      return fail("finance 대출 잔액 불일치 (누적 대출 − 누적 상환 ≠ 잔액)");
+    }
+    if (!isFiniteNum(fin.loanCount) || !Number.isInteger(fin.loanCount) || fin.loanCount < 0 || fin.loanCount > 10_000) {
+      return fail("finance.loanCount 오류");
+    }
+    finance = {
+      creditScore: fin.creditScore,
+      loanBalance: fin.loanBalance,
+      totalBorrowed: fin.totalBorrowed,
+      totalRepaid: fin.totalRepaid,
+      loanCount: fin.loanCount,
+    };
+  }
+
+  let productStock: Record<string, number>;
+  if (raw.productStock === undefined) {
+    productStock = createInitialProductStock();
+  } else {
+    if (!isObj(raw.productStock)) return fail("productStock 형식 오류");
+    for (const k of Object.keys(raw.productStock)) {
+      if (!getProduct(k)) return fail(`productStock 알 수 없는 제품: ${k.slice(0, 24)}`);
+    }
+    const out: Record<string, number> = {};
+    for (const p of PRODUCTS) {
+      const v = raw.productStock[p.id];
+      if (v === undefined) {
+        out[p.id] = 0;
+        continue;
+      }
+      if (!isFiniteNum(v) || !Number.isInteger(v) || v < 0 || v > ECONOMY.finishedCapacity) {
+        return fail(`productStock.${p.id} 오류`);
+      }
+      out[p.id] = v;
+    }
+    // 활성 제품의 재고는 inventory.finishedGoods 에만 둔다 (productStock[활성] 은 항상 0)
+    if (out[productId] !== 0) return fail("productStock 활성 제품 재고 불일치");
+    productStock = out;
+  }
+
   return {
     schema: "factory-empire-state",
     version: 1,
@@ -410,6 +565,8 @@ export function validateStateObject(raw: unknown): FactoryEmpireState {
         power,
         maintenance,
         payroll,
+        interest,
+        tax,
       },
     },
     clock: {
@@ -427,7 +584,7 @@ export function validateStateObject(raw: unknown): FactoryEmpireState {
       autoOrder,
     },
     production: {
-      productId: raw.production.productId,
+      productId,
       unitsProduced: raw.production.unitsProduced as number,
       unitsShipped: raw.production.unitsShipped as number,
       batchesShipped: raw.production.batchesShipped as number,
@@ -448,6 +605,9 @@ export function validateStateObject(raw: unknown): FactoryEmpireState {
     employees,
     applicants,
     applicantSeq,
+    economy,
+    finance,
+    productStock,
   };
 }
 

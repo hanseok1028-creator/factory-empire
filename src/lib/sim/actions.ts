@@ -1,4 +1,3 @@
-import { PRODUCT } from "./constants";
 import { appendLog, cloneState } from "./engine";
 import { formatWon } from "./format";
 import {
@@ -96,12 +95,13 @@ export function upgradeMachine(state: FactoryEmpireState, machineId: string): Ma
   return { ok: true, state: draft, cost, message: msg };
 }
 
-/** Phase 5: 원자재 수동 발주 — 50개 / 100개, 현재 단가(개당 ₩4,500) 반영 */
+/** Phase 5·7: 원자재 수동 발주 — 50개 / 100개, 오늘 시세(개당) 반영 */
 export function buyRawMaterial(state: FactoryEmpireState, qty: number): MachineOpResult {
   if (!Number.isInteger(qty) || qty <= 0) {
     return { ok: false, reason: "발주 수량이 올바르지 않습니다", state };
   }
-  const cost = qty * PRODUCT.materialCost;
+  const unitPrice = state.economy.materialPrice;
+  const cost = qty * unitPrice;
   if (state.company.cash < cost) {
     return { ok: false, reason: `자금이 부족합니다 (발주액 ${formatWon(cost)})`, state };
   }
@@ -110,7 +110,7 @@ export function buyRawMaterial(state: FactoryEmpireState, qty: number): MachineO
   draft.production.deliveriesReceived += 1;
   draft.production.manualOrders += 1;
   charge(draft, "material", cost);
-  const msg = `원자재 ${qty}개 수동 발주 입고 — ${formatWon(cost)} (개당 ${formatWon(PRODUCT.materialCost)})`;
+  const msg = `원자재 ${qty}개 수동 발주 입고 — ${formatWon(cost)} (개당 ${formatWon(unitPrice)} · 오늘 시세)`;
   appendLog(draft, "delivery", msg, -cost);
   return { ok: true, state: draft, cost, message: msg };
 }

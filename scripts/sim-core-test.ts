@@ -112,6 +112,48 @@ import {
   transferEmployee,
   setEmployeeShift,
   applyStaffOp,
+  // Phase 7
+  PRODUCTS,
+  PRODUCT_BY_ID,
+  getProduct,
+  getActiveProduct,
+  getProductUnlock,
+  getEffectiveUnitPrice,
+  getProductMargin,
+  switchProduct,
+  MARKET,
+  CYCLE_META,
+  cycleLengthFor,
+  cycleTypeFor,
+  getCycleAtDay,
+  getMaterialPriceForDay,
+  getDemandMultiplierForDay,
+  getMarketForDay,
+  getMarketSummary,
+  QUALITY_GRADE_MULTIPLIER,
+  QUALITY_GRADE_LABEL,
+  QUALITY_WINDOW,
+  evaluateQualityGrade,
+  getQualityStaffSkill,
+  getQualityDefectAdjustment,
+  recordInspection,
+  FINANCE,
+  LOAN_TIERS,
+  getInterestRate,
+  getCreditLabel,
+  getDailyInterest,
+  isBankruptcyRisk,
+  getLoanOffers,
+  getRepayPlan,
+  takeLoan,
+  repayLoan,
+  applyFinanceOp,
+  getNextTaxDay,
+  settleWeeklyTax,
+  tickFinanceDay,
+  createInitialEconomy,
+  createInitialFinance,
+  createInitialProductStock,
   type FactoryEmpireState,
   type PlaceableKind,
   type Vec3,
@@ -211,7 +253,7 @@ section("1. 초기 기업 데이터 일관성");
   check(md.action?.id === "toggle-machine" && md.statusLabel === "가동 중", "절단기 상세: 상태 '가동 중' + 가동 토글 액션");
   const sh = getFacilityDetail(s, "door-shutter")!;
   check(sh.action?.id === "toggle-shutter" && sh.statusLabel === "닫힘", "셔터 상세: 상태 '닫힘' + 열기 액션");
-  check(ROADMAP.length === 14 && ROADMAP.filter((p) => p.status === "done").length === 6, "14단계 로드맵 · 1~6단계 완료 표기 (Phase 6 완료)");
+  check(ROADMAP.length === 14 && ROADMAP.filter((p) => p.status === "done").length === 7, "14단계 로드맵 · 1~7단계 완료 표기 (Phase 7 완료)");
   check(CAMERA_MODES.length === 3, "카메라 모드 3종 정의");
   const mapStartId = s.machines[0].facilityId;
   check(FACILITIES.some((f) => f.id === mapStartId), "기계 ↔ 시설 카탈로그 연결");
@@ -1283,7 +1325,8 @@ section("8. Phase 6 — 직원 채용·교육·승진·배치·기계 효과·�
       day1.company.cash === INITIAL_CASH + day1.company.totalRevenue - day1.company.totalExpenses,
     "1일 정산 후 총비용 = 세부 합계(인건비 포함) · 현금 불변식",
   );
-  check(day1.eventLog.some((e) => e.message.includes("일일 정산")), "급여 정산 이벤트 로그 기록");
+  const atMidnight = advanceTicks(s0, 3841);
+  check(atMidnight.clock.day === 2 && atMidnight.eventLog.some((e) => e.message.includes("일일 정산")), "급여 정산 이벤트 로그 기록 (자정 직후)");
   check(day1.employees.length === 2 && day1.employees.every((e) => e.dangerHours === 0), "1일 경과 — 자발 퇴사 없음 · 위험 누적 0");
   const monthlyState: FactoryEmpireState = { ...s0, employees: s0.employees.map((e) => (e.id === "emp-2" ? { ...e, payType: "monthly", salary: 3_000_000 } : e)) };
   check(getEmployeeDailyPay(monthlyState.employees[1]) === 100_000 && getDailyPayrollTotal(monthlyState) === 220_000, "월급제 일 정산 = 월급 ÷ 30 (₩3,000,000 → ₩100,000/일)");
@@ -1355,6 +1398,464 @@ section("8. Phase 6 — 직원 채용·교육·승진·배치·기계 효과·�
     demoValid = false;
   }
   check(demoValid, "철거 후 세이브 검증 통과 (존재하지 않는 기계 배정 없음)");
+}
+
+/* ────────────────────────── 9. Phase 7 — 다품종·품질 등급·시장/경기·대출/신용도·법인세·마이그레이션 ────────────────────────── */
+{
+  const s0 = createInitialState();
+  const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
+
+  // 9-1. 초기 시장·품질·재무 기본값
+  check(
+    s0.economy.cycle === "stable" && s0.economy.materialPrice === 4_500 && s0.economy.demandMultiplier === 1 && s0.economy.qualityGrade === "A",
+    "초기 시장: 1일차 안정(cycle 1~3일) · 원자재 ₩4,500 · 수요 ×1.00 · 품질 A",
+  );
+  check(
+    s0.economy.cycleStartDay === 1 && s0.economy.cycleEndDay === 3 && s0.economy.nextTaxDay === 8 && s0.economy.qWindowInspected === 0 && s0.economy.bankruptcyWarned === false,
+    "초기 경제 상태: 사이클 1~3일 · 첫 법인세 8일차 · 품질 구간 0 · 파산 경고 해제",
+  );
+  check(
+    s0.finance.creditScore === 70 && s0.finance.loanBalance === 0 && s0.finance.totalBorrowed === 0 && s0.finance.totalRepaid === 0 && s0.finance.loanCount === 0,
+    "초기 재무: 신용도 70 · 대출 0 · 누적 대출/상환 0",
+  );
+  check(s0.company.expenseBreakdown.interest === 0 && s0.company.expenseBreakdown.tax === 0, "초기 expenseBreakdown.interest·tax = 0");
+  check(
+    s0.productStock["hb-100"] === 0 && s0.productStock["hp-200"] === 0 && s0.productStock["he-300"] === 0,
+    "초기 제품별 보관 재고 0 (hb-100 / hp-200 / he-300)",
+  );
+  check(getInterestRate(70) === 5.7 && getInterestRate(100) === 4.5 && getInterestRate(0) === 8.5 && getInterestRate(40) === 6.9, "신용도별 연이율: 100→4.5% · 70→5.7% · 40→6.9% · 0→8.5%");
+  const mg0 = getProductMargin(s0);
+  check(
+    mg0.productId === "hb-100" && mg0.unitPrice === 15_000 && mg0.materialCost === 4_500 && mg0.processingCost === 1_500 && mg0.assemblyCost === 3_000 && mg0.unitCost === 9_000 && mg0.margin === 6_000 && approx(mg0.rate, 0.4),
+    "HB-100 개당 마진: ₩15,000 − (자재 ₩4,500 + 가공 ₩1,500 + 조립 ₩3,000) = ₩6,000 (40%)",
+  );
+
+  // 9-2. 제품 카탈로그 3종
+  check(
+    PRODUCTS.length === 3 && PRODUCTS.map((p) => p.code).join(",") === "HB-100,HP-200,HE-300",
+    "생산 가능 제품 3종: HB-100 · HP-200 유압 하우징 · HE-300 정밀 모듈",
+  );
+  check(
+    PRODUCTS[0].unitPrice === 15_000 && PRODUCTS[1].unitPrice === 34_000 && PRODUCTS[2].unitPrice === 62_000 && PRODUCTS[0].batchSize === 5 && PRODUCTS[1].batchSize === 4 && PRODUCTS[2].batchSize === 3,
+    "제품별 판매가(₩15,000 / ₩34,000 / ₩62,000) · 배치(5 / 4 / 3개)",
+  );
+  check(
+    PRODUCTS[0].rawPerUnit === 1 && PRODUCTS[1].rawPerUnit === 2 && PRODUCTS[2].rawPerUnit === 3,
+    "제품별 원자재 투입량: HB-100 1개 · HP-200 2개 · HE-300 3개",
+  );
+  const mgHp = getProductMargin(s0, "hp-200");
+  const mgHe = getProductMargin(s0, "he-300");
+  check(
+    mgHp.unitCost === 19_000 && mgHp.margin === 15_000 && mgHe.unitCost === 31_000 && mgHe.margin === 31_000,
+    "제품별 개별 마진: HP-200 원가 ₩19,000·마진 ₩15,000 / HE-300 원가 ₩31,000·마진 ₩31,000",
+  );
+  check(getProduct("zz-999") === undefined && getActiveProduct(s0).id === "hb-100", "미존재 제품 → undefined · 기본 활성 제품 HB-100");
+
+  // 9-3. 제품 해금 조건 & 생산품 전환 (재고 교체)
+  check(
+    !getProductUnlock(s0, "hp-200").unlocked && getProductUnlock(s0, "hp-200").reason!.includes("프레스") && !getProductUnlock(s0, "he-300").unlocked && getProductUnlock(s0, "he-300").reason!.includes("포장기"),
+    "해금 전: HP-200 '프레스 또는 CNC 가공기 설치 필요' · HE-300 '자동 포장기 설치 필요'",
+  );
+  check(!switchProduct(s0, "hp-200").ok && !switchProduct(s0, "he-300").ok, "설비 없는 상태에서 HP-200·HE-300 전환 거부");
+  check(getProductUnlock(s0, "hb-100").unlocked === true && !switchProduct(s0, "hb-100").ok, "HB-100은 기본 해금 · 이미 생산 중이면 전환 거부");
+  check(!switchProduct(s0, "nope" as never).ok, "없는 제품 id 전환 거부");
+
+  const pressPos = findInitialPlacement(s0, "press")!;
+  const placedPress = placeStructure(s0, "press", pressPos.x, pressPos.z, 0);
+  check(placedPress.ok, `프레스 설치 (${pressPos.x}m, ${pressPos.z}m)`);
+  const stPress = placedPress.state;
+  check(getProductUnlock(stPress, "hp-200").unlocked === true && getProductUnlock(stPress, "he-300").unlocked === false, "프레스 설치 후: HP-200 해금 · HE-300은 여전히 잠김");
+  const sw = switchProduct(stPress, "hp-200");
+  check(
+    sw.ok && sw.state.production.productId === "hp-200" && sw.state.productStock["hb-100"] === 3 && sw.state.inventory.finishedGoods === 0 && sw.state.productStock["hp-200"] === 0,
+    "HB-100 → HP-200 전환: 완제품 3개는 hb-100 보관 재고로 이동 · 활성 재고 0",
+  );
+  check(sw.state.eventLog[0].message.includes("생산품 전환") && sw.state.eventLog[0].message.includes("HP-200"), "생산품 전환 이벤트 로그 기록");
+  const swBack = switchProduct(sw.state, "hb-100");
+  check(swBack.ok && swBack.state.production.productId === "hb-100" && swBack.state.inventory.finishedGoods === 3 && swBack.state.productStock["hb-100"] === 0, "HP-200 → HB-100 복귀: 보관 재고 3개 복원");
+
+  const packPos = findInitialPlacement(stPress, "packager")!;
+  const placedPack = placeStructure(stPress, "packager", packPos.x, packPos.z, 0);
+  check(placedPack.ok && getProductUnlock(placedPack.state, "he-300").unlocked === true, `자동 포장기 설치 (${packPos.x}m, ${packPos.z}m) → HE-300 해금`);
+
+  // 9-4. 제품별 생산: 원자재 투입량·배치·매출 (HP-200: 자재 2개/개 · 배치 4 · ₩34,000)
+  const cutSum = (st: FactoryEmpireState) => st.machines.filter((m) => getMachineStage(m.kind) === "cut").reduce((n, m) => n + m.unitsDone, 0);
+  const asmSum = (st: FactoryEmpireState) => st.machines.filter((m) => getMachineStage(m.kind) === "assemble").reduce((n, m) => n + m.unitsDone, 0);
+  const hpBase: FactoryEmpireState = {
+    ...switchProduct(placedPack.state, "hp-200").state,
+    inventory: { ...sw.state.inventory, rawMaterial: 300, autoOrder: false, cutParts: 12, finishedGoods: 0 },
+  };
+  const hpRun = advanceTicks(hpBase, 480);
+  check(
+    cutSum(hpRun) > 0 && 300 - 2 * cutSum(hpRun) === hpRun.inventory.rawMaterial,
+    `HP-200 생산: 1공정 ${cutSum(hpRun)}개 → 원자재 300 − 2×${cutSum(hpRun)} = ${hpRun.inventory.rawMaterial}개`,
+  );
+  check(
+    hpRun.production.batchesShipped > 0 && hpRun.production.unitsShipped % 4 === 0 && hpRun.company.totalRevenue === hpRun.production.batchesShipped * 4 * 34_000,
+    `HP-200 출하: ${hpRun.production.batchesShipped}배치 × 4개 × ₩34,000 = ₩${hpRun.company.totalRevenue.toLocaleString()}`,
+  );
+  check(
+    hpRun.company.expenseBreakdown.processing === cutSum(hpRun) * PRODUCTS[1].processingCost && hpRun.company.expenseBreakdown.assembly === asmSum(hpRun) * PRODUCTS[1].assemblyCost,
+    "HP-200 가공비·조립비: 제품별 단가(₩3,600 / ₩6,400)로 계산",
+  );
+
+  // HE-300: 자재 3개/개 · 배치 3 · ₩62,000
+  const heBase: FactoryEmpireState = {
+    ...switchProduct(placedPack.state, "he-300").state,
+    inventory: { ...placedPack.state.inventory, rawMaterial: 400, autoOrder: false, cutParts: 12, finishedGoods: 0 },
+  };
+  const heRun = advanceTicks(heBase, 480);
+  check(400 - 3 * cutSum(heRun) === heRun.inventory.rawMaterial && cutSum(heRun) > 0, `HE-300 생산: 1공정 ${cutSum(heRun)}개 → 원자재 3개씩 소모 (잔여 ${heRun.inventory.rawMaterial}개)`);
+  check(
+    heRun.production.batchesShipped > 0 && heRun.production.unitsShipped % 3 === 0 && heRun.company.totalRevenue === heRun.production.batchesShipped * 3 * 62_000,
+    `HE-300 출하: ${heRun.production.batchesShipped}배치 × 3개 × ₩62,000 = ₩${heRun.company.totalRevenue.toLocaleString()}`,
+  );
+  check(
+    heRun.company.expenseBreakdown.processing === cutSum(heRun) * PRODUCTS[2].processingCost && heRun.company.expenseBreakdown.assembly === asmSum(heRun) * PRODUCTS[2].assemblyCost,
+    "HE-300 가공비·조립비: 제품별 단가(₩6,200 / ₩11,300)로 계산",
+  );
+  check(heRun.company.cash === INITIAL_CASH + heRun.company.totalRevenue - heRun.company.totalExpenses, "제품 전환·생산 후에도 현금 불변식 유지");
+
+  // 9-5. 품질 등급 판정 (순수 함수 · 최근 불량률 + 품질검사 숙련도)
+  check(
+    evaluateQualityGrade(0, 100, 0) === "S" && evaluateQualityGrade(3, 100, 0) === "A" && evaluateQualityGrade(5, 100, 0) === "B" && evaluateQualityGrade(4, 100, 0) === "A",
+    "품질 등급 판정(숙련도 0): 불량률 0%→S · 3%→A · 4%→A · 5%→B",
+  );
+  check(
+    evaluateQualityGrade(5, 100, 100) === "A" && evaluateQualityGrade(2, 100, 100) === "S" && evaluateQualityGrade(9, 100, 100) === "A",
+    "품질 숙련도 100 보정(×0.5): 5%→2.5% A · 2%→1% S · 9%→4.5% A",
+  );
+  check(
+    approx(getQualityDefectAdjustment(0), 1) && approx(getQualityDefectAdjustment(50), 0.75) && approx(getQualityDefectAdjustment(100), 0.5) && approx(getQualityStaffSkill(s0), 50),
+    "품질 숙련도 보정 계수 1.0 → 0.75(50) → 0.5(100) · 초기 품질검사 직원 숙련도 50",
+  );
+  check(QUALITY_GRADE_MULTIPLIER.S === 1.12 && QUALITY_GRADE_MULTIPLIER.A === 1.0 && QUALITY_GRADE_MULTIPLIER.B === 0.92, "품질 등급 단가 배율: S +12% · A +0% · B −8%");
+  const nearWin: FactoryEmpireState = { ...s0, economy: { ...s0.economy, qWindowInspected: 99, qWindowDefects: 0, qualityGrade: "A" } };
+  const recS = recordInspection(nearWin, false);
+  check(
+    recS.evaluated && recS.grade === "S" && recS.changed === true && nearWin.economy.qualityGrade === "S" && nearWin.economy.qWindowInspected === 0 && nearWin.economy.qWindowDefects === 0,
+    "검사 구간 100개 완료(불량 0) → S등급 재판정 · 구간 초기화",
+  );
+  check(nearWin.eventLog[0].message.includes("품질 등급 A → S") && nearWin.eventLog[0].message.includes("+12%"), "품질 등급 상승 이벤트 로그 기록");
+  const nearWinBad: FactoryEmpireState = { ...s0, economy: { ...s0.economy, qWindowInspected: 99, qWindowDefects: 20, qualityGrade: "A" } };
+  const recB = recordInspection(nearWinBad, true);
+  check(recB.evaluated && recB.grade === "B" && nearWinBad.economy.qualityGrade === "B", "검사 구간 불량 21/100(21% × 0.75 = 15.8%) → B등급");
+  const notYet: FactoryEmpireState = { ...s0, economy: { ...s0.economy, qWindowInspected: 40, qWindowDefects: 1 } };
+  const recN = recordInspection(notYet, false);
+  check(!recN.evaluated && notYet.economy.qWindowInspected === 41 && notYet.economy.qWindowDefects === 1 && notYet.economy.qualityGrade === "A", "구간 미완료(41/100): 등급 유지 · 카운터만 누적");
+
+  // 9-6. 품질 등급이 실제 출하 단가에 반영
+  const sGradeS: FactoryEmpireState = { ...s0, economy: { ...s0.economy, qualityGrade: "S" } };
+  const sGradeB: FactoryEmpireState = { ...s0, economy: { ...s0.economy, qualityGrade: "B" } };
+  check(
+    getEffectiveUnitPrice(sGradeS).unitPrice === 16_800 && getEffectiveUnitPrice(sGradeB).unitPrice === 13_800 && getEffectiveUnitPrice(s0).unitPrice === 15_000,
+    "적용 단가: S ₩16,800 (+12%) · A ₩15,000 · B ₩13,800 (−8%)",
+  );
+  const run60S = advanceTicks(sGradeS, 60);
+  const run60B = advanceTicks(sGradeB, 60);
+  check(
+    run60S.production.batchesShipped === 1 && run60S.company.totalRevenue === 84_000 && run60S.eventLog[0].amount === 84_000 && run60S.eventLog[0].message.includes("품질 S"),
+    "S등급 출하: 배치 5개 × ₩16,800 = ₩84,000 입금 (로그에 품질 S)",
+  );
+  check(run60B.production.batchesShipped === 1 && run60B.company.totalRevenue === 69_000 && run60B.eventLog[0].amount === 69_000, "B등급 출하: 배치 5개 × ₩13,800 = ₩69,000 입금");
+  const run60A = advanceTicks(s0, 60);
+  check(run60A.company.totalRevenue === 75_000, "A등급(기본) 출하: 배치 5개 × ₩15,000 = ₩75,000");
+
+  // 9-7. 시장 가격 변동 · 경기 사이클 (결정적 시드 · 3/5일 주기)
+  const day2 = getMarketForDay(2);
+  check(day2.materialPrice !== 4_500 && day2.demandMultiplier !== 1, `2일차 시세·수요 변동: ₩${day2.materialPrice} · ×${day2.demandMultiplier}`);
+  check(JSON.stringify(getMarketForDay(17)) === JSON.stringify(getMarketForDay(17)) && JSON.stringify(getMarketForDay(40)) === JSON.stringify(getMarketForDay(40)), "결정적 시드: 같은 일차 → 항상 같은 시세·수요·사이클");
+  let rangeOk = true;
+  let cycleOk = true;
+  let continuityOk = true;
+  let sawBoom = false;
+  let sawRecession = false;
+  let sawStable = false;
+  for (let d = 1; d <= 90; d++) {
+    const m = getMarketForDay(d);
+    if (m.materialPrice < 3_800 || m.materialPrice > 5_400 || m.materialPrice % 10 !== 0) rangeOk = false;
+    if (m.demandMultiplier < 0.9 - 1e-9 || m.demandMultiplier > 1.15 + 1e-9) rangeOk = false;
+    if (m.cycleEndDay < d || m.cycleStartDay > d) cycleOk = false;
+  }
+  let cur = 1;
+  let guard = 0;
+  while (cur <= 90 && guard < 200) {
+    const info = getCycleAtDay(cur);
+    const len = info.endDay - info.startDay + 1;
+    if (info.startDay !== cur) continuityOk = false;
+    if (len !== 3 && len !== 5) cycleOk = false;
+    if (info.endDay > 90) break;
+    if (info.cycle === "boom") sawBoom = true;
+    if (info.cycle === "recession") sawRecession = true;
+    if (info.cycle === "stable") sawStable = true;
+    cur = info.endDay + 1;
+    guard += 1;
+  }
+  check(rangeOk, "90일 시세 ₩3,800~₩5,400(10원 단위) · 수요 배율 ×0.90~×1.15 범위 유지");
+  check(cycleOk && continuityOk, "경기 사이클: 3일 또는 5일 주기 · 빈틈없이 이어짐");
+  check(sawStable && sawBoom && sawRecession, "90일 안에 안정·호황·침체 사이클이 모두 등장");
+  check(CYCLE_META.boom.demandBase > 1 && CYCLE_META.recession.demandBase < 1 && CYCLE_META.boom.materialFactor > 1 && CYCLE_META.recession.materialFactor < 1, "호황: 수요·시세 ↑ / 침체: 수요·시세 ↓ / 안정: 기준");
+
+  // 자정 시장 갱신 + 자동 발주가 오늘 시세로 결제
+  const nearMid: FactoryEmpireState = { ...s0, clock: { ...s0.clock, tickOfDay: 5759 }, inventory: { ...s0.inventory, rawMaterial: 10, autoOrder: true } };
+  const day2State = advanceTicks(nearMid, 1);
+  check(
+    day2State.clock.day === 2 && day2State.economy.materialPrice === day2.materialPrice && day2State.economy.demandMultiplier === day2.demandMultiplier && day2State.economy.cycle === day2.cycle,
+    `자정 갱신: 2일차 시세 ₩${day2.materialPrice} · 수요 ×${day2.demandMultiplier} · 경기 ${day2.cycle}`,
+  );
+  check(
+    day2State.company.expenseBreakdown.material === 100 * day2.materialPrice && day2State.inventory.rawMaterial === 110 && day2State.eventLog.some((e) => e.message.includes("자동 입고") && e.message.includes("시세")),
+    `자동 발주 100개: 2일차 시세 ₩${day2.materialPrice} × 100 = ₩${(100 * day2.materialPrice).toLocaleString()} 결제`,
+  );
+  const marketHi: FactoryEmpireState = { ...s0, economy: { ...s0.economy, materialPrice: 5_200, demandMultiplier: 1.12 } };
+  const buyHi = buyRawMaterial({ ...marketHi, inventory: { ...marketHi.inventory, rawMaterial: 0, autoOrder: false } }, 50);
+  check(buyHi.ok && buyHi.cost === 260_000 && buyHi.state.company.expenseBreakdown.material === 260_000, "수동 발주 50개: 오늘 시세 ₩5,200 × 50 = ₩260,000");
+  const shipHi = advanceTicks(marketHi, 60);
+  check(shipHi.company.totalRevenue === 5 * Math.round(15_000 * 1.12) && shipHi.eventLog[0].amount === 84_000, "수요 ×1.12 출하: 개당 ₩16,800 × 5 = ₩84,000");
+  const recvDet = getFacilityDetail(marketHi, "zone-receiving")!;
+  check(!!recvDet.procurement && recvDet.procurement.unitPrice === 5_200 && recvDet.procurement.buy50.cost === 260_000, "입고 존 상세: 시세 ₩5,200 반영 (50개 ₩260,000)");
+
+  // 9-8. 은행 대출 실행 · 상환 · 신용도
+  const loan10 = takeLoan(s0, 10_000_000);
+  check(
+    loan10.ok && loan10.state.company.cash === 60_000_000 && loan10.state.finance.loanBalance === 10_000_000 && loan10.state.finance.totalBorrowed === 10_000_000 && loan10.state.finance.loanCount === 1,
+    "대출 실행 ₩1,000만: 자금 5,000만→6,000만 · 잔액/누적 ₩1,000만",
+  );
+  check(loan10.state.finance.creditScore === 68 && loan10.state.eventLog[0].amount === 10_000_000 && loan10.state.eventLog[0].message.includes("대출 실행"), "대출 실행: 신용도 70→68 (−0.2/₩100만) · 로그 +₩1,000만");
+  const loan25 = takeLoan(s0, 25_000_000);
+  const loan50 = takeLoan(s0, 50_000_000);
+  check(loan25.ok && loan25.state.finance.creditScore === 65 && loan50.ok && loan50.state.finance.creditScore === 60, "대출 실행: ₩2,500만 → 신용도 65 · ₩5,000만 → 신용도 60");
+  check(!takeLoan(s0, 12_345_678).ok, "지원하지 않는 대출 금액 거부");
+  check(!takeLoan({ ...s0, finance: { ...s0.finance, creditScore: 59 } }, 50_000_000).ok, "신용도 59 < 60 → ₩5,000만 대출 거부");
+  check(!takeLoan({ ...s0, finance: { ...s0.finance, creditScore: 39 } }, 25_000_000).ok && !takeLoan({ ...s0, finance: { ...s0.finance, creditScore: 19 } }, 10_000_000).ok, "신용도 39 → ₩2,500만 거부 · 신용도 19 → ₩1,000만 거부");
+  const atCap = takeLoan(loan50.state, 25_000_000);
+  check(atCap.ok && atCap.state.finance.loanBalance === 75_000_000, "잔액 5,000만 + 2,500만 = 7,500만 (한도 8,000만 이내) 실행");
+  check(!takeLoan(atCap.state, 10_000_000).ok && atCap.state.finance.loanBalance === 75_000_000, "한도 초과(7,500만 + 1,000만 > 8,000만) 거부");
+
+  const rep1 = repayLoan(loan10.state, 1_000_000);
+  check(
+    rep1.ok && rep1.state.company.cash === 59_000_000 && rep1.state.finance.loanBalance === 9_000_000 && rep1.state.finance.totalRepaid === 1_000_000 && rep1.state.company.totalExpenses === 0,
+    "부분 상환 ₩100만: 자금 6,000만→5,900만 · 잔액 900만 · 비용(손익) 불변",
+  );
+  check(rep1.state.finance.creditScore === 68.5 && rep1.state.eventLog[0].amount === -1_000_000 && rep1.state.eventLog[0].message.includes("상환"), "부분 상환: 신용도 68→68.5 (+0.5/₩100만) · 로그 −₩100만");
+  const repFull = repayLoan(rep1.state, "full");
+  check(
+    repFull.ok && repFull.state.finance.loanBalance === 0 && repFull.state.finance.totalRepaid === 10_000_000 && repFull.state.company.cash === 50_000_000 && repFull.state.finance.creditScore === 73,
+    "전액 상환: 잔액 0 · 누적 상환 ₩1,000만 · 자금 5,000만 복귀 · 신용도 68.5→73 (+4.5)",
+  );
+  check(!repayLoan(repFull.state, 1_000_000).ok, "잔액 0에서 상환 거부");
+  check(!repayLoan({ ...loan10.state, company: { ...loan10.state.company, cash: 100 } }, 1_000_000).ok, "자금 부족 시 상환 거부");
+  const dispFin = applyFinanceOp(s0, { type: "take-loan", amount: 10_000_000 });
+  const dispFin2 = applyFinanceOp(dispFin.state, { type: "repay-loan", amount: "full" });
+  check(dispFin.ok && dispFin2.ok && dispFin2.state.finance.loanBalance === 0, "applyFinanceOp 디스패처: 대출 실행 → 전액 상환");
+  const offers = getLoanOffers(loan10.state);
+  check(offers.length === 3 && offers[0].enabled && offers[0].rate === 5.8 && offers[0].dailyInterest === Math.round((10_000_000 * 0.058) / 365), "대출 상품 3종 · 현재 신용도 기준 연이율·일 이자 표시");
+  const plan0 = getRepayPlan(s0);
+  check(plan0.balance === 0 && !plan0.partialEnabled && !plan0.fullEnabled && plan0.partialReason !== undefined, "대출 없음: 부분/전액 상환 비활성 + 사유");
+
+  // 9-9. 일일 대출 이자 자동 납부 · 신용도 변동 · 현금 불변식(재무 포함)
+  const expectDaily = Math.round((25_000_000 * (getInterestRate(65) / 100)) / 365);
+  check(getDailyInterest(loan25.state) === expectDaily && expectDaily === 4_041, `일일 이자 = ₩2,500만 × 5.9% ÷ 365 = ₩${expectDaily.toLocaleString()}`);
+  check(getDailyInterest(s0) === 0, "대출 없으면 일일 이자 0");
+  const loanMid = advanceTicks(loan25.state, 3840);
+  check(loanMid.clock.day === 2 && loanMid.company.expenseBreakdown.interest === expectDaily, `자정 이자 자동 납부: expenseBreakdown.interest = ₩${loanMid.company.expenseBreakdown.interest.toLocaleString()}`);
+  check(loanMid.eventLog.some((e) => e.message.includes("대출 이자 일일 납부")), "이자 납부 이벤트 로그 기록");
+  check(loanMid.finance.creditScore === 65.2, "정상 이자 납부 1일 → 신용도 65 → 65.2 (+0.2)");
+  check(
+    loanMid.company.cash === INITIAL_CASH + loanMid.company.totalRevenue - loanMid.company.totalExpenses + loanMid.finance.totalBorrowed - loanMid.finance.totalRepaid,
+    "현금 불변식(재무 포함): 현금 = 초기 + 매출 − 비용 + 대출 실행 − 원금 상환",
+  );
+  const overdueState: FactoryEmpireState = {
+    ...loan25.state,
+    machines: loan25.state.machines.map((m) => ({ ...m, enabled: false })),
+    company: { ...loan25.state.company, cash: 1_000 },
+  };
+  const overdueMid = advanceTicks(overdueState, 3840);
+  check(
+    overdueMid.clock.day === 2 && overdueMid.company.cash < 0 && overdueMid.finance.creditScore === 62.5 && overdueMid.eventLog.some((e) => e.message.includes("연체 위험")),
+    "자정 자금 마이너스(연체): 신용도 65 → 62.5 (−2.5) · 연체 위험 로그",
+  );
+  const noLoanIdle: FactoryEmpireState = { ...s0, machines: s0.machines.map((m) => ({ ...m, enabled: false })) };
+  check(advanceTicks(noLoanIdle, 3840).finance.creditScore === 70.1, "무대출 정상 운영 1일 → 신용도 70 → 70.1 (+0.1 회복)");
+
+  // 9-10. 주간 법인세 정산 (7일마다 · 간이 세율 10% · 흑자만)
+  check(getNextTaxDay(1) === 8 && getNextTaxDay(7) === 8 && getNextTaxDay(8) === 15 && getNextTaxDay(9) === 15 && getNextTaxDay(15) === 22, "다음 법인세 정산일: 1·7→8일 · 8·9→15일 · 15→22일");
+  const toDay8 = 3840 + 6 * 5760;
+  const day8 = advanceTicks(s0, toDay8);
+  const tax8 = day8.company.expenseBreakdown.tax;
+  // 자정 법인세 정산 직후 같은 틱에서 00:00 관리·전기료(₩4,000)가 부과되므로 그만큼은 정산 시점 비용에서 제외
+  const expectedTax8 = Math.round((day8.company.totalRevenue - (day8.company.totalExpenses - tax8 - ECONOMY.utilitiesPerHour)) * 0.1);
+  check(day8.clock.day === 8 && day8.economy.taxSettlements === 1 && day8.economy.nextTaxDay === 15, "8일차 자정 첫 주간 법인세 정산 · 다음 정산 15일차");
+  check(tax8 > 0 && tax8 === expectedTax8 && day8.economy.lastTaxAmount === tax8, `법인세 = 주간 과세표준 × 10% = ₩${tax8.toLocaleString()}`);
+  const taxManualBase: FactoryEmpireState = {
+    ...s0,
+    company: { ...s0.company, expenseBreakdown: { ...s0.company.expenseBreakdown }, totalRevenue: 10_000_000, totalExpenses: 4_000_000, cash: 50_000_000 },
+    economy: { ...s0.economy, taxLastRevenue: 0, taxLastExpense: 0, nextTaxDay: 2 },
+    clock: { ...s0.clock, day: 2 },
+  };
+  const t1 = clone(taxManualBase);
+  const manualTax1 = settleWeeklyTax(t1);
+  check(
+    manualTax1 === 600_000 && t1.company.expenseBreakdown.tax === 600_000 && t1.company.totalExpenses === 4_600_000 && t1.company.cash === 49_400_000 && t1.economy.nextTaxDay === 8 && t1.economy.taxLastRevenue === 10_000_000 && t1.economy.taxLastExpense === 4_000_000 && t1.economy.taxSettlements === 1,
+    "법인세 직접 정산: (매출 ₩1,000만 − 비용 ₩400만) × 10% = ₩600,000 · 총비용/현금 반영 · 다음 정산 8일차",
+  );
+  const t2 = clone(t1);
+  t2.clock = { ...t2.clock, day: 15 };
+  t2.company = { ...t2.company, totalRevenue: 12_000_000, totalExpenses: 5_600_000 };
+  const manualTax2 = settleWeeklyTax(t2);
+  check(manualTax2 === 100_000 && t2.economy.taxSettlements === 2 && t2.economy.taxLastRevenue === 12_000_000 && t2.economy.taxLastExpense === 5_000_000 && t2.economy.nextTaxDay === 22, "2차 정산: 증분 손익 (매출 +₩200만 − 비용 +₩100만) × 10% = ₩100,000");
+  check(s0.company.expenseBreakdown.tax === 0 && s0.economy.taxSettlements === 0, "직접 정산 테스트가 초기 상태(s0)를 오염시키지 않음");
+  check(day8.eventLog.some((e) => e.message.includes("주간 법인세 정산")) || day8.eventLog[0].message.includes("법인세"), "법인세 정산 이벤트 로그 기록");
+  check(
+    day8.company.cash === INITIAL_CASH + day8.company.totalRevenue - day8.company.totalExpenses && approx(day8.company.totalExpenses, getFinanceSummary(day8).rows.reduce((a, r) => a + r.amount, 0), 1e-6),
+    "법인세 포함 총비용 = 세부 합계 · 현금 불변식 유지",
+  );
+  const lossState: FactoryEmpireState = {
+    ...s0,
+    clock: { ...s0.clock, tickOfDay: 5759 },
+    economy: { ...s0.economy, nextTaxDay: 2 },
+    machines: s0.machines.map((m) => ({ ...m, enabled: false })),
+  };
+  const lossMid = advanceTicks(lossState, 1);
+  check(lossMid.company.expenseBreakdown.tax === 0 && lossMid.economy.taxSettlements === 1 && lossMid.economy.lastTaxAmount === 0 && lossMid.eventLog[0].message.includes("법인세"), "결손 주간: 법인세 0원 · 정산 기록만 남김");
+  const taxDay2 = advanceTicks({ ...s0, economy: { ...s0.economy, nextTaxDay: 2 } }, 3840);
+  check(taxDay2.economy.taxSettlements === 1 && taxDay2.company.expenseBreakdown.tax > 0, "흑자 주간 1회 정산: 법인세 > 0 · taxSettlements 1");
+
+  // 9-11. 파산 위험 경고 (강제 게임오버 없음)
+  check(isBankruptcyRisk({ company: { cash: -5_000_000 } } as FactoryEmpireState) && isBankruptcyRisk({ company: { cash: -6_000_000 } } as FactoryEmpireState) && !isBankruptcyRisk({ company: { cash: -4_999_999 } } as FactoryEmpireState) && !isBankruptcyRisk(s0), "파산 위험 조건: 자금 ≤ −₩5,000,000");
+  const dead: FactoryEmpireState = {
+    ...s0,
+    machines: s0.machines.map((m) => ({ ...m, enabled: false })),
+    company: { ...s0.company, cash: -6_000_000 },
+  };
+  const deadMid = advanceTicks(dead, 3840);
+  check(
+    deadMid.clock.day === 2 && deadMid.economy.bankruptcyWarned === true && deadMid.eventLog.some((e) => e.message.includes("파산 위험")) && deadMid.company.cash <= -5_000_000,
+    "자금 −₩5,000,000 이하 자정 → 파산 위험 경고 로그 1회 · 게임은 계속 진행",
+  );
+  check(isBankruptcyRisk(deadMid) && deadMid.machines.length === 2 && deadMid.clock.day === 2, "파산 위험 상태에서도 강제 종료 없음 · 경고 배지 조건 유지");
+  check(deadMid.finance.creditScore === 68.5, "무대출 + 자금 마이너스 1일 → 신용도 70 → 68.5 (−1.5)");
+  const recovered: FactoryEmpireState = { ...deadMid, company: { ...deadMid.company, cash: 2_000_000, totalRevenue: 10_000_000 } };
+  const recMid = advanceTicks({ ...recovered, clock: { ...recovered.clock, tickOfDay: 5759 }, machines: recovered.machines.map((m) => ({ ...m, enabled: false })) }, 1);
+  check(recMid.economy.bankruptcyWarned === false, "자금이 기준 위로 회복되면 파산 경고 상태 해제");
+
+  // 9-12. 현금 흐름표 (getFinanceSummary) — 영업 + 재무 = 순현금흐름 · 기초 + 순현금흐름 = 기말
+  const finLoan = getFinanceSummary(loan10.state);
+  check(
+    finLoan.financing.borrowed === 10_000_000 && finLoan.financing.repaid === 0 && finLoan.netCashFlow === finLoan.profit + 10_000_000 && finLoan.cashBalanced && finLoan.closingCash === loan10.state.company.cash && finLoan.openingCash === INITIAL_CASH,
+    "현금 흐름표(대출 직후): 영업이익 + 대출 실행 ₩1,000만 = 순현금흐름 · 기초+순현금흐름=기말 ✓",
+  );
+  const finRep = getFinanceSummary(repFull.state);
+  check(
+    finRep.financing.borrowed === 10_000_000 && finRep.financing.repaid === 10_000_000 && finRep.financing.net === 0 && finRep.cashBalanced && finRep.closingCash === 50_000_000,
+    "현금 흐름표(전액 상환 후): 대출 ₩1,000만 · 상환 ₩1,000만 → 재무 순 0 · 현금 불변식 ✓",
+  );
+  check(finLoan.rows.some((r) => r.key === "interest" && r.label.includes("이자")) && finLoan.rows.some((r) => r.key === "tax" && r.label.includes("법인세")), "손익표 비용 항목에 대출 이자·법인세 포함");
+  const finMid = getFinanceSummary(loanMid);
+  check(finMid.rows.find((r) => r.key === "interest")!.amount === expectDaily && finMid.cashBalanced && finMid.rows.reduce((a, r) => a + r.amount, 0) === loanMid.company.totalExpenses, "이자 납부 후 손익표: 이자 행 = 실제 납부액 · 합계 = 총비용");
+
+  // 9-13. v0.6.0 세이브 마이그레이션 (경제·대출·신용도·제품 재고·이자/세금 기본값 보강)
+  const legacy7 = clone(s0) as Record<string, any>;
+  delete legacy7.economy;
+  delete legacy7.finance;
+  delete legacy7.productStock;
+  delete legacy7.company.expenseBreakdown.interest;
+  delete legacy7.company.expenseBreakdown.tax;
+  legacy7.clock.day = 5;
+  legacy7.clock.tickOfDay = 8 * 240;
+  legacy7.company.totalRevenue = 3_000_000;
+  legacy7.company.totalExpenses = 1_000_000;
+  let mig7: FactoryEmpireState | null = null;
+  let mig7Ok = false;
+  try {
+    mig7 = validateStateObject(legacy7);
+    mig7Ok = true;
+  } catch {
+    mig7Ok = false;
+  }
+  const m5 = getMarketForDay(5);
+  check(mig7Ok && !!mig7, "v0.6.0 세이브(Phase 7 필드 없음) 정상 마이그레이션");
+  check(
+    !!mig7 && mig7.company.expenseBreakdown.interest === 0 && mig7.company.expenseBreakdown.tax === 0 && mig7.finance.creditScore === 70 && mig7.finance.loanBalance === 0 && mig7.finance.totalBorrowed === 0 && mig7.finance.totalRepaid === 0 && mig7.finance.loanCount === 0,
+    "마이그레이션: interest·tax 0 · 신용도 70 · 대출 0",
+  );
+  check(
+    !!mig7 && mig7.production.productId === "hb-100" && mig7.productStock["hb-100"] === 0 && mig7.productStock["hp-200"] === 0 && mig7.productStock["he-300"] === 0,
+    "마이그레이션: 선택 제품 HB-100 · 제품별 보관 재고 0",
+  );
+  check(
+    !!mig7 && mig7.economy.materialPrice === m5.materialPrice && mig7.economy.demandMultiplier === m5.demandMultiplier && mig7.economy.cycle === m5.cycle && mig7.economy.qualityGrade === "A" && mig7.economy.nextTaxDay === 8,
+    `마이그레이션: 5일차 결정적 시장값(₩${m5.materialPrice} · ×${m5.demandMultiplier} · ${m5.cycle}) · 품질 A · 다음 세금 8일차`,
+  );
+  check(
+    !!mig7 && mig7.economy.taxLastRevenue === 3_000_000 && mig7.economy.taxLastExpense === 1_000_000,
+    "마이그레이션: 과거 누적 손익은 과세 기준점으로 이월 (이전 이익 재과세 없음)",
+  );
+  const mig7Run = advanceTicks(mig7!, 40);
+  check(
+    mig7Run.clock.elapsedTicks === 40 && isStateFinite(mig7Run) && mig7Run.company.cash === mig7!.company.cash + (mig7Run.company.totalRevenue - mig7!.company.totalRevenue) - (mig7Run.company.totalExpenses - mig7!.company.totalExpenses),
+    "마이그레이션된 상태에서 진행 정상 · 수치 유한 · 현금 변화 = 매출 − 비용",
+  );
+  const mig7Store = new MemoryStorageAdapter();
+  const mgr7 = new SaveManager(mig7Store, () => 1_800_000_000_030);
+  const importLegacy7 = mgr7.importJSON(JSON.stringify({ format: SAVE_FORMAT, version: 1, savedAt: 1, state: legacy7 }));
+  check(importLegacy7.finance.creditScore === 70 && importLegacy7.economy.materialPrice === m5.materialPrice && importLegacy7.company.expenseBreakdown.tax === 0, "v0.6.0 JSON 파일 불러오기도 마이그레이션");
+  const store7 = new MemoryStorageAdapter();
+  const mgr7rt = new SaveManager(store7, () => 1_800_000_000_031);
+  mgr7rt.saveToSlot(2, loan10.state);
+  const loaded7 = mgr7rt.loadFromSlot(2)!;
+  check(JSON.stringify(loaded7) === JSON.stringify(loan10.state), "대출·신용도·시장 포함 저장 → 불러오기 JSON 완전 동일");
+  check(JSON.stringify(validateStateObject(clone(s0))) === JSON.stringify(s0), "초기 상태 저장 검증 → 키 순서까지 완전 동일");
+
+  // 9-14. 변조 거부 — Phase 7 필드
+  const tamper7 = (mut: (o: Record<string, any>) => void, name: string) => {
+    const obj = clone(s0) as Record<string, any>;
+    mut(obj);
+    let threw = false;
+    try {
+      validateStateObject(obj);
+    } catch {
+      threw = true;
+    }
+    check(threw, `Phase 7 변조 거부: ${name}`);
+  };
+  tamper7((o) => (o.economy = "none"), "economy 형식");
+  tamper7((o) => (o.economy.materialPrice = 999_999), "materialPrice 범위 밖");
+  tamper7((o) => (o.economy.materialPrice = 3_000), "materialPrice 최저 미만");
+  tamper7((o) => (o.economy.demandMultiplier = 2), "demandMultiplier 범위 밖");
+  tamper7((o) => (o.economy.cycle = "party"), "cycle 값");
+  tamper7((o) => (o.economy.qualityGrade = "A+"), "qualityGrade 값");
+  tamper7((o) => (o.economy.qWindowInspected = -1), "qWindowInspected 음수");
+  tamper7((o) => (o.economy.qWindowInspected = 150), "qWindowInspected 구간 초과");
+  tamper7((o) => (o.economy.qWindowDefects = 5), "qWindowDefects > 검사 수");
+  tamper7((o) => (o.economy.nextTaxDay = 0), "nextTaxDay 0");
+  tamper7((o) => (o.economy.taxSettlements = -1), "taxSettlements 음수");
+  tamper7((o) => (o.economy.bankruptcyWarned = "yes"), "bankruptcyWarned 불리언 아님");
+  tamper7((o) => (o.economy.cycleEndDay = o.economy.cycleStartDay + 9), "cycle 길이 초과");
+  tamper7((o) => (o.finance = null), "finance 형식");
+  tamper7((o) => (o.finance.creditScore = 150), "creditScore 100 초과");
+  tamper7((o) => (o.finance.creditScore = -1), "creditScore 음수");
+  tamper7((o) => (o.finance.loanBalance = -1), "loanBalance 음수");
+  tamper7((o) => (o.finance.loanBalance = 5_000_000), "대출 잔액 불일치 (누적 대출 − 상환 ≠ 잔액)");
+  tamper7((o) => (o.finance.totalBorrowed = 5_000_000), "totalBorrowed만 변조 (잔액 불일치)");
+  tamper7((o) => (o.finance.totalRepaid = 1), "totalRepaid > totalBorrowed");
+  tamper7((o) => (o.finance.loanBalance = 90_000_000), "loanBalance 한도 초과");
+  tamper7((o) => (o.finance.loanCount = -1), "loanCount 음수");
+  tamper7((o) => (o.productStock["hp-200"] = -1), "productStock 음수");
+  tamper7((o) => (o.productStock["hb-100"] = 2), "활성 제품 보관 재고 > 0");
+  tamper7((o) => (o.productStock["zz-999"] = 0), "productStock 알 수 없는 제품");
+  tamper7((o) => (o.productStock = "stock"), "productStock 형식");
+  tamper7((o) => (o.production.productId = "zz-999"), "production.productId 카탈로그 외 값");
+  tamper7((o) => (o.company.expenseBreakdown.interest = -1), "expenseBreakdown.interest 음수");
+  tamper7((o) => (o.company.expenseBreakdown.tax = -100), "expenseBreakdown.tax 음수");
+
+  // 9-15. 결정적 동작 (시장·품질·이자 포함 480틱 완전 동일)
+  const detA = advanceTicks(loan25.state, 480);
+  const detB = advanceTicks(loan25.state, 480);
+  check(JSON.stringify(detA) === JSON.stringify(detB) && isStateFinite(detA), "결정적 시뮬레이션: 같은 상태·같은 틱 → 시장·품질·이자 포함 완전 동일");
+  const detMidA = advanceTicks(loan25.state, 3840);
+  const detMidB = advanceTicks(loan25.state, 3840);
+  check(JSON.stringify(detMidA) === JSON.stringify(detMidB), "자정 경계(시장 갱신·이자·신용도)도 결정적 동일");
 }
 
 /* ────────────────────────── 결과 ────────────────────────── */

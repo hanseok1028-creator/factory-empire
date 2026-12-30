@@ -8,6 +8,7 @@ import {
   START_TICK_OF_DAY,
 } from "./constants";
 import { formatWon } from "./format";
+import { createInitialEconomy, createInitialFinance, createInitialProductStock } from "./economy";
 import { createInitialApplicants, createInitialEmployees, INITIAL_APPLICANT_SEQ } from "./employees";
 import type { EventLogEntry, FactoryEmpireState, MachineKind, MachineState } from "./types";
 
@@ -75,6 +76,8 @@ export function createInitialState(): FactoryEmpireState {
         power: 0,
         maintenance: 0,
         payroll: 0,
+        interest: 0,
+        tax: 0,
       },
     },
     clock: {
@@ -115,5 +118,8 @@ export function createInitialState(): FactoryEmpireState {
     employees: createInitialEmployees(),
     applicants: createInitialApplicants(),
     applicantSeq: INITIAL_APPLICANT_SEQ,
+    economy: createInitialEconomy(1),
+    finance: createInitialFinance(),
+    productStock: createInitialProductStock(),
   };
 }
