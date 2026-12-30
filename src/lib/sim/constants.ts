@@ -340,7 +340,7 @@ export const ROADMAP: RoadmapPhase[] = [
   { phase: 9, title: "AI 경영 비서", summary: "실제 게임 상태 기반 결정적 업무 보고·제안 카드(수리·발주·교육·급여 협상·납품·생산품 전환) 승인 실행, 선택형 Gemini 직원 대화(미연결 시 정직 안내)", status: "done" },
   { phase: 10, title: "연구개발 · 기술 트리", summary: "자동화·소재·품질·공정·경영 3트랙 9개 기술 연구(RP·연구비·게임 시간)와 실제 효과 반영", status: "done" },
   { phase: 11, title: "물류 · 창고 · 운송", summary: "통합 창고 용량·확장(Lv1~4), 안전재고 자동 발주, 5톤 트럭 배차·운송비·급행 옵션, 최근 12건 운송 이력", status: "done" },
-  { phase: 12, title: "재무 · 회계 · 대출 · 투자", summary: "손익계산서, 현금흐름표, 대출과 설비 투자", status: "planned" },
+  { phase: 12, title: "재무 · 회계 · 투자", summary: "일별 재무 스냅샷(최근 30일), 재무 비율(순이익률·부채비율·ROE/ROA), 대차대조표·기업가치(EV), 기업 투자 상품 3종(MMF·채권형·산업 인덱스 펀드)", status: "done" },
   { phase: 13, title: "시장 · 경쟁 · 이벤트", summary: "원자재 시세, 경쟁사, 돌발 이벤트와 위기 관리", status: "planned" },
   { phase: 14, title: "다중 공장 · 기업 그룹 · 승급", summary: "2호 공장 설립, 지주회사, 최종 목표와 엔딩", status: "planned" },
 ];

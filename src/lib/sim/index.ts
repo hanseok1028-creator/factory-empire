@@ -17,4 +17,5 @@ export * from "./clients";
 export * from "./aiBriefing";
 export * from "./research";
 export * from "./logistics";
+export * from "./accounting";
 export * from "./stateUtils";

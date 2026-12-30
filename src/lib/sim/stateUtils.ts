@@ -44,6 +44,12 @@ export function cloneState(s: FactoryEmpireState): FactoryEmpireState {
       ...s.logistics,
       shipmentLogs: s.logistics.shipmentLogs.map((e) => ({ ...e })),
     },
+    // Phase 12: 재무 · 회계 · 투자 — 일별 스냅샷·보유 상품은 항목까지 깊은 복제
+    accounting: {
+      ...s.accounting,
+      dailySnapshots: s.accounting.dailySnapshots.map((d) => ({ ...d })),
+      deposits: s.accounting.deposits.map((d) => ({ ...d })),
+    },
   };
 }
 

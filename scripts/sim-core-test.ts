@@ -18,6 +18,7 @@ import {
   computeThirdPersonBoom,
   createInitialState,
   ECONOMY,
+  TICKS_PER_DAY,
   evaluateMachine,
   FACILITIES,
   FACILITY_BY_ID,
@@ -234,10 +235,33 @@ import {
   getLogisticsSummary,
   tickLogistics,
   tickLogisticsDay,
+  // Phase 12
+  ACCOUNTING,
+  INVESTMENT_PRODUCTS,
+  INVESTMENT_PRODUCT_IDS,
+  getInvestmentProduct,
+  createInitialAccounting,
+  getDepositCurrentValue,
+  getDepositDailyInterest,
+  getStockIndexDailyRate,
+  getBondMaturityDay,
+  getDepositMaturityLeft,
+  getValuation,
+  getFinancialRatios,
+  getLatestDailyProfit,
+  getWarehouseBookValue,
+  investDeposit,
+  withdrawDeposit,
+  applyAccountingOp,
+  tickAccountingDay,
+  getAccountingSummary,
   BOTTOM_MENUS,
   type FactoryEmpireState,
   type PlaceableKind,
   type ShipmentLogEntry,
+  type DailySnapshot,
+  type Deposit,
+  type InvestmentProductId,
   type Vec3,
 } from "../src/lib/sim/index";
 import { toggleMachine } from "../src/lib/sim/actions";
@@ -335,7 +359,7 @@ section("1. 초기 기업 데이터 일관성");
   check(md.action?.id === "toggle-machine" && md.statusLabel === "가동 중", "절단기 상세: 상태 '가동 중' + 가동 토글 액션");
   const sh = getFacilityDetail(s, "door-shutter")!;
   check(sh.action?.id === "toggle-shutter" && sh.statusLabel === "닫힘", "셔터 상세: 상태 '닫힘' + 열기 액션");
-  check(ROADMAP.length === 14 && ROADMAP.filter((p) => p.status === "done").length === 11 && ROADMAP[7].phase === 8 && ROADMAP[7].title.includes("거래처") && ROADMAP[7].status === "done" && ROADMAP[8].phase === 9 && ROADMAP[8].title.includes("AI") && ROADMAP[8].status === "done" && ROADMAP[9].phase === 10 && ROADMAP[9].title.includes("연구") && ROADMAP[9].status === "done" && ROADMAP[10].phase === 11 && ROADMAP[10].title.includes("물류") && ROADMAP[10].status === "done", "14단계 로드맵 · 1~11단계 완료 표기 (Phase 11 물류·창고·운송 완료)");
+  check(ROADMAP.length === 14 && ROADMAP.filter((p) => p.status === "done").length === 12 && ROADMAP[7].phase === 8 && ROADMAP[7].title.includes("거래처") && ROADMAP[7].status === "done" && ROADMAP[8].phase === 9 && ROADMAP[8].title.includes("AI") && ROADMAP[8].status === "done" && ROADMAP[9].phase === 10 && ROADMAP[9].title.includes("연구") && ROADMAP[9].status === "done" && ROADMAP[10].phase === 11 && ROADMAP[10].title.includes("물류") && ROADMAP[10].status === "done" && ROADMAP[11].phase === 12 && ROADMAP[11].title.includes("재무") && ROADMAP[11].status === "done" && ROADMAP[12].status === "planned", "14단계 로드맵 · 1~12단계 완료 표기 (Phase 12 재무·회계·투자 완료)");
   check(CAMERA_MODES.length === 3, "카메라 모드 3종 정의");
   const mapStartId = s.machines[0].facilityId;
   check(FACILITIES.some((f) => f.id === mapStartId), "기계 ↔ 시설 카탈로그 연결");
@@ -3181,7 +3205,7 @@ section("8. Phase 6 — 직원 채용·교육·승진·배치·기계 효과·�
     const st0 = br0.stats.find((x) => x.label === "연구 · 기술")!;
     const stA = brA.stats.find((x) => x.label === "연구 · 기술")!;
     check(
-      !!st0 && st0.value === "20 RP · 완료 0/9" && (st0.sub ?? "").includes("연구개발비 ₩0") && !!stA && stA.value === "0 RP · 완료 0/9" && (stA.sub ?? "").includes("자동 공급 장치") && (stA.sub ?? "").includes("남은 6.0시간") && brA.stats.length === 8,
+      !!st0 && st0.value === "20 RP · 완료 0/9" && (st0.sub ?? "").includes("연구개발비 ₩0") && !!stA && stA.value === "0 RP · 완료 0/9" && (stA.sub ?? "").includes("자동 공급 장치") && (stA.sub ?? "").includes("남은 6.0시간") && brA.stats.length === 9,
       "AI 경영 보고: '연구 · 기술' 스탯 — 20 RP·완료 0/9 → 진행 중 자동 공급 장치·남은 6.0시간",
     );
     const sum0 = buildAiStateSummary(s0);
@@ -3510,7 +3534,7 @@ section("8. Phase 6 — 직원 채용·교육·승진·배치·기계 효과·�
   check(
     sumRun.logistics.logisticsExpense === run90.company.expenseBreakdown.logistics && sumRun.logistics.inTransit === getInTransitCount(run90) &&
       sumRun.logistics.recentShipments.length === Math.min(5, run90.logistics.shipmentLogs.length) && sumRun.logistics.recentShipments[0].kind === "batch_shipment" &&
-      JSON.stringify(buildAiStateSummary(clone(run90))) === JSON.stringify(sumRun) && JSON.stringify(sumRun).length < 24_000 && brRun.stats.length === 8,
+      JSON.stringify(buildAiStateSummary(clone(run90))) === JSON.stringify(sumRun) && JSON.stringify(sumRun).length < 24_000 && brRun.stats.length === 9,
     "LLM 상태 요약: 최근 운송 5건 · 운송 중 건수 · 물류·운송비 실제 값 1:1 반영 · 결정적 · 24KB 이내",
   );
 
@@ -3593,6 +3617,532 @@ section("8. Phase 6 — 직원 채용·교육·승진·배치·기계 효과·�
   check(
     JSON.stringify(det11A) === JSON.stringify(det11B) && isStateFinite(det11A) && cashInvariant(det11A) && det11A.logistics.shipmentLogs.length > 0 && det11A.company.expenseBreakdown.logistics > 0,
     "결정적 시뮬레이션: Phase 11 상태(운송 이력·운송비) 포함 480틱 완전 동일 · 현금 불변식 유지",
+  );
+}
+
+/* ────────────────────────── 14. Phase 12 — 재무 · 회계 · 투자 (일별 스냅샷 · 재무비율·기업가치 · 대차대조표 · 투자 상품 3종 · 마이그레이션) ────────────────────────── */
+{
+  const s0 = createInitialState();
+  const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
+  /** Phase 12 현금 불변식: cash = 초기 + 매출 − 비용 + 대출실행 − 원금상환 − (누적 가입 − 누적 해지·만기) */
+  const cashInvariant12 = (s: FactoryEmpireState) =>
+    s.company.cash ===
+    INITIAL_CASH +
+      s.company.totalRevenue -
+      s.company.totalExpenses +
+      s.finance.totalBorrowed -
+      s.finance.totalRepaid -
+      (s.accounting.totalInvested - s.accounting.totalWithdrawn);
+  const tamper12 = (mut: (o: Record<string, any>) => void, name: string, base?: FactoryEmpireState) => {
+    const obj = clone(base ?? vState) as Record<string, any>;
+    mut(obj);
+    let threw = false;
+    try {
+      validateStateObject(obj);
+    } catch {
+      threw = true;
+    }
+    check(threw, `Phase 12 변조 거부: ${name}`);
+  };
+  const invest = (s: FactoryEmpireState, product: InvestmentProductId, amount: number) => {
+    const r = investDeposit(s, product, amount);
+    if (!r.ok) throw new Error(`invest 실패: ${r.reason}`);
+    return r.state;
+  };
+  /** 첫 자정까지 남은 틱 수: 08:00 시작 → 24:00 = 3840틱 */
+  const FIRST_DAY_TICKS = 3840;
+  /** 틱 1회로 자정 정산을 연속 발생시키는 헬퍼 (각 호출은 1틱만 진행) */
+  const advanceMidnights = (st: FactoryEmpireState, count: number): FactoryEmpireState => {
+    let cur = st;
+    for (let k = 0; k < count; k++) {
+      cur = clone(cur);
+      cur.clock.tickOfDay = TICKS_PER_DAY - 1;
+      cur = advanceTicks(cur, 1);
+    }
+    return cur;
+  };
+  /** 1틱으로 특정 마감 일차의 자정 정산을 발생시키는 합성 상태 (보유 인덱스 펀드 1건 포함) */
+  const stockDayState = (closingDay: number) => {
+    const st = clone(s0);
+    st.clock.day = closingDay;
+    st.clock.tickOfDay = TICKS_PER_DAY - 1;
+    st.accounting.deposits = [
+      { id: "dep-1", product: "stock-index", principal: 1_000_000, openedDay: 1, openedTick: 0, maturityDay: null, accrued: 0 },
+    ];
+    st.accounting.totalInvested = 1_000_000;
+    st.company.cash -= 1_000_000;
+    return st;
+  };
+  section("14. Phase 12 — 재무 · 회계 · 투자: 일별 스냅샷 · 재무비율/기업가치 · 대차대조표 · 투자 상품 3종 · 마이그레이션");
+
+  // 14-1. 상수 · 상품 카탈로그
+  check(
+    ACCOUNTING.snapshotCap === 30 && ACCOUNTING.maxDeposits === 12 && ACCOUNTING.investTiers.join(",") === "1000000,5000000" &&
+      ACCOUNTING.mmfAnnualRatePct === 3.2 && ACCOUNTING.bondAnnualRatePct === 5.4 && ACCOUNTING.bondTermDays === 7 &&
+      ACCOUNTING.evProfitMultiple === 10 && ACCOUNTING.trustBonusPerPoint === 200_000 && ACCOUNTING.trustBaseline === 50 &&
+      ACCOUNTING.baseLotValue === 10_000_000,
+    "회계 상수: 스냅샷 30일 · 투자 최대 12건 · 가입 단위 ₩100만/₩500만 · MMF 3.2% · 채권 5.4%/7일 · EV 일이익×10 · 신뢰도 1점당 ₩200,000",
+  );
+  check(
+    INVESTMENT_PRODUCTS.length === 3 && INVESTMENT_PRODUCT_IDS.join(",") === "mmf,bond,stock-index" &&
+      INVESTMENT_PRODUCTS.map((p) => p.id).join(",") === "mmf,bond,stock-index" &&
+      getInvestmentProduct("mmf")!.annualRatePct === 3.2 && getInvestmentProduct("bond")!.termDays === 7 &&
+      getInvestmentProduct("stock-index")!.termDays === null && getInvestmentProduct("mmf")!.rateLabel.includes("3.2%") &&
+      getInvestmentProduct("bond")!.rateLabel.includes("5.4%") && getInvestmentProduct("bond")!.rateLabel.includes("7일 만기") &&
+      getInvestmentProduct("gold") === undefined,
+    "투자 상품 3종 카탈로그: mmf(연 3.2% 수시) · bond(연 5.4% 7일 만기) · stock-index(경기 연동 변동)",
+  );
+  check(INITIAL_CASH === 50_000_000, "초기 자금 리터럴 확인 (현금 불변식 기준 ₩50,000,000)");
+
+  // 14-2. 초기 상태 · 초기 대차대조표/기업가치
+  check(
+    JSON.stringify(s0.accounting) ===
+      JSON.stringify({ dailySnapshots: [], deposits: [], totalInvested: 0, totalWithdrawn: 0, totalInvestmentIncome: 0, lastCloseRevenue: 0, lastCloseExpenses: 0 }),
+    "초기 회계 상태: 스냅샷 [] · 보유 상품 [] · 누적 투자/해지/손익 0 · 마감 기준점 0",
+  );
+  check(isStateFinite(s0) && s0.company.cash === INITIAL_CASH && cashInvariant12(s0), "초기 상태 유한성 · 현금 불변식(투자 0)");
+  const val0 = getValuation(s0);
+  const r0 = getFinancialRatios(s0, val0);
+  check(
+    val0.cash === 50_000_000 && val0.rawValue === 540_000 && val0.cutPartsValue === 72_000 && val0.finishedValue === 45_000 &&
+      val0.storedValue === 0 && val0.inventoryValue === 657_000 && val0.depositValue === 0 && val0.currentAssets === 50_657_000,
+    "초기 유동자산: 현금 ₩50,000,000 + 재고 시가 ₩657,000 (원자재 120×₩4,500 · 반제품 12×₩6,000 · 완제품 3×₩15,000) = ₩50,657,000",
+  );
+  check(
+    val0.machineValue === 9_700_000 && val0.warehouseValue === 0 && val0.truckValue === 3_500_000 && val0.landValue === 10_000_000 &&
+      val0.fixedAssets === 23_200_000 && val0.totalAssets === 73_857_000 && val0.liabilities === 0 && val0.equity === 73_857_000,
+    "초기 고정자산: 설비 ₩9,700,000(절단기 450만+조립기 520만) + 창고 0 + 트럭 ₩3,500,000 + 부지 ₩10,000,000 = ₩23,200,000 · 자산 ₩73,857,000 · 자본 동일",
+  );
+  check(
+    val0.trustBonus === 0 && val0.latestDailyProfit === 0 && val0.enterpriseValue === 73_857_000 &&
+      r0.netProfitMarginPct === 0 && r0.debtRatioPct === 0 && r0.roePct === 0 && r0.roaPct === 0,
+    "초기 기업가치 EV = 순자산 ₩73,857,000 (신뢰도 보너스 0 · 최근 일이익 0) · 비율 모두 0",
+  );
+
+  // 14-3. 자정 일별 스냅샷 누적 · 30일 상한 · 결정성
+  const d1 = advanceTicks(s0, FIRST_DAY_TICKS);
+  const snap1 = d1.accounting.dailySnapshots[0];
+  const valD1 = getValuation(d1);
+  check(
+    d1.clock.day === 2 && d1.accounting.dailySnapshots.length === 1 && snap1.day === 1 &&
+      snap1.revenue === d1.company.totalRevenue && snap1.expenses === d1.company.totalExpenses &&
+      snap1.netProfit === snap1.revenue - snap1.expenses && snap1.cash === d1.company.cash &&
+      snap1.loanBalance === d1.finance.loanBalance && snap1.enterpriseValue === valD1.enterpriseValue &&
+      d1.accounting.lastCloseRevenue === d1.company.totalRevenue && d1.accounting.lastCloseExpenses === d1.company.totalExpenses,
+    "자정(1일차 마감) 스냅샷 1건: day 1 · 일 증분 매출/비용 · netProfit = 매출−비용 · 기말 현금/대출/기업가치 기록",
+    `snap=${JSON.stringify(snap1)}`,
+  );
+  check(
+    snap1.expenses > 0 && d1.eventLog.some((e) => e.message.includes("임대료 일할 부과 (1일차 마감)")) && cashInvariant12(d1),
+    "1일차 비용(임대료 등) > 0 · 현금 불변식 유지",
+  );
+  const d2 = advanceTicks(d1, TICKS_PER_DAY);
+  const snap2 = d2.accounting.dailySnapshots[1];
+  check(
+    d2.clock.day === 3 && d2.accounting.dailySnapshots.length === 2 && snap2.day === 2 && d2.accounting.dailySnapshots[0].day === 1 &&
+      snap2.revenue === d2.company.totalRevenue - snap1.revenue && snap2.expenses === d2.company.totalExpenses - snap1.expenses &&
+      snap2.netProfit === snap2.revenue - snap2.expenses && snap2.cash === d2.company.cash && snap2.enterpriseValue === getValuation(d2).enterpriseValue &&
+      snap2.revenue > 0,
+    "2일차 스냅샷: 일 증분 매출 = 누적 매출 차이 · 일 증분 비용 = 누적 비용 차이 · 2일차 매출 > 0 (실제 생산·출하)",
+    `snap2=${JSON.stringify(snap2)}`,
+  );
+  const capState = advanceMidnights(clone(s0), 31);
+  const capSnaps = capState.accounting.dailySnapshots;
+  check(
+    capState.clock.day === 32 && capSnaps.length === ACCOUNTING.snapshotCap && capSnaps[0].day === 2 && capSnaps[29].day === 31 &&
+      capState.accounting.lastCloseRevenue === capState.company.totalRevenue && cashInvariant12(capState) && isStateFinite(capState),
+    "일별 스냅샷 30일 상한: 31일 경과 → 최근 30일(2~31일차)만 보관 · 마지막 마감 일차 = 현재 일차 − 1 · 현금 불변식",
+    `len=${capSnaps.length} first=${capSnaps[0]?.day} last=${capSnaps[capSnaps.length - 1]?.day}`,
+  );
+  check(capSnaps.every((sn, i) => i === 0 || sn.day === capSnaps[i - 1].day + 1), "스냅샷 일차 연속(2,3,…,31) · 빠짐 없음");
+  const det12A = advanceTicks(d1, TICKS_PER_DAY);
+  const det12B = advanceTicks(d1, TICKS_PER_DAY);
+  check(JSON.stringify(det12A) === JSON.stringify(det12B) && JSON.stringify(det12A.accounting) === JSON.stringify(det12B.accounting), "결정적 시뮬레이션: 일별 스냅샷 포함 480틱 결과 완전 동일");
+
+  // 14-4. 재무 비율 · 기업가치 평가 (알려진 수치)
+  const vRatio = clone(s0);
+  vRatio.company.totalRevenue = 10_000_000;
+  vRatio.company.totalExpenses = 4_000_000;
+  vRatio.finance.loanBalance = 5_000_000;
+  vRatio.finance.totalBorrowed = 5_000_000;
+  vRatio.company.cash = INITIAL_CASH - 5_000_000 + 10_000_000 - 4_000_000; // 불변식 유지
+  for (const c of vRatio.clients) c.trust = 70; // 평균 70 → 보너스 (70−50)×200,000 = +₩4,000,000
+  vRatio.accounting.dailySnapshots = [
+    { day: 1, revenue: 900_000, expenses: 700_000, netProfit: 200_000, cash: 50_000_000, loanBalance: 0, enterpriseValue: 73_857_000 },
+  ];
+  vRatio.clock.day = 2;
+  const valR = getValuation(vRatio);
+  const ratR = getFinancialRatios(vRatio, valR);
+  check(
+    ratR.netProfitMarginPct === 60 && valR.equity === valR.totalAssets - 5_000_000 &&
+      ratR.debtRatioPct === Math.round((5_000_000 / valR.equity) * 1000) / 10 &&
+      ratR.roePct === Math.round((6_000_000 / valR.equity) * 1000) / 10 &&
+      ratR.roaPct === Math.round((6_000_000 / valR.totalAssets) * 1000) / 10,
+    "재무 비율: 순이익률 60.0% (순이익 600만 ÷ 매출 1000만) · 부채비율·ROE·ROA = 부채/순이익 ÷ 자본·총자산",
+    `debt=${ratR.debtRatioPct} roe=${ratR.roePct} roa=${ratR.roaPct} equity=${valR.equity}`,
+  );
+  check(
+    valR.liabilities === 5_000_000 && valR.trustBonus === 4_000_000 && valR.latestDailyProfit === 200_000 &&
+      valR.enterpriseValue === valR.equity + 200_000 * 10 + 4_000_000 && getLatestDailyProfit(vRatio) === 200_000,
+    "기업가치 EV = 순자산 + 최근 일이익 200,000×10 (+₩2,000,000) + 거래처 신뢰도 보너스 +₩4,000,000 (평균 70)",
+    `EV=${valR.enterpriseValue} equity=${valR.equity}`,
+  );
+  const vNeg = clone(s0);
+  vNeg.finance.loanBalance = 80_000_000;
+  vNeg.finance.totalBorrowed = 80_000_000;
+  vNeg.company.cash = 0; // 자산(재고+고정) < 부채 8,000만 → 자본잠식
+  const ratNeg = getFinancialRatios(vNeg);
+  check(ratNeg.debtRatioPct === null && ratNeg.roePct === null && ratNeg.roaPct !== null, "자본잠식(순자산 ≤ 0)이면 부채비율·ROE = null · ROA는 총자산 기준 산정");
+  const vExpand = clone(s0);
+  vExpand.expansion.east = true;
+  vExpand.expansion.north = true;
+  vExpand.logistics.warehouseLevel = 3;
+  vExpand.logistics.truckCount = 3;
+  const valE = getValuation(vExpand);
+  check(
+    getWarehouseBookValue(1) === 0 && getWarehouseBookValue(2) === 2_000_000 && getWarehouseBookValue(3) === 6_500_000 && getWarehouseBookValue(4) === 14_500_000 &&
+      valE.warehouseValue === 6_500_000 && valE.truckValue === 10_500_000 && valE.landValue === 10_000_000 + 12_000_000 + 15_000_000 &&
+      valE.fixedAssets === valE.machineValue + 6_500_000 + 10_500_000 + 37_000_000,
+    "고정자산 변동: 창고 Lv3 장부가 ₩6,500,000 · 트럭 3대 ₩10,500,000 · 부지 = 기본 ₩10,000,000 + 동 1,200만 + 북 1,500만 = ₩37,000,000",
+  );
+
+  // 14-5. 투자 상품 3종 가입 · 검증
+  const i1 = investDeposit(s0, "mmf", 1_000_000);
+  const i2 = investDeposit(i1.state, "bond", 5_000_000);
+  const i3 = investDeposit(i2.state, "stock-index", 1_000_000);
+  const inv = i3.state;
+  check(
+    i1.ok && i2.ok && i3.ok && inv.company.cash === 43_000_000 && inv.accounting.totalInvested === 7_000_000 &&
+      inv.accounting.totalWithdrawn === 0 && inv.accounting.totalInvestmentIncome === 0 && inv.accounting.deposits.length === 3 &&
+      inv.company.totalExpenses === 0,
+    "투자 3종 가입: MMF ₩100만 + 채권형 ₩500만 + 인덱스 ₩100만 → 현금 ₩43,000,000 · 누적 가입 ₩7,000,000 · 비용(expenses) 불변",
+  );
+  check(
+    JSON.stringify(inv.accounting.deposits[0]) ===
+      JSON.stringify({ id: "dep-1", product: "mmf", principal: 1_000_000, openedDay: 1, openedTick: 0, maturityDay: null, accrued: 0 }) &&
+      JSON.stringify(inv.accounting.deposits[1]) ===
+        JSON.stringify({ id: "dep-2", product: "bond", principal: 5_000_000, openedDay: 1, openedTick: 0, maturityDay: 8, accrued: 0 }) &&
+      JSON.stringify(inv.accounting.deposits[2]) ===
+        JSON.stringify({ id: "dep-3", product: "stock-index", principal: 1_000_000, openedDay: 1, openedTick: 0, maturityDay: null, accrued: 0 }),
+    "가입 상품 레코드: dep-1 MMF(만기 null) · dep-2 채권형(만기 8일차 = 가입일+7) · dep-3 인덱스(만기 null)",
+  );
+  check(cashInvariant12(inv) && getFinanceSummary(inv).cashBalanced && getAccountingSummary(inv).cashBalanced, "투자 후 현금 불변식: 기초 + 매출 − 비용 − 순투자(₩7,000,000) = 기말 ₩43,000,000");
+  const badAmt = investDeposit(s0, "mmf", 2_000_000);
+  const badProd = investDeposit(s0, "gold" as InvestmentProductId, 1_000_000);
+  check(!badAmt.ok && !!badAmt.reason && !badProd.ok && !!badProd.reason, "가입 거부: ₩200만(가입 단위 아님) · 알 수 없는 상품");
+  let many = clone(s0);
+  for (let k = 0; k < ACCOUNTING.maxDeposits; k++) many = invest(many, "mmf", 1_000_000);
+  const thirteenth = investDeposit(many, "mmf", 1_000_000);
+  check(
+    many.accounting.deposits.length === 12 && many.accounting.deposits[11].id === "dep-12" && !thirteenth.ok && (thirteenth.reason ?? "").includes("최대 12건"),
+    "보유 상품 최대 12건: 12회 가입(dep-1~dep-12) 성공 · 13번째는 거부",
+  );
+  const noCash2 = clone(s0);
+  noCash2.company.cash = 500_000;
+  const poor = investDeposit(noCash2, "mmf", 1_000_000);
+  check(!poor.ok && (poor.reason ?? "").includes("자금이 부족"), "가입 거부: 자금 부족 (보유 ₩500,000 < 가입 ₩1,000,000)");
+
+  // 14-6. 자정 이자 · 평가손익 반영
+  const invD2 = advanceTicks(inv, FIRST_DAY_TICKS);
+  const mmfAcc = Math.round((1_000_000 * 3.2) / 100 / 365);
+  const bondAcc = Math.round((5_000_000 * 5.4) / 100 / 365);
+  const idxRate1 = getStockIndexDailyRate(1);
+  const idxAcc = Math.round(1_000_000 * idxRate1);
+  check(
+    invD2.accounting.deposits[0].accrued === mmfAcc && mmfAcc === 88 &&
+      invD2.accounting.deposits[1].accrued === bondAcc && bondAcc === 740 &&
+      invD2.accounting.deposits[2].accrued === idxAcc,
+    "자정 이자·평가손익: MMF 100만 → +₩88 (3.2%÷365) · 채권 500만 → +₩740 (5.4%÷365) · 인덱스 → round(100만×당일 수익률)",
+    `mmf=${invD2.accounting.deposits[0].accrued} bond=${invD2.accounting.deposits[1].accrued} idx=${invD2.accounting.deposits[2].accrued} rate=${idxRate1}`,
+  );
+  check(
+    invD2.company.cash === inv.company.cash + (invD2.company.totalRevenue - inv.company.totalRevenue) - (invD2.company.totalExpenses - inv.company.totalExpenses) &&
+      invD2.accounting.totalWithdrawn === 0 && invD2.accounting.totalInvestmentIncome === 0 && cashInvariant12(invD2) &&
+      invD2.eventLog.some((e) => e.message.includes("투자 일일 정산") && e.message.includes("1일차 마감")),
+    "이자·평가는 미실현: 자정 현금 변동 없음(영업 손익만) · 누적 실현손익 0 유지 · '투자 일일 정산' 로그 · 현금 불변식",
+  );
+  check(
+    getDepositCurrentValue(invD2.accounting.deposits[0]) === 1_000_000 + mmfAcc &&
+      getDepositDailyInterest({ product: "mmf", principal: 1_000_000 }) === 88 &&
+      getDepositDailyInterest({ product: "bond", principal: 5_000_000 }) === 740 &&
+      getDepositDailyInterest({ product: "stock-index", principal: 5_000_000 }) === 0 &&
+      getDepositMaturityLeft({ maturityDay: 8 }, 2) === 6 && getDepositMaturityLeft({ maturityDay: null }, 2) === null,
+    "평가액·일일 이자·만기 잔여일 헬퍼: MMF 100만 ₩88/일 · 채권 500만 ₩740/일 · 인덱스 0 · 만기 D-6",
+  );
+
+  // 14-7. 산업 인덱스 펀드 — 경기 사이클 연동 (결정적)
+  let boomDay = -1;
+  let recessionDay = -1;
+  let stableDay = -1;
+  let cb = 0;
+  let cr = 0;
+  let cs2 = 0;
+  let rangeOk = true;
+  for (let d = 1; d <= 240; d++) {
+    const cyc = getCycleAtDay(d).cycle;
+    const rate = getStockIndexDailyRate(d);
+    if (cyc === "boom") {
+      cb++;
+      if (boomDay < 0) boomDay = d;
+      if (!(rate >= 0.0016 - 0.0012 - 1e-9 && rate <= 0.0016 + 0.0012 + 1e-9) || !(rate > 0)) rangeOk = false;
+    } else if (cyc === "recession") {
+      cr++;
+      if (recessionDay < 0) recessionDay = d;
+      if (!(rate >= -0.003 - 1e-9 && rate <= -0.0006 + 1e-9) || !(rate < 0)) rangeOk = false;
+    } else {
+      cs2++;
+      if (stableDay < 0) stableDay = d;
+      if (!(rate >= 0.0004 - 0.0012 - 1e-9 && rate <= 0.0004 + 0.0012 + 1e-9)) rangeOk = false;
+    }
+  }
+  check(
+    cb > 0 && cr > 0 && cs2 > 0 && rangeOk && getStockIndexDailyRate(boomDay) === getStockIndexDailyRate(boomDay) &&
+      getStockIndexDailyRate(boomDay) !== getStockIndexDailyRate(boomDay + 1),
+    "산업 인덱스 펀드 수익률: 호황일 항상 양수(0.04%~0.28%) · 침체일 항상 음수(−0.30%~−0.06%) · 안정일 ±0.12% · 일별 결정적 변동",
+  );
+  const boomState = advanceTicks(stockDayState(boomDay), 1);
+  const recState = advanceTicks(stockDayState(recessionDay), 1);
+  const stabState = advanceTicks(stockDayState(stableDay), 1);
+  check(
+    boomState.accounting.deposits[0].accrued === Math.round(1_000_000 * getStockIndexDailyRate(boomDay)) &&
+      boomState.accounting.deposits[0].accrued > 0 && recState.accounting.deposits[0].accrued < 0 &&
+      recState.accounting.deposits[0].accrued === Math.round(1_000_000 * getStockIndexDailyRate(recessionDay)) &&
+      stabState.accounting.deposits[0].accrued === Math.round(1_000_000 * getStockIndexDailyRate(stableDay)) &&
+      boomState.accounting.dailySnapshots[0].day === boomDay && recState.accounting.dailySnapshots[0].day === recessionDay,
+    "인덱스 펀드 자정 반영: 호황일 평가이익(+) · 침체일 평가손실(−) · 안정일 당일 수익률 그대로 · 마감 스냅샷과 동일 일차",
+    `boom=${boomState.accounting.deposits[0].accrued} rec=${recState.accounting.deposits[0].accrued} stable=${stabState.accounting.deposits[0].accrued}`,
+  );
+  check(cashInvariant12(boomState) && cashInvariant12(recState), "인덱스 펀드 평가손익은 미실현 — 현금 불변식 유지 (현금 변동 없음)");
+
+  // 14-8. 해지 — MMF(이자 포함) · 채권 조기 해지(원금만) · 인덱스(평가액)
+  const wMmf = withdrawDeposit(invD2, "dep-1");
+  check(
+    wMmf.ok && wMmf.state.accounting.deposits.length === 2 &&
+      wMmf.state.company.cash === invD2.company.cash + 1_000_000 + mmfAcc &&
+      wMmf.state.accounting.totalWithdrawn === 1_000_000 + mmfAcc && wMmf.state.accounting.totalInvestmentIncome === mmfAcc &&
+      !wMmf.state.accounting.deposits.some((d) => d.id === "dep-1") && cashInvariant12(wMmf.state) &&
+      wMmf.state.eventLog[0].message.includes("투자 상품 해지") && wMmf.state.eventLog[0].amount === 1_000_000 + mmfAcc,
+    "MMF 해지: 원금 ₩1,000,000 + 이자 ₩88 = ₩1,000,088 입금 · 누적 해지·실현손익 +₩88 · 상품 제거 · 현금 불변식",
+    `cash=${wMmf.state.company.cash} income=${wMmf.state.accounting.totalInvestmentIncome}`,
+  );
+  const wBondEarly = withdrawDeposit(invD2, "dep-2");
+  check(
+    wBondEarly.ok && wBondEarly.state.company.cash === invD2.company.cash + 5_000_000 &&
+      wBondEarly.state.accounting.totalWithdrawn === 5_000_000 && wBondEarly.state.accounting.totalInvestmentIncome === 0 &&
+      wBondEarly.state.eventLog[0].message.includes("중도 해지") && cashInvariant12(wBondEarly.state),
+    "채권형 조기 해지(2일차 · 만기 8일차 전): 원금 ₩5,000,000만 반환 · 이자 ₩740 미지급(실현손익 0) · '중도 해지' 로그",
+    `cash=${wBondEarly.state.company.cash} income=${wBondEarly.state.accounting.totalInvestmentIncome}`,
+  );
+  const wIdx = withdrawDeposit(invD2, "dep-3");
+  check(
+    wIdx.ok && wIdx.state.company.cash === invD2.company.cash + 1_000_000 + idxAcc &&
+      wIdx.state.accounting.totalWithdrawn === 1_000_000 + idxAcc && wIdx.state.accounting.totalInvestmentIncome === idxAcc &&
+      cashInvariant12(wIdx.state),
+    "인덱스 펀드 환매: 평가액 ₩1,000,000 + 평가손익 입금 · 실현손익 = 평가손익 · 현금 불변식",
+    `cash=${wIdx.state.company.cash} idxAcc=${idxAcc}`,
+  );
+  const badWithdraw = withdrawDeposit(invD2, "dep-99");
+  check(!badWithdraw.ok && !!badWithdraw.reason, "없는 상품 해지 거부 (dep-99)");
+  check(
+    JSON.stringify(validateStateObject(clone(wMmf.state))) === JSON.stringify(wMmf.state) &&
+      JSON.stringify(validateStateObject(clone(wBondEarly.state))) === JSON.stringify(wBondEarly.state) &&
+      JSON.stringify(validateStateObject(clone(wIdx.state))) === JSON.stringify(wIdx.state),
+    "해지 후 상태 저장 검증 통과 (누적 투자·해지·실현손익 불변식 포함 · 키 순서 동일)",
+  );
+  const applyRes = applyAccountingOp(clone(s0), { type: "invest", product: "mmf", amount: 1_000_000 });
+  const applyRes2 = applyAccountingOp(applyRes.state, { type: "withdraw", depositId: "dep-1" });
+  const applyBad = applyAccountingOp(clone(s0), { type: "withdraw", depositId: "dep-1" });
+  check(
+    applyRes.ok && applyRes2.ok && applyRes2.state.accounting.deposits.length === 0 && applyRes2.state.company.cash === 50_000_000 &&
+      applyRes2.state.accounting.totalInvestmentIncome === 0 && !applyBad.ok,
+    "applyAccountingOp 디스패처: invest → withdraw 왕복 후 현금 원복(₩50,000,000) · 없는 상품 해지 거부",
+  );
+
+  // 14-9. 채권형 7일 만기 자동 상환
+  const bondState = clone(s0);
+  bondState.accounting.deposits = [
+    { id: "dep-1", product: "bond", principal: 5_000_000, openedDay: 1, openedTick: 0, maturityDay: 8, accrued: 0 },
+  ];
+  bondState.accounting.totalInvested = 5_000_000;
+  bondState.company.cash -= 5_000_000;
+  const bondMat = advanceMidnights(clone(bondState), 8);
+  const bondInterest = 740 * 7;
+  check(
+    bondMat.clock.day === 9 && bondMat.accounting.deposits.length === 0 && bondMat.accounting.totalWithdrawn === 5_000_000 + bondInterest &&
+      bondMat.accounting.totalInvestmentIncome === bondInterest && bondInterest === 5_180 &&
+      bondMat.eventLog.some((e) => e.message.includes("채권형 만기 상환") && e.amount === 5_000_000 + bondInterest) &&
+      cashInvariant12(bondMat),
+    "채권형 7일 만기: 자정 7회 이자 ₩740×7 = ₩5,180 누적 → 8일차 마감 자동 상환 ₩5,005,180 입금 · 상품 제거 · 실현손익 +₩5,180",
+    `withdrawn=${bondMat.accounting.totalWithdrawn} income=${bondMat.accounting.totalInvestmentIncome}`,
+  );
+  const bondBefore = advanceMidnights(clone(bondState), 7);
+  check(
+    bondBefore.clock.day === 8 && bondBefore.accounting.deposits.length === 1 && bondBefore.accounting.deposits[0].accrued === 740 * 7 &&
+      bondBefore.accounting.totalWithdrawn === 0 && cashInvariant12(bondBefore) &&
+      JSON.stringify(validateStateObject(clone(bondBefore))) === JSON.stringify(bondBefore),
+    "채권형 만기 전날(8일차): 보유 유지 · 이자 7회 누적 ₩5,180 · 아직 상환 전 · 저장 검증 통과",
+    `accrued=${bondBefore.accounting.deposits[0]?.accrued}`,
+  );
+
+  // 14-10. 현금 흐름표 · 재무 요약 · AI 보고 연동
+  const finInv = getFinanceSummary(invD2);
+  check(
+    finInv.investing.invested === 7_000_000 && finInv.investing.withdrawn === 0 && finInv.investing.net === 7_000_000 &&
+      finInv.netCashFlow === finInv.profit + finInv.financing.net - 7_000_000 && finInv.cashBalanced &&
+      finInv.closingCash === invD2.company.cash,
+    "현금 흐름표(투자 활동): 가입 ₩7,000,000 · 해지 ₩0 · 순투자 ₩7,000,000 · 순현금흐름 = 영업 + 재무 − 순투자 · 불변식 일치",
+  );
+  const acctSum = getAccountingSummary(invD2);
+  check(
+    acctSum.deposits.length === 3 && acctSum.deposits[0].productName === "수시 입출금 MMF" &&
+      acctSum.deposits[1].productName === "안정 채권형" && acctSum.deposits[1].maturityLeftDays === 6 &&
+      acctSum.deposits[1].maturityDay === 8 && acctSum.deposits[2].maturityLeftDays === null &&
+      acctSum.depositPrincipal === 7_000_000 && acctSum.depositValue === 7_000_000 + mmfAcc + bondAcc + idxAcc &&
+      acctSum.unrealizedIncome === mmfAcc + bondAcc + idxAcc && acctSum.estimatedDailyInterest === 88 + 740 &&
+      acctSum.snapshots.length === 1 && acctSum.valuation.depositValue === acctSum.depositValue && acctSum.maxDeposits === 12 &&
+      acctSum.cashBalanced,
+    "회계 요약: 보유 3건(상품명·평가액·만기 D-6) · 원금 ₩7,000,000 · 평가액 = 원금 + 이자·평가손익 · 예상 일 이자 ₩828 · 스냅샷 1일",
+    `value=${acctSum.depositValue} unreal=${acctSum.unrealizedIncome}`,
+  );
+  const br12 = buildAiBriefing(invD2);
+  const finStat = br12.stats.find((x) => x.label === "재무 · 기업가치")!;
+  const sumAI12 = buildAiStateSummary(invD2);
+  check(
+    !!finStat && br12.stats.length === 9 && finStat.value === `기업가치 ${formatWon(acctSum.valuation.enterpriseValue)}` &&
+      (finStat.sub ?? "").includes(`순자산 ${formatWon(acctSum.valuation.equity)}`) &&
+      sumAI12.accounting.equity === acctSum.valuation.equity && sumAI12.accounting.enterpriseValue === acctSum.valuation.enterpriseValue &&
+      sumAI12.accounting.totalAssets === acctSum.valuation.totalAssets && sumAI12.accounting.totalLiabilities === 0 &&
+      sumAI12.accounting.debtRatioPct === acctSum.ratios.debtRatioPct && sumAI12.accounting.netProfitMarginPct === acctSum.ratios.netProfitMarginPct &&
+      sumAI12.accounting.totalInvested === 7_000_000 && sumAI12.accounting.totalWithdrawn === 0 &&
+      sumAI12.accounting.unrealizedIncome === mmfAcc + bondAcc + idxAcc && sumAI12.accounting.dailyDays.join(",") === "1" &&
+      sumAI12.accounting.deposits.length === 3 && sumAI12.accounting.deposits[1].maturityDay === 8 &&
+      sumAI12.accounting.latestDailyProfit === acctSum.valuation.latestDailyProfit &&
+      JSON.stringify(buildAiStateSummary(clone(invD2))) === JSON.stringify(sumAI12) && JSON.stringify(sumAI12).length < 24_000,
+    "AI 보고: '재무 · 기업가치' 스탯 = 기업가치 · 순자산 · 부채비율 · 일별 이익(총 9스탯) / LLM 상태 요약 accounting 1:1 반영 · 결정적 · 24KB 이내",
+  );
+
+  // 14-11. v0.11.0 세이브 마이그레이션 · 저장 왕복
+  const legacy12 = clone(s0) as Record<string, any>;
+  delete legacy12.accounting;
+  const mig12 = validateStateObject(legacy12);
+  check(JSON.stringify(mig12) === JSON.stringify(s0), "v0.11.0 마이그레이션 결과 = Phase 12 초기 상태와 완전 동일(키 순서 포함)");
+  check(
+    JSON.stringify(mig12.accounting) ===
+      JSON.stringify({ dailySnapshots: [], deposits: [], totalInvested: 0, totalWithdrawn: 0, totalInvestmentIncome: 0, lastCloseRevenue: 0, lastCloseExpenses: 0 }),
+    "v0.11.0 마이그레이션 기본값: dailySnapshots [] · deposits [] · totalInvested/Withdrawn/InvestmentIncome 0 · 기준점 0",
+  );
+  const legacy12b = clone(s0);
+  legacy12b.clock.day = 5;
+  legacy12b.company.cash = 41_000_000;
+  legacy12b.company.totalRevenue = 3_000_000;
+  legacy12b.company.totalExpenses = 12_000_000;
+  const lgB = clone(legacy12b) as Record<string, any>;
+  delete lgB.accounting;
+  const mig12b = validateStateObject(lgB);
+  check(
+    mig12b.clock.day === 5 && mig12b.company.cash === 41_000_000 && mig12b.accounting.lastCloseRevenue === 3_000_000 &&
+      mig12b.accounting.lastCloseExpenses === 12_000_000 && mig12b.accounting.deposits.length === 0 && mig12b.accounting.dailySnapshots.length === 0,
+    "v0.11.0 마이그레이션: 기존 자금(₩41,000,000)·5일차 보존 · 일 증분 기준점 = 기존 누적 매출/비용 (이전 손익 중복 계상 없음)",
+  );
+  const mig12Run = advanceMidnights(clone(mig12b), 1);
+  const migSnap = mig12Run.accounting.dailySnapshots[0];
+  check(
+    mig12Run.clock.day === 6 && migSnap.day === 5 && migSnap.revenue === mig12Run.company.totalRevenue - 3_000_000 &&
+      migSnap.expenses === mig12Run.company.totalExpenses - 12_000_000 && migSnap.netProfit === migSnap.revenue - migSnap.expenses &&
+      mig12Run.company.cash === mig12b.company.cash + (mig12Run.company.totalRevenue - mig12b.company.totalRevenue) - (mig12Run.company.totalExpenses - mig12b.company.totalExpenses) &&
+      cashInvariant12(mig12Run) && isStateFinite(mig12Run) && JSON.stringify(validateStateObject(clone(mig12Run))) === JSON.stringify(mig12Run),
+    "마이그레이션 상태에서 진행 정상: 첫 스냅샷(5일차)은 이전 누적이 아닌 당일 증분만 기록 · 현금 불변식 · 유한성 · 저장 검증 통과",
+    `snap=${JSON.stringify(migSnap)}`,
+  );
+  const store12 = new MemoryStorageAdapter();
+  const mgr12 = new SaveManager(store12, () => 1772000000000);
+  mgr12.saveToSlot(1, invD2);
+  const loaded12 = mgr12.loadFromSlot(1);
+  check(!!loaded12 && JSON.stringify(loaded12) === JSON.stringify(invD2), "저장 → 불러오기 왕복: 일별 스냅샷·보유 투자 상품·누적 투자 상태 JSON 완전 동일");
+  const exported12 = mgr12.importJSON(mgr12.exportJSON(bondMat));
+  check(JSON.stringify(exported12) === JSON.stringify(bondMat), "JSON 내보내기 → 불러오기: 만기 상환 후 Phase 12 상태 완전 동일");
+  const legacyStore12 = new MemoryStorageAdapter();
+  legacyStore12.setItem(AUTOSAVE_KEY, JSON.stringify({ format: SAVE_FORMAT, version: 1, savedAt: 1, state: lgB }));
+  const legacyMgr12 = new SaveManager(legacyStore12, () => 1);
+  const legacyLoaded12 = legacyMgr12.loadAutosave();
+  check(
+    !!legacyLoaded12 && JSON.stringify(legacyLoaded12.accounting) === JSON.stringify(mig12b.accounting) && legacyLoaded12.clock.day === 5,
+    "v0.11.0 자동 저장 불러오기(loadAutosave)도 Phase 12 마이그레이션",
+  );
+
+  // 14-12. 변조 거부 (스냅샷 · 보유 상품 · 누적 투자 · 기준점)
+  const vState = invD2; // 유효한 Phase 12 상태 (day 2 · 스냅샷 1건 · 상품 3건)
+  check(JSON.stringify(validateStateObject(clone(vState))) === JSON.stringify(vState), "유효한 Phase 12 상태(스냅샷 1건 · 상품 3건) 저장 검증 통과 (키 순서까지 동일)");
+  tamper12((o) => (o.accounting = "빈"), "accounting 문자열");
+  tamper12((o) => (o.accounting = null), "accounting null");
+  tamper12((o) => (o.accounting = []), "accounting 배열");
+  tamper12((o) => delete o.accounting.dailySnapshots, "dailySnapshots 누락");
+  tamper12((o) => delete o.accounting.deposits, "deposits 누락");
+  tamper12((o) => delete o.accounting.totalInvested, "totalInvested 누락");
+  tamper12((o) => (o.accounting.dailySnapshots = {}), "dailySnapshots 객체");
+  tamper12((o) => (o.accounting.deposits = {}), "deposits 객체");
+  tamper12((o) => (o.accounting.dailySnapshots[0].revenue = -1), "스냅샷 revenue 음수");
+  tamper12((o) => (o.accounting.dailySnapshots[0].expenses = -1), "스냅샷 expenses 음수");
+  tamper12((o) => (o.accounting.dailySnapshots[0].revenue = "0"), "스냅샷 revenue 문자열");
+  tamper12((o) => (o.accounting.dailySnapshots[0].netProfit += 1), "스냅샷 netProfit 불일치 (매출 − 비용)");
+  tamper12((o) => (o.accounting.dailySnapshots[0].cash = 1.5), "스냅샷 cash 소수");
+  tamper12((o) => (o.accounting.dailySnapshots[0].loanBalance = 80_000_001), "스냅샷 loanBalance 한도 초과");
+  tamper12((o) => (o.accounting.dailySnapshots[0].loanBalance = -1), "스냅샷 loanBalance 음수");
+  tamper12((o) => (o.accounting.dailySnapshots[0].enterpriseValue = "큼"), "스냅샷 enterpriseValue 문자열");
+  tamper12((o) => (o.accounting.dailySnapshots[0].day = 0), "스냅샷 day 0");
+  tamper12((o) => (o.accounting.dailySnapshots[0].day = 2), "스냅샷 day ≥ 현재 일차(2)");
+  tamper12((o) => (o.accounting.dailySnapshots[0].day = 1.5), "스냅샷 day 소수");
+  tamper12((o) => (o.accounting.dailySnapshots = [{ ...o.accounting.dailySnapshots[0], day: 1 }, { ...o.accounting.dailySnapshots[0], day: 1 }]), "스냅샷 일차 중복(연속성)");
+  tamper12((o) => o.accounting.dailySnapshots.pop(), "마지막 스냅샷 일차 ≠ 직전 일차", capState);
+  tamper12(
+    (o) => o.accounting.dailySnapshots.push({ ...o.accounting.dailySnapshots[o.accounting.dailySnapshots.length - 1] }),
+    "스냅샷 31건 상한 초과",
+    capState,
+  );
+  tamper12((o) => o.accounting.dailySnapshots.forEach((s: any, i: number) => i > 0 && (s.day = s.day + 1)), "스냅샷 일차 비연속", capState);
+  tamper12((o) => o.accounting.deposits.push({ ...o.accounting.deposits[0] }), "보유 상품 4번째에 중복 id", vState);
+  tamper12((o) => (o.accounting.deposits = Array.from({ length: 13 }, (_, i) => ({ ...vState.accounting.deposits[0], id: `dep-${i + 1}` }))), "보유 상품 13건 상한 초과", vState);
+  tamper12((o) => (o.accounting.deposits[0].id = "deposit-1"), "상품 id 형식 오류");
+  tamper12((o) => (o.accounting.deposits[1].id = "dep-1"), "상품 id 중복");
+  tamper12((o) => (o.accounting.deposits[0].product = "gold"), "알 수 없는 투자 상품");
+  tamper12((o) => (o.accounting.deposits[0].principal = 2_000_000), "원금 ₩2,000,000 (단위 아님)");
+  tamper12((o) => (o.accounting.deposits[0].principal = 500_000), "원금 ₩500,000 (하한 미만)");
+  tamper12((o) => (o.accounting.deposits[0].openedDay = 0), "openedDay 0");
+  tamper12((o) => (o.accounting.deposits[0].openedDay = 3), "openedDay > 현재 일차");
+  tamper12((o) => (o.accounting.deposits[0].openedTick = -1), "openedTick 음수");
+  tamper12((o) => (o.accounting.deposits[0].openedTick = 0.5), "openedTick 소수");
+  tamper12((o) => (o.accounting.deposits[0].maturityDay = 8), "MMF 에 maturityDay 설정");
+  tamper12((o) => (o.accounting.deposits[1].maturityDay = 7), "채권형 maturityDay 불일치 (가입일+6)");
+  tamper12((o) => (o.accounting.deposits[1].maturityDay = null), "채권형 maturityDay null");
+  tamper12((o) => (o.accounting.deposits[0].accrued = -1), "MMF accrued 음수");
+  tamper12((o) => (o.accounting.deposits[1].accrued = -1), "채권형 accrued 음수");
+  tamper12((o) => (o.accounting.deposits[0].accrued = 3_000_000), "accrued > 원금×2 상한");
+  tamper12((o) => (o.accounting.deposits[2].accrued = -1_000_001), "인덱스 accrued < −원금");
+  tamper12((o) => (o.accounting.deposits[0].accrued = 88.5), "accrued 소수");
+  tamper12((o) => (o.accounting.deposits[0].accrued = "88"), "accrued 문자열");
+  tamper12((o) => (o.accounting.totalInvestmentIncome = 1), "실현손익 불일치 (보유 중)", wMmf.state);
+  tamper12((o) => (o.accounting.totalWithdrawn = 1_000_087), "해지액 불일치 (실현손익 불변식)", wMmf.state);
+  tamper12((o) => (o.accounting.totalInvested = 1_000_000), "totalInvested < 보유 원금 합계");
+  tamper12((o) => (o.accounting.totalInvested = "7000000"), "totalInvested 문자열");
+  tamper12((o) => (o.accounting.totalWithdrawn = -1), "totalWithdrawn 음수");
+  tamper12((o) => (o.accounting.totalWithdrawn = 1_000_000), "totalWithdrawn 변조 (실현손익 불변식)");
+  tamper12((o) => (o.accounting.totalInvestmentIncome = 1), "totalInvestmentIncome 불일치");
+  tamper12((o) => (o.accounting.totalInvestmentIncome = "0"), "totalInvestmentIncome 문자열");
+  tamper12((o) => (o.accounting.lastCloseRevenue = o.company.totalRevenue + 1), "lastCloseRevenue > 누적 매출");
+  tamper12((o) => (o.accounting.lastCloseExpenses = o.company.totalExpenses + 1), "lastCloseExpenses > 누적 비용");
+  tamper12((o) => (o.accounting.lastCloseRevenue = -1), "lastCloseRevenue 음수");
+  tamper12((o) => (o.accounting.lastCloseExpenses = "0"), "lastCloseExpenses 문자열");
+  tamper12((o) => delete o.accounting.lastCloseRevenue, "lastCloseRevenue 누락");
+
+  // 14-13. 결정적 동작 (투자 상품 보유·이자 발생 상태 포함 9600틱 완전 동일 · 현금 불변식)
+  const detInvA = advanceTicks(inv, FIRST_DAY_TICKS + TICKS_PER_DAY);
+  const detInvB = advanceTicks(inv, FIRST_DAY_TICKS + TICKS_PER_DAY);
+  check(
+    JSON.stringify(detInvA) === JSON.stringify(detInvB) && isStateFinite(detInvA) && cashInvariant12(detInvA) &&
+      detInvA.clock.day === 3 && detInvA.accounting.deposits.length === 3 && detInvA.accounting.dailySnapshots.length === 2 &&
+      detInvA.accounting.deposits[0].accrued === 88 * 2 && detInvA.accounting.deposits[1].accrued === 740 * 2 &&
+      getFinanceSummary(detInvA).cashBalanced,
+    "결정적 시뮬레이션: Phase 12 상태(보유 3건 · 일별 스냅샷 2일 · 이자 누적) 포함 9600틱 완전 동일 · 현금 불변식 유지",
   );
 }
 

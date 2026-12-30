@@ -17,6 +17,7 @@ import {
 } from "./machines";
 import { accrueResearchDay, getResearchModifiers, tickResearch } from "./research";
 import { dispatchTransport, processAutoOrder, tickLogistics, tickLogisticsDay } from "./logistics";
+import { tickAccountingDay } from "./accounting";
 import { appendLog, cloneState, pushLog } from "./stateUtils";
 import type { FactoryEmpireState, MachineState } from "./types";
 
@@ -223,6 +224,12 @@ function tickOnce(s: FactoryEmpireState): void {
       }
     }
   }
+
+  // ── Phase 12: 자정 틱 마무리 — 투자 상품 이자·평가손익·만기 상환 + 일별 재무 스냅샷 ──
+  // (자정 정산·당일 마지막 가공까지 끝난 뒤의 기말 현금·부채·기업가치를 기록한다)
+  if (clock.tickOfDay === 0) {
+    tickAccountingDay(s);
+  }
 }
 
 /**
@@ -347,6 +354,14 @@ export function isStateFinite(s: FactoryEmpireState): boolean {
     s.logistics.safetyStock,
     s.logistics.truckCount,
     ...s.logistics.shipmentLogs.flatMap((l) => [l.qty, l.departTick, l.arriveTick, l.cost]),
+    // Phase 12: 재무 · 회계 · 투자 (일별 스냅샷 · 보유 상품 · 누적 투자)
+    s.accounting.totalInvested,
+    s.accounting.totalWithdrawn,
+    s.accounting.totalInvestmentIncome,
+    s.accounting.lastCloseRevenue,
+    s.accounting.lastCloseExpenses,
+    ...s.accounting.dailySnapshots.flatMap((d) => [d.day, d.revenue, d.expenses, d.netProfit, d.cash, d.loanBalance, d.enterpriseValue]),
+    ...s.accounting.deposits.flatMap((d) => [d.principal, d.openedDay, d.openedTick, d.accrued, ...(d.maturityDay !== null ? [d.maturityDay] : [])]),
   ];
   return nums.every((n) => Number.isFinite(n));
 }

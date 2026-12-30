@@ -9,6 +9,7 @@ import { applyContractsOp, getDueSoonContracts } from "@/lib/sim/clients";
 import { approveProposal, dismissProposal, getPendingProposalCount } from "@/lib/sim/aiBriefing";
 import { applyResearchOp, TECH_BY_ID } from "@/lib/sim/research";
 import { applyLogisticsOp } from "@/lib/sim/logistics";
+import { applyAccountingOp } from "@/lib/sim/accounting";
 import { demolishStructure, placeStructure, purchaseExpansion } from "@/lib/sim/construction";
 import { GAME_MINUTES_PER_REAL_SECOND, PLACEABLES } from "@/lib/sim/constants";
 import { applyStaffOp, getEmployeeDetail } from "@/lib/sim/employees";
@@ -17,6 +18,7 @@ import { formatWon } from "@/lib/sim/format";
 import { createInitialState } from "@/lib/sim/initialState";
 import { getBrokenMachines, getFacilityDetail, getMachineStatus } from "@/lib/sim/selectors";
 import type {
+  AccountingOp,
   CameraMode,
   ContractsOp,
   ExpansionSide,
@@ -395,7 +397,7 @@ export default function GameShell() {
   useEffect(() => {
     const w = window as unknown as { __FACTORY_EMPIRE__?: Record<string, unknown> };
     w.__FACTORY_EMPIRE__ = {
-      version: "0.11.0",
+      version: "0.12.0",
       getState: () => stateRef.current,
       getScene: () => sceneRef.current?.getDebug() ?? null,
       getSound: () => soundRef.current?.getDebug() ?? null,
@@ -703,6 +705,24 @@ export default function GameShell() {
       }
       commit(() => res.state);
       if (res.message) showToast(res.message, op.type === "set-safety-stock" ? "info" : "good");
+      getSound().playSuccess();
+    },
+    [commit, getSound, showToast],
+  );
+
+  /* ─────────────── Phase 12: 재무·투자(투자 상품 가입 · 해지) 핸들러 ─────────────── */
+  const handleAccountingOp = useCallback(
+    (op: AccountingOp) => {
+      const cur = stateRef.current;
+      if (!cur) return;
+      const res = applyAccountingOp(cur, op);
+      if (!res.ok) {
+        showToast(res.reason ?? "재무 조작에 실패했습니다", "warn");
+        getSound().playError();
+        return;
+      }
+      commit(() => res.state);
+      showToast(res.message ?? "완료", "good");
       getSound().playSuccess();
     },
     [commit, getSound, showToast],
@@ -1296,6 +1316,7 @@ export default function GameShell() {
               financeTab={financeTab}
               onFinanceTab={setFinanceTab}
               onFinanceOp={handleFinanceOp}
+              onAccountingOp={handleAccountingOp}
               contactsTab={contactsTab}
               onContactsTab={setContactsTab}
               onContractsOp={handleContractsOp}

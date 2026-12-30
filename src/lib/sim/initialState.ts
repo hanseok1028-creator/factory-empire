@@ -13,6 +13,7 @@ import { createInitialClients, createInitialContracts } from "./clients";
 import { createInitialApplicants, createInitialEmployees, INITIAL_APPLICANT_SEQ } from "./employees";
 import { createInitialResearch } from "./research";
 import { createInitialLogistics } from "./logistics";
+import { createInitialAccounting } from "./accounting";
 import type { EventLogEntry, FactoryEmpireState, MachineKind, MachineState } from "./types";
 
 function createMachine(kind: "cutter" | "assembler"): MachineState {
@@ -133,5 +134,6 @@ export function createInitialState(): FactoryEmpireState {
     dismissedProposals: [],
     research: createInitialResearch(),
     logistics: createInitialLogistics(),
+    accounting: createInitialAccounting(),
   };
 }

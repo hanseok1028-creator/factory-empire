@@ -1,4 +1,5 @@
 import type {
+  AccountingState,
   ActiveContract,
   AiLogEntry,
   AiLogStatus,
@@ -8,7 +9,9 @@ import type {
   ClientState,
   ContractsState,
   ContractOffer,
+  DailySnapshot,
   DepartmentId,
+  Deposit,
   EconomyState,
   EmployeePayType,
   EmployeePersonality,
@@ -22,6 +25,7 @@ import type {
   FinanceState,
   GameSpeed,
   GraphicsPreset,
+  InvestmentProductId,
   LogisticsState,
   MachineState,
   MarketCycle,
@@ -68,6 +72,12 @@ import {
   TRANSPORT_RATES,
   WAREHOUSE_LEVELS,
 } from "../sim/logistics";
+import {
+  ACCOUNTING,
+  createInitialAccounting,
+  getBondMaturityDay,
+  INVESTMENT_PRODUCT_IDS,
+} from "../sim/accounting";
 import type { StorageAdapter } from "./storage";
 
 export const SAVE_FORMAT = "factory-empire-save" as const;
@@ -953,6 +963,151 @@ export function validateStateObject(raw: unknown): FactoryEmpireState {
     };
   }
 
+  /* ── Phase 12: 재무 · 회계 · 투자(accounting) ──
+   * v0.11.0 세이브에는 없다 → dailySnapshots [] · deposits [] · 누적 투자 0 으로 기본값 보강.
+   * (일 증분 기준점 lastCloseRevenue/Expenses 는 기존 누적값으로 잡아 마이그레이션 이전 손익을 중복 계상하지 않는다.)
+   * 존재하면 스냅샷(30일 상한 · 일차 연속 · 순이익 일치), 보유 상품(상품·원금 단위·만기일·이자 범위),
+   * 누적 투자·해지·실현손익 불변식을 엄격히 검증(변조 거부)하고 고정 키 순서로 재구성한다. */
+  let accounting: AccountingState;
+  if (raw.accounting === undefined) {
+    accounting = createInitialAccounting();
+    accounting.lastCloseRevenue = totalRevenueNum;
+    accounting.lastCloseExpenses = totalExpensesNum;
+  } else {
+    if (!isObj(raw.accounting)) return fail("accounting 형식 오류");
+    const ac = raw.accounting;
+    if (!Array.isArray(ac.dailySnapshots)) return fail("accounting.dailySnapshots 형식 오류");
+    if (ac.dailySnapshots.length > ACCOUNTING.snapshotCap) {
+      return fail(`accounting.dailySnapshots 개수 상한 초과 (최대 ${ACCOUNTING.snapshotCap}일)`);
+    }
+    const rawSnapshots: unknown[] = ac.dailySnapshots;
+    const snapshots: DailySnapshot[] = rawSnapshots.map((sn, i) => {
+      if (!isObj(sn)) return fail(`accounting.dailySnapshots[${i}] 오류`);
+      if (!isFiniteNum(sn.day) || !Number.isInteger(sn.day) || sn.day < 1 || sn.day > 1_000_000) {
+        return fail(`accounting.dailySnapshots[${i}].day 오류`);
+      }
+      if (sn.day >= clockDay) return fail(`accounting.dailySnapshots[${i}].day 오류 (현재 일차 ${clockDay} 이상)`);
+      if (i > 0) {
+        const prev = rawSnapshots[i - 1] as Record<string, unknown>;
+        if (sn.day !== (prev.day as number) + 1) return fail(`accounting.dailySnapshots[${i}].day 오류 (일차 연속성)`);
+      }
+      if (!isFiniteNum(sn.revenue) || !Number.isInteger(sn.revenue) || sn.revenue < 0 || sn.revenue > 1_000_000_000_000) {
+        return fail(`accounting.dailySnapshots[${i}].revenue 오류`);
+      }
+      if (!isFiniteNum(sn.expenses) || !Number.isInteger(sn.expenses) || sn.expenses < 0 || sn.expenses > 1_000_000_000_000) {
+        return fail(`accounting.dailySnapshots[${i}].expenses 오류`);
+      }
+      if (!isFiniteNum(sn.netProfit) || !Number.isInteger(sn.netProfit)) return fail(`accounting.dailySnapshots[${i}].netProfit 오류`);
+      if (sn.netProfit !== sn.revenue - sn.expenses) return fail(`accounting.dailySnapshots[${i}].netProfit 불일치 (매출 − 비용)`);
+      if (!isFiniteNum(sn.cash) || !Number.isInteger(sn.cash) || Math.abs(sn.cash) > 1_000_000_000_000_000) {
+        return fail(`accounting.dailySnapshots[${i}].cash 오류`);
+      }
+      if (!isFiniteNum(sn.loanBalance) || !Number.isInteger(sn.loanBalance) || sn.loanBalance < 0 || sn.loanBalance > FINANCE.maxLoanBalance) {
+        return fail(`accounting.dailySnapshots[${i}].loanBalance 오류`);
+      }
+      if (!isFiniteNum(sn.enterpriseValue) || !Number.isInteger(sn.enterpriseValue) || Math.abs(sn.enterpriseValue) > 1_000_000_000_000_000) {
+        return fail(`accounting.dailySnapshots[${i}].enterpriseValue 오류`);
+      }
+      return {
+        day: sn.day,
+        revenue: sn.revenue,
+        expenses: sn.expenses,
+        netProfit: sn.netProfit,
+        cash: sn.cash,
+        loanBalance: sn.loanBalance,
+        enterpriseValue: sn.enterpriseValue,
+      } satisfies DailySnapshot;
+    });
+    if (snapshots.length > 0 && snapshots[snapshots.length - 1].day !== clockDay - 1) {
+      return fail("accounting.dailySnapshots 마지막 마감 일차 오류 (직전 일차 스냅샷 필요)");
+    }
+
+    if (!Array.isArray(ac.deposits)) return fail("accounting.deposits 형식 오류");
+    if (ac.deposits.length > ACCOUNTING.maxDeposits) {
+      return fail(`accounting.deposits 개수 상한 초과 (최대 ${ACCOUNTING.maxDeposits}건)`);
+    }
+    const seenDeposit = new Set<string>();
+    let activePrincipal = 0;
+    const deposits: Deposit[] = ac.deposits.map((dp, i) => {
+      if (!isObj(dp)) return fail(`accounting.deposits[${i}] 오류`);
+      if (typeof dp.id !== "string" || !/^dep-\d+$/.test(dp.id) || dp.id.length > 24 || seenDeposit.has(dp.id)) {
+        return fail(`accounting.deposits[${i}].id 오류`);
+      }
+      seenDeposit.add(dp.id);
+      if (!INVESTMENT_PRODUCT_IDS.includes(dp.product as InvestmentProductId)) {
+        return fail(`accounting.deposits[${i}].product 알 수 없는 투자 상품`);
+      }
+      const product = dp.product as InvestmentProductId;
+      if (!isFiniteNum(dp.principal) || !ACCOUNTING.investTiers.includes(dp.principal)) {
+        return fail(`accounting.deposits[${i}].principal 오류 (₩1,000,000 또는 ₩5,000,000)`);
+      }
+      if (!isFiniteNum(dp.openedDay) || !Number.isInteger(dp.openedDay) || dp.openedDay < 1 || dp.openedDay > clockDay) {
+        return fail(`accounting.deposits[${i}].openedDay 오류`);
+      }
+      if (!isFiniteNum(dp.openedTick) || !Number.isInteger(dp.openedTick) || dp.openedTick < 0 || dp.openedTick > 1_000_000_000_000) {
+        return fail(`accounting.deposits[${i}].openedTick 오류`);
+      }
+      let maturityDay: number | null = null;
+      if (product === "bond") {
+        const expected = getBondMaturityDay(dp.openedDay);
+        if (!isFiniteNum(dp.maturityDay) || dp.maturityDay !== expected) {
+          return fail(`accounting.deposits[${i}].maturityDay 오류 (가입일 + ${ACCOUNTING.bondTermDays}일)`);
+        }
+        if (expected < clockDay) return fail(`accounting.deposits[${i}].maturityDay 오류 (만기 지난 채권형 보유)`);
+        maturityDay = expected;
+      } else if (dp.maturityDay !== null) {
+        return fail(`accounting.deposits[${i}].maturityDay 오류 (null 이어야 합니다)`);
+      }
+      if (!isFiniteNum(dp.accrued) || !Number.isInteger(dp.accrued)) return fail(`accounting.deposits[${i}].accrued 오류`);
+      if (dp.accrued > dp.principal * ACCOUNTING.accruedMaxRatio || dp.accrued < dp.principal * ACCOUNTING.accruedMinRatio) {
+        return fail(`accounting.deposits[${i}].accrued 범위 오류`);
+      }
+      if (product !== "stock-index" && dp.accrued < 0) return fail(`accounting.deposits[${i}].accrued 음수 오류 (MMF·채권형)`);
+      activePrincipal += dp.principal;
+      return {
+        id: dp.id,
+        product,
+        principal: dp.principal,
+        openedDay: dp.openedDay,
+        openedTick: dp.openedTick,
+        maturityDay,
+        accrued: dp.accrued,
+      } satisfies Deposit;
+    });
+
+    for (const k of ["totalInvested", "totalWithdrawn", "lastCloseRevenue", "lastCloseExpenses"] as const) {
+      if (!isFiniteNum(ac[k]) || !Number.isInteger(ac[k]) || (ac[k] as number) < 0 || (ac[k] as number) > 1_000_000_000_000_000) {
+        return fail(`accounting.${k} 오류`);
+      }
+    }
+    if (
+      !isFiniteNum(ac.totalInvestmentIncome) ||
+      !Number.isInteger(ac.totalInvestmentIncome) ||
+      Math.abs(ac.totalInvestmentIncome) > 1_000_000_000_000_000
+    ) {
+      return fail("accounting.totalInvestmentIncome 오류");
+    }
+    const totalInvested = ac.totalInvested as number;
+    const totalWithdrawn = ac.totalWithdrawn as number;
+    const totalInvestmentIncome = ac.totalInvestmentIncome as number;
+    if (totalInvested < activePrincipal) return fail("accounting.totalInvested 오류 (보유 원금 합계보다 작음)");
+    if (totalInvestmentIncome !== totalWithdrawn - (totalInvested - activePrincipal)) {
+      return fail("accounting 누적 실현손익 불일치 (해지 − (가입 − 보유 원금) ≠ 총 투자손익)");
+    }
+    if ((ac.lastCloseRevenue as number) > totalRevenueNum) return fail("accounting.lastCloseRevenue 오류 (누적 매출 초과)");
+    if ((ac.lastCloseExpenses as number) > totalExpensesNum) return fail("accounting.lastCloseExpenses 오류 (누적 비용 초과)");
+
+    accounting = {
+      dailySnapshots: snapshots,
+      deposits,
+      totalInvested,
+      totalWithdrawn,
+      totalInvestmentIncome,
+      lastCloseRevenue: ac.lastCloseRevenue as number,
+      lastCloseExpenses: ac.lastCloseExpenses as number,
+    };
+  }
+
   return {
     schema: "factory-empire-state",
     version: 1,
@@ -1026,6 +1181,7 @@ export function validateStateObject(raw: unknown): FactoryEmpireState {
     dismissedProposals,
     research,
     logistics,
+    accounting,
   };
 }
 

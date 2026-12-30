@@ -32,6 +32,7 @@ import { departmentLabel, getEmployeeDailyPay, getExpectedDailyPay, getStaffSumm
 import { formatWon } from "./format";
 import { getMaintenancePerDay, getRepairCost } from "./machines";
 import { LOGISTICS, getInTransitCount, getLogisticsSummary, getWarehouseUsage } from "./logistics";
+import { getAccountingSummary } from "./accounting";
 import { TECH_BY_ID, TECH_COUNT } from "./research";
 import { appendLog, cloneState } from "./stateUtils";
 import type {
@@ -579,6 +580,8 @@ export function buildAiBriefing(s: FactoryEmpireState): AiBriefing {
   }
   // Phase 11: 물류·창고 경고
   const lgSummary = getLogisticsSummary(s);
+  // Phase 12: 재무 · 기업가치 (대차대조표 · 비율 · 투자 상품)
+  const acct = getAccountingSummary(s);
   if (lgSummary.usage.full) {
     alerts.push({
       tone: "bad",
@@ -655,6 +658,12 @@ export function buildAiBriefing(s: FactoryEmpireState): AiBriefing {
       value: `창고 ${lgSummary.usage.usagePct}% · 트럭 ${lgSummary.truckCount}대`,
       sub: `물류·운송비 ${formatWon(s.company.expenseBreakdown.logistics)} · 안전재고 ${lgSummary.safetyStock}개 · ${lgSummary.expressMode ? "급행 운송" : "일반 운송"}${lgSummary.inTransit > 0 ? ` · 운송 중 ${lgSummary.inTransit}건` : ""}`,
       tone: lgSummary.usage.full ? "bad" : lgSummary.usage.ratio >= 0.85 ? "amber" : "plain",
+    },
+    {
+      label: "재무 · 기업가치",
+      value: `기업가치 ${formatWon(acct.valuation.enterpriseValue)}`,
+      sub: `순자산 ${formatWon(acct.valuation.equity)} · 부채비율 ${acct.ratios.debtRatioPct === null ? "—" : `${acct.ratios.debtRatioPct.toFixed(1)}%`} · 일별 이익 ${acct.valuation.latestDailyProfit >= 0 ? "+" : "-"}${formatWon(Math.abs(acct.valuation.latestDailyProfit))} · 운용 상품 ${acct.deposits.length}건`,
+      tone: acct.valuation.equity > 0 ? "cyan" : "bad",
     },
   ];
 
@@ -808,6 +817,25 @@ export interface AiStateSummary {
     inTransit: number;
     recentShipments: { kind: string; typeLabel: string; label: string; qty: number; departTick: number; arriveTick: number; cost: number; express: boolean; completed: boolean }[];
   };
+  /** Phase 12: 재무 · 회계 · 투자 상태 (기업가치 · 순자산 · 비율 · 일별 스냅샷 · 보유 상품) */
+  accounting: {
+    dailyDays: number[];
+    latestDailyProfit: number;
+    totalAssets: number;
+    totalLiabilities: number;
+    equity: number;
+    enterpriseValue: number;
+    trustBonus: number;
+    netProfitMarginPct: number;
+    debtRatioPct: number | null;
+    roePct: number | null;
+    roaPct: number | null;
+    totalInvested: number;
+    totalWithdrawn: number;
+    totalInvestmentIncome: number;
+    unrealizedIncome: number;
+    deposits: { id: string; product: string; principal: number; currentValue: number; accrued: number; openedDay: number; maturityDay: number | null }[];
+  };
   pendingProposals: { id: string; kind: AiProposalKind; title: string; evidence: string }[];
 }
 
@@ -817,6 +845,7 @@ export function buildAiStateSummary(s: FactoryEmpireState): AiStateSummary {
   const cs = getContractsSummary(s);
   const unit = getEffectiveUnitPrice(s, prod.id);
   const usage = getWarehouseUsage(s);
+  const acct = getAccountingSummary(s);
   return {
     day: s.clock.day,
     timeLabel: aiTimeLabel(s),
@@ -949,6 +978,32 @@ export function buildAiStateSummary(s: FactoryEmpireState): AiStateSummary {
         cost: e.cost,
         express: e.express,
         completed: e.completed,
+      })),
+    },
+    accounting: {
+      dailyDays: acct.snapshots.map((d) => d.day),
+      latestDailyProfit: acct.valuation.latestDailyProfit,
+      totalAssets: acct.valuation.totalAssets,
+      totalLiabilities: acct.valuation.liabilities,
+      equity: acct.valuation.equity,
+      enterpriseValue: acct.valuation.enterpriseValue,
+      trustBonus: acct.valuation.trustBonus,
+      netProfitMarginPct: acct.ratios.netProfitMarginPct,
+      debtRatioPct: acct.ratios.debtRatioPct,
+      roePct: acct.ratios.roePct,
+      roaPct: acct.ratios.roaPct,
+      totalInvested: acct.totalInvested,
+      totalWithdrawn: acct.totalWithdrawn,
+      totalInvestmentIncome: acct.totalInvestmentIncome,
+      unrealizedIncome: acct.unrealizedIncome,
+      deposits: acct.deposits.map((d) => ({
+        id: d.id,
+        product: d.product,
+        principal: d.principal,
+        currentValue: d.currentValue,
+        accrued: d.accrued,
+        openedDay: d.openedDay,
+        maturityDay: d.maturityDay,
       })),
     },
     pendingProposals: generateProposals(s).map((p) => ({ id: p.id, kind: p.kind, title: p.title, evidence: p.evidence })),

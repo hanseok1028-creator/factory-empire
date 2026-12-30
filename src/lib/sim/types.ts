@@ -255,6 +255,65 @@ export type LogisticsOp =
   | { type: "set-safety-stock"; value: number }
   | { type: "set-express"; enabled: boolean };
 
+/* ────────────────────────── Phase 12: 재무 · 회계 · 투자 ────────────────────────── */
+export type InvestmentProductId = "mmf" | "bond" | "stock-index";
+
+/** Phase 12: 일별 재무 스냅샷 1건 (자정 정산 직후 기록) */
+export interface DailySnapshot {
+  /** 마감 일차 (해당 일자 영업이 끝난 날 = 자정 직전 일차) */
+  day: number;
+  /** 일 증분 매출 (원) */
+  revenue: number;
+  /** 일 증분 비용 (원) */
+  expenses: number;
+  /** 일 순이익 = revenue − expenses */
+  netProfit: number;
+  /** 기말 보유 자금 (원) */
+  cash: number;
+  /** 기말 대출 잔액 (원) */
+  loanBalance: number;
+  /** 기말 기업가치 (EV = 순자산 + 최근 일이익×10 + 거래처 신뢰도 보너스) */
+  enterpriseValue: number;
+}
+
+/** Phase 12: 투자 상품 보유 1건 */
+export interface Deposit {
+  /** 'dep-1' … */
+  id: string;
+  product: InvestmentProductId;
+  /** 원금 (₩1,000,000 / ₩5,000,000) */
+  principal: number;
+  openedDay: number;
+  openedTick: number;
+  /** 만기 일차 (채권형 = 가입일 + 7일 · 나머지 null) */
+  maturityDay: number | null;
+  /** 누적 이자·평가손익 (원) — 산업 인덱스 펀드는 음수 가능 */
+  accrued: number;
+}
+
+/** Phase 12: 재무 · 회계 · 투자 상태 */
+export interface AccountingState {
+  /** 최근 30일 일별 재무 스냅샷 (오래된 순) */
+  dailySnapshots: DailySnapshot[];
+  /** 보유 투자 상품 (최대 12건) */
+  deposits: Deposit[];
+  /** 누적 투자 가입액 (원) */
+  totalInvested: number;
+  /** 누적 해지·만기 상환액 (원 · 원금+실현손익) */
+  totalWithdrawn: number;
+  /** 누적 실현 투자손익 (원 · 해지·만기 시 확정, 음수 가능) */
+  totalInvestmentIncome: number;
+  /** 직전 마감 스냅샷 시점의 누적 매출 (일 증분 계산 기준) */
+  lastCloseRevenue: number;
+  /** 직전 마감 스냅샷 시점의 누적 비용 (일 증분 계산 기준) */
+  lastCloseExpenses: number;
+}
+
+/** Phase 12: 재무 · 투자 조작 */
+export type AccountingOp =
+  | { type: "invest"; product: InvestmentProductId; amount: number }
+  | { type: "withdraw"; depositId: string };
+
 /* ────────────────────────── Phase 8: 거래처 · 계약 · 납품 ────────────────────────── */
 export type ClientScale = "소" | "중" | "대";
 
@@ -645,6 +704,8 @@ export interface FactoryEmpireState {
   research: ResearchState;
   /** Phase 11: 물류 · 창고 · 운송 상태 */
   logistics: LogisticsState;
+  /** Phase 12: 재무 · 회계 · 투자 상태 (일별 스냅샷 · 투자 상품) */
+  accounting: AccountingState;
 }
 
 /** Phase 5: 기계 상세 조작 정보 (수리·업그레이드) */

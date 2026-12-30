@@ -1,0 +1,297 @@
+{
+  "base": "http://127.0.0.1:3100",
+  "startedAt": "2026-12-31 05:04:35",
+  "checks": [
+    {
+      "name": "[가로] 레이아웃 = landscape · v0.12.0 핸들",
+      "pass": true,
+      "detail": "layout=landscape"
+    },
+    {
+      "name": "[가로] v0.11.0 세이브 마이그레이션: accounting 기본값 보강 · 자금 ₩39,600,000 · 2일차 유지 · 현금 불변식",
+      "pass": true,
+      "detail": "cash=39600000 lastExp=10400000 keys=['dailySnapshots', 'deposits', 'totalInvested', 'totalWithdrawn', 'totalInvestmentIncome', 'lastCloseRevenue', 'lastCloseExpenses']"
+    },
+    {
+      "name": "[가로] 재무 모달: 제목 '재무' · 4탭(요약 / 대출·신용 / 시장·경기 / 투자·자산) · 모든 탭 44px 이상",
+      "pass": true,
+      "detail": "tabH=44/44/44/44"
+    },
+    {
+      "name": "[가로] 요약 탭 재무 비율 카드: 순이익률 · 부채비율 · ROE·ROA · 순자산 · 기업가치 · 투자 평가액",
+      "pass": true,
+      "detail": "margin=0.0% debt=0.0% EV=₩67,254,000 expectedEV=₩67,254,000"
+    },
+    {
+      "name": "[가로] 요약 탭 초기 추이 그래프: 스냅샷 0일 → 빈 안내(자정 정산 시 기록) · 기록 0일 / 최대 30일 · 현금 불변식 일치 · 투자 활동 행",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 투자·자산 탭 대차대조표: 유동자산(현금·재고 시가·투자) / 고정자산(설비·창고·트럭·부지) / 자산·부채·자본·기업가치",
+      "pass": true,
+      "detail": "eq=₩67,254,000 exp=₩67,254,000 assets=₩67,254,000"
+    },
+    {
+      "name": "[가로] 투자 상품 3종 카드: 수시 입출금 MMF(연 3.2%) · 안정 채권형(연 5.4% · 7일 만기) · 산업 인덱스 펀드(경기 연동) · 가입 버튼 6개 44px",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] MMF ₩100만 가입: 현금 −₩1,000,000 (₩38,600,000) · 비용 불변 · dep-1(만기 null · accrued 0) · 현금 불변식",
+      "pass": true,
+      "detail": "cash=38600000 deposits=[{'id': 'dep-1', 'product': 'mmf', 'principal': 1000000, 'openedDay': 2, 'openedTick': 2880, 'maturityDay': None, 'accrued': 0}]"
+    },
+    {
+      "name": "[가로] 가입 후 UI: 보유 상품 목록에 dep-1(수시 입출금 MMF · 원금 ₩1,000,000 → 평가액 ₩1,000,000) · 해지 버튼 44px",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 채권형 ₩500만 가입: dep-2(만기 9일차 = 2일차+7) · 현금 ₩33,600,000 · 누적 가입 ₩6,000,000 · UI 만기 D-7 표시",
+      "pass": true,
+      "detail": "cash=33600000 dep2={'id': 'dep-2', 'product': 'bond', 'principal': 5000000, 'openedDay': 2, 'openedTick': 2880, 'maturityDay': 9, 'accrued': 0}"
+    },
+    {
+      "name": "[가로] 투자·자산 탭 요약 갱신: 투자 상품 평가액 ₩6,000,000 · 보유 2/12건 · 대차대조표 투자 상품 ₩6,000,000 · 유동자산 +₩6,000,000",
+      "pass": true,
+      "detail": "value=₩6,000,000"
+    },
+    {
+      "name": "[가로] 10x 배속 → 자정 통과: 3일차 진입 · 배속 0 복귀",
+      "pass": true,
+      "detail": "day=3 speed=0"
+    },
+    {
+      "name": "[가로] 자정 정산: 일별 스냅샷 1건(2일차 마감) · 일 증분 매출/비용 · netProfit = 매출−비용 · 기말 현금/대출/기업가치 · 현금 연결",
+      "pass": true,
+      "detail": "snap={'day': 2, 'revenue': 150000, 'expenses': 758791, 'netProfit': -608791, 'cash': 32991209, 'loanBalance': 0, 'enterpriseValue': 60501367} bridge=True lastCloseRev=150000 revNow=150000"
+    },
+    {
+      "name": "[가로] 자정 이자 반영: MMF 100만 +₩88 · 채권형 500만 +₩740 (미실현 · 현금 변동 없음) · '투자 일일 정산' 로그",
+      "pass": true,
+      "detail": "mmf=88 bond=740"
+    },
+    {
+      "name": "[가로] 스냅샷 기업가치 = 순자산 + 당일 순이익×10 + 신뢰도 보너스 (Python 독립 계산과 1% 이내 일치)",
+      "pass": true,
+      "detail": "snapEV=60501367 expectedNow=60504274"
+    },
+    {
+      "name": "[가로] 산업 인덱스 펀드 ₩100만 가입: dep-3(만기 null) · 현금 −₩1,000,000 · 누적 가입 ₩7,000,000 · 현금 불변식",
+      "pass": true,
+      "detail": "cash=31983709 dep3={'id': 'dep-3', 'product': 'stock-index', 'principal': 1000000, 'openedDay': 3, 'openedTick': 2957, 'maturityDay': None, 'accrued': 0}"
+    },
+    {
+      "name": "[가로] MMF 해지: 원금 ₩1,000,000 + 이자 ₩88 = +₩1,000,088 입금 · 누적 해지 ₩1,000,088 · 실현손익 +₩88 · dep-1 제거 · 현금 불변식",
+      "pass": true,
+      "detail": "cash=32983797 withdrawn=1000088 income=88"
+    },
+    {
+      "name": "[가로] 채권형 중도 해지(만기 9일차 전): 원금 ₩5,000,000만 입금 · 이자 ₩740 미지급(실현손익 +₩88 유지) · dep-2 제거",
+      "pass": true,
+      "detail": "cash=37983797 withdrawn=6000088 income=88"
+    },
+    {
+      "name": "[가로] 잔여 보유 상품 1건(dep-3 인덱스 펀드) · 투자 요약: 평가액 ₩1,000,000 · 누적 실현 +₩88 · 보유 1/12건 · 평가손익 0",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 요약 탭 SVG 추이 그래프: data-days=1 · 매출/비용/순이익 선 3개 · 최신 2일차 요약 · 기록 1일 / 최대 30일",
+      "pass": true,
+      "detail": "days=1 latest=2일차 · 매출 ₩150,000 · 비용 ₩758,791 · 순이익 -₩608,791 · 기업가치 ₩60,501,367"
+    },
+    {
+      "name": "[가로] 요약 탭 비율·기업가치 갱신: 순이익률 · 부채비율 · 순자산 · 기업가치 일치 · 투자 상품 평가액 ₩1,000,000 · 현금 불변식",
+      "pass": true,
+      "detail": "EV=₩60,503,534 margin=-7344.2% expMargin=-7344.2%"
+    },
+    {
+      "name": "[가로] 저장(flushSave) 성공",
+      "pass": true,
+      "detail": "{'lastSavedAt': 1798661117764, 'lastError': None, 'failCount': 0}"
+    },
+    {
+      "name": "[가로] 새로고침 복원: 일별 스냅샷 1건 · 보유 상품 dep-3 · 누적 가입 ₩7,000,000 · 해지 ₩6,000,088 · 실현손익 ₩88 · 현금·현금 불변식 유지",
+      "pass": true,
+      "detail": "cash=37983797 deposits=['dep-3'] inv=7000000 wd=6000088"
+    },
+    {
+      "name": "[가로] 새로고침 후 재무 모달(요약 기본 탭): 추이 그래프 data-days=1 · 최신 2일차 · 기업가치 표시",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] 새로고침 후 투자·자산 탭: 보유 1건(dep-3 인덱스 펀드) · 투자 평가액 ₩1,000,000 · 누적 실현 +₩88",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[가로] pageerror 0 · console.error 0",
+      "pass": true,
+      "detail": "console=0 page=0"
+    },
+    {
+      "name": "[복원] Phase 12 상태 유지: 스냅샷 1건(2일차) · dep-3 · 누적 가입 ₩7,000,000 · 해지 ₩6,000,088 · 실현 +₩88 · 현금 불변식",
+      "pass": true,
+      "detail": "cash=37983797 inv=7000000 wd=6000088"
+    },
+    {
+      "name": "[복원] 재무 요약 탭: SVG 추이 그래프(data-days=1) · 기업가치 = 독립 계산 일치 · 현금 불변식 일치",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[복원] 투자·자산 탭: 대차대조표 · 보유 dep-3 · 투자 평가액 ₩1,000,000 · 버튼 44px",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[복원] pageerror 0 · console.error 0",
+      "pass": true,
+      "detail": "console=0 page=0"
+    },
+    {
+      "name": "[변조] accounting.totalInvested = −1 → 세이브 거부 · 새 게임(1일차 · ₩50,000,000 · 기본 회계)",
+      "pass": true,
+      "detail": "day=1 cash=50000000 inv=0"
+    },
+    {
+      "name": "[변조] totalInvested: pageerror 0 · console.error 0",
+      "pass": true,
+      "detail": "console=0 page=0"
+    },
+    {
+      "name": "[변조] 보유 상품 principal ₩2,000,000 (가입 단위 ₩100만/₩500만 아님) → 세이브 거부 · 새 게임",
+      "pass": true,
+      "detail": "cash=50000000 deposits=0"
+    },
+    {
+      "name": "[변조] 원금 단위: pageerror 0 · console.error 0",
+      "pass": true,
+      "detail": "console=0 page=0"
+    },
+    {
+      "name": "[변조] 일별 스냅샷 netProfit 60,000 ≠ 매출 100,000 − 비용 50,000 → 세이브 거부 · 새 게임",
+      "pass": true,
+      "detail": "snaps=0 cash=50000000"
+    },
+    {
+      "name": "[변조] 스냅샷 순이익 불일치: pageerror 0 · console.error 0",
+      "pass": true,
+      "detail": "console=0 page=0"
+    },
+    {
+      "name": "[변조] 채권형 maturityDay 7 (가입일 1 + 7 = 8 아님) → 세이브 거부 · 새 게임",
+      "pass": true,
+      "detail": "cash=50000000 deposits=0"
+    },
+    {
+      "name": "[변조] 채권 만기일: pageerror 0 · console.error 0",
+      "pass": true,
+      "detail": "console=0 page=0"
+    },
+    {
+      "name": "[세로] 레이아웃 = portrait · 가로 오버플로 없음",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[세로] 재무 모달: 4탭 모두 44px 이상 · 요약 탭 표시 · 가로 오버플로 없음",
+      "pass": true,
+      "detail": "tabH=44/44/44/44"
+    },
+    {
+      "name": "[세로] 투자·자산 탭: 대차대조표 · 투자 상품 3종 · 가입/해지 버튼 44px · 가로 오버플로 없음",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[세로] pageerror 0 · console.error 0",
+      "pass": true,
+      "detail": "console=0 page=0"
+    },
+    {
+      "name": "[PC] 레이아웃 = desktop · 좌측 레일 표시 · 가로 오버플로 없음 · 복원 상태(스냅샷 1건 · dep-3 · 누적 가입 ₩7,000,000)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[PC] 하단 바: 'Phase 1~12 구현 · v0.12.0' · '재무' 버튼 4탭 반영",
+      "pass": true,
+      "detail": "기업 관리 재무 거래처 AI 보고 3 물류 통계 설정 Phase 1~12 구현 · v0.12.0"
+    },
+    {
+      "name": "[PC] 재무 모달 4탭(요약·대출·시장·투자) · 폭 760 · 요약 탭 SVG 추이 그래프 + 재무 비율 카드",
+      "pass": true,
+      "detail": "w=760 EV=₩60,503,534"
+    },
+    {
+      "name": "[PC] 대출·신용 탭 회귀: 기업 신용도 70.x / 100 · 대출 잔액 ₩0 · 대출 상품 3종",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[PC] 시장·경기 탭 회귀: 경기 사이클 · 원자재 시세 · 품질 등급 · 제품별 마진 표시",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[PC] 투자·자산 탭: 대차대조표 수치 일치(자산·자본·EV) · 상품 3종 · 보유 dep-3 · 버튼 44px",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[PC] 통계 stats-phase12: 기업가치 · 순자산 · 부채비율·순이익률 · 투자 상품 평가액 ₩1,000,000",
+      "pass": true,
+      "detail": "EV=₩60,503,534 eq=₩66,591,444 ratio=0.0% · -7344.2%"
+    },
+    {
+      "name": "[PC] AI 보고: '재무 · 기업가치' 스탯 카드에 기업가치·순자산·부채비율 표시",
+      "pass": true,
+      "detail": "AI 보고 실제 상태 기반 결정적 업무 보고·제안 승인 · 직원 대화 (2탭) 업무 보고·제안 3 직원 대화 결정적 경영 보고 · LLM 0회 · 실제 상태 수치만 사용 3일차 00:04 3일차 00:04 · 자금 "
+    },
+    {
+      "name": "[PC] 기업 관리: 로드맵 'Phase 1~12 구현 완료' · '재무 · 회계 · 투자' 완료(예정 아님) · 기업 현황 유지",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "[PC] pageerror 0 · console.error 0",
+      "pass": true,
+      "detail": "console=0 page=0"
+    },
+    {
+      "name": "프로덕션 서버 종료 확인 (포트 3100 닫힘)",
+      "pass": true,
+      "detail": "port_open=False"
+    }
+  ],
+  "steps": [
+    "프로덕션 서버 시작 (next start -p 3100 · Phase 12 오프라인 모드)…",
+    "서버 준비 완료: http://127.0.0.1:3100",
+    "═══ [1] 모바일 가로 844×390 (1순위) — Phase 12 재무·회계·투자 검증 시작 ═══",
+    "스크린샷 저장: screenshots/v12-accounting/mobile-landscape-finance-invest.png",
+    "스크린샷 저장: screenshots/v12-accounting/mobile-landscape-finance-chart.png",
+    "═══ [2] 새 브라우저 프로세스로 새로고침 복원 검증 ═══",
+    "═══ [3] 변조 세이브 거부 (totalInvested 음수 / 원금 ₩200만 / 스냅샷 netProfit 불일치 / 채권 만기일 오류) ═══",
+    "═══ [4] 모바일 세로 390×844 회귀 검증 ═══",
+    "═══ [5] PC 1280×800 회귀 검증 ═══",
+    "스크린샷 저장: screenshots/v12-accounting/desktop-phase12.png"
+  ],
+  "console_errors": [],
+  "page_errors": [],
+  "screenshots": [
+    "screenshots/v12-accounting/mobile-landscape-finance-invest.png",
+    "screenshots/v12-accounting/mobile-landscape-finance-chart.png",
+    "screenshots/v12-accounting/desktop-phase12.png"
+  ],
+  "metrics": {},
+  "ok": true,
+  "summary": {
+    "passed": 53,
+    "failed": 0,
+    "total": 53
+  }
+}

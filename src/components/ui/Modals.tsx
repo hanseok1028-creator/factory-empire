@@ -48,7 +48,12 @@ import {
 import { getDailyPayrollTotal, getStaffSummary } from "@/lib/sim/employees";
 import { getDailyResearchRp, getResearchModifiers, TECH_COUNT, TECH_DEFS } from "@/lib/sim/research";
 import { getLogisticsSummary, getTransportQuote, LOGISTICS } from "@/lib/sim/logistics";
-import type { CameraMode, ContractsOp, FactoryEmpireState, FinanceOp, GraphicsPreset, LogisticsOp, SettingsState, Tone } from "@/lib/sim/types";
+import {
+  ACCOUNTING,
+  getAccountingSummary,
+  INVESTMENT_PRODUCTS,
+} from "@/lib/sim/accounting";
+import type { AccountingOp, CameraMode, ContractsOp, DailySnapshot, FactoryEmpireState, FinanceOp, GraphicsPreset, LogisticsOp, SettingsState, Tone } from "@/lib/sim/types";
 import type { SlotMeta } from "@/lib/save/saveManager";
 import { Icon, type IconName } from "./Icons";
 import { ToneChip } from "./LeftMenu";
@@ -56,8 +61,8 @@ import AiBriefingPanel, { type AiTab } from "./AiBriefingPanel";
 
 export type ModalId = "company" | "finance" | "contacts" | "ai" | "logistics" | "stats" | "settings";
 
-/** Phase 7: 재무 모달 탭 */
-export type FinanceTab = "summary" | "loan" | "market";
+/** Phase 7: 재무 모달 탭 — Phase 12: 투자·자산 탭 추가(4탭) */
+export type FinanceTab = "summary" | "loan" | "market" | "invest";
 
 /** Phase 8: 거래처 모달 탭 */
 export type ContactsTab = "offers" | "active" | "clients";
@@ -79,10 +84,11 @@ interface ModalHostProps {
   onImportFile: (file: File) => void;
   onSettingChange: (partial: Partial<SettingsState>) => void;
   onResetGame: () => void;
-  /** Phase 7: 재무 모달 탭 상태 · 대출/상환 조작 */
+  /** Phase 7: 재무 모달 탭 상태 · 대출/상환 조작 · Phase 12: 투자 가입/해지 조작 */
   financeTab?: FinanceTab;
   onFinanceTab?: (tab: FinanceTab) => void;
   onFinanceOp?: (op: FinanceOp) => void;
+  onAccountingOp?: (op: AccountingOp) => void;
   /** Phase 8: 거래처 모달 탭 상태 · 계약 수락/납품/취소 조작 */
   contactsTab?: ContactsTab;
   onContactsTab?: (tab: ContactsTab) => void;
@@ -99,8 +105,8 @@ interface ModalHostProps {
 }
 
 const MODAL_META: Record<ModalId, { title: string; subtitle: string; icon: IconName }> = {
-  company: { title: "기업 관리", subtitle: "한빛정밀 · 기업 현황과 14단계 로드맵 (Phase 1~11 완료)", icon: "company" },
-  finance: { title: "재무", subtitle: "손익·현금흐름 · 대출·신용 · 시장·경기 (3탭)", icon: "finance" },
+  company: { title: "기업 관리", subtitle: "한빛정밀 · 기업 현황과 14단계 로드맵 (Phase 1~12 완료)", icon: "company" },
+  finance: { title: "재무", subtitle: "손익·현금흐름 · 대출·신용 · 시장·경기 · 투자·자산 (4탭)", icon: "finance" },
   contacts: { title: "거래처", subtitle: "거래처 5곳 · 수주 제안 · 진행 계약 · 납품 (3탭)", icon: "contacts" },
   ai: { title: "AI 보고", subtitle: "실제 상태 기반 결정적 업무 보고·제안 승인 · 직원 대화 (2탭)", icon: "ai" },
   logistics: { title: "물류", subtitle: "통합 창고·안전재고 · 트럭 배차·운송비 · 운송 이력 (2탭)", icon: "logistics" },
@@ -245,11 +251,11 @@ function Card({ title, children, right }: { title: string; children: React.React
   );
 }
 
-function KV({ k, v, tone }: { k: string; v: string; tone?: Tone }) {
+function KV({ k, v, tone, testId }: { k: string; v: string; tone?: Tone; testId?: string }) {
   return (
     <div className="flex items-start justify-between gap-3 border-b border-white/5 py-1.5 last:border-b-0">
       <span className="shrink-0 text-[11.5px] text-[var(--muted)]">{k}</span>
-      <span className={`font-num text-right text-[12px] font-semibold ${tone ? TONE_TEXT[tone] : "text-[var(--text)]"}`}>{v}</span>
+      <span data-testid={testId} className={`font-num text-right text-[12px] font-semibold ${tone ? TONE_TEXT[tone] : "text-[var(--text)]"}`}>{v}</span>
     </div>
   );
 }
@@ -267,6 +273,7 @@ export default function ModalHost(props: ModalHostProps) {
           tab={props.financeTab ?? "summary"}
           onTab={props.onFinanceTab ?? (() => undefined)}
           onFinanceOp={props.onFinanceOp}
+          onAccountingOp={props.onAccountingOp}
         />
       )}
       {modal === "contacts" && (
@@ -357,7 +364,7 @@ function CompanyContent({ state }: { state: FactoryEmpireState }) {
         </Card>
       </div>
 
-      <Card title="개발 로드맵 — 14단계 (Phase 1~11 구현 완료)">
+      <Card title="개발 로드맵 — 14단계 (Phase 1~12 구현 완료)">
         <div className="grid grid-cols-1 gap-1.5 md:grid-cols-2">
           {ROADMAP.map((p) => {
             const done = p.status === "done";
@@ -392,11 +399,12 @@ function CompanyContent({ state }: { state: FactoryEmpireState }) {
   );
 }
 
-/* ────────────────────────── 재무 (Phase 7: 요약 / 대출·신용 / 시장·경기 3탭) ────────────────────────── */
+/* ────────────────────────── 재무 (Phase 7 요약 / 대출·신용 / 시장·경기 + Phase 12 투자·자산 = 4탭) ────────────────────────── */
 const FINANCE_TABS: { id: FinanceTab; label: string; testId: string }[] = [
   { id: "summary", label: "요약", testId: "finance-tab-summary" },
   { id: "loan", label: "대출·신용", testId: "finance-tab-loan" },
   { id: "market", label: "시장·경기", testId: "finance-tab-market" },
+  { id: "invest", label: "투자·자산", testId: "finance-tab-invest" },
 ];
 
 function Bar({ pct, tone = "cyan" }: { pct: number; tone?: "cyan" | "amber" | "good" | "bad" }) {
@@ -420,15 +428,17 @@ function FinanceContent({
   tab,
   onTab,
   onFinanceOp,
+  onAccountingOp,
 }: {
   state: FactoryEmpireState;
   tab: FinanceTab;
   onTab: (tab: FinanceTab) => void;
   onFinanceOp?: (op: FinanceOp) => void;
+  onAccountingOp?: (op: AccountingOp) => void;
 }) {
   return (
     <div className="space-y-3" data-testid="finance-content">
-      <div className="grid grid-cols-3 gap-1.5" role="tablist" aria-label="재무 탭">
+      <div className="grid grid-cols-4 gap-1.5" role="tablist" aria-label="재무 탭">
         {FINANCE_TABS.map((t) => {
           const active = tab === t.id;
           return (
@@ -452,12 +462,14 @@ function FinanceContent({
       {tab === "summary" && <FinanceSummaryTab state={state} />}
       {tab === "loan" && <FinanceLoanTab state={state} onFinanceOp={onFinanceOp} />}
       {tab === "market" && <FinanceMarketTab state={state} />}
+      {tab === "invest" && <FinanceInvestTab state={state} onAccountingOp={onAccountingOp} />}
     </div>
   );
 }
 
 function FinanceSummaryTab({ state }: { state: FactoryEmpireState }) {
   const fin = getFinanceSummary(state);
+  const acct = getAccountingSummary(state);
   const prod = getActiveProduct(state);
   const margin = getProductMargin(state, prod.id);
   const risk = isBankruptcyRisk(state);
@@ -487,7 +499,61 @@ function FinanceSummaryTab({ state }: { state: FactoryEmpireState }) {
         />
       </div>
 
-      <Card title="현금 흐름 · 손익표 (누적)" right={<span className="text-[10px] text-[var(--dim)]">기초 + 영업 + 재무 = 기말</span>}>
+      {/* Phase 12: 재무 비율 · 기업가치 */}
+      <div className="grid grid-cols-2 gap-2 md:grid-cols-3" data-testid="finance-ratios">
+        <Stat
+          label="순이익률 (누적)"
+          value={`${acct.ratios.netProfitMarginPct.toFixed(1)}%`}
+          tone={acct.ratios.netProfitMarginPct >= 0 ? "good" : "bad"}
+          sub={`순이익 ${formatSignedWon(fin.profit)} ÷ 매출 ${formatWon(fin.revenue)}`}
+          testId="finance-net-margin"
+        />
+        <Stat
+          label="부채비율 (부채 ÷ 자본)"
+          value={acct.ratios.debtRatioPct === null ? "—" : `${acct.ratios.debtRatioPct.toFixed(1)}%`}
+          tone={acct.ratios.debtRatioPct === null ? "bad" : acct.ratios.debtRatioPct > 200 ? "bad" : acct.ratios.debtRatioPct > 100 ? "amber" : "cyan"}
+          sub={`대출 ${formatWon(acct.valuation.liabilities)} ÷ 순자산 ${formatWon(acct.valuation.equity)}${acct.ratios.debtRatioPct === null ? " · 자본잠식" : ""}`}
+          testId="finance-debt-ratio"
+        />
+        <Stat
+          label="ROE · ROA"
+          value={`${acct.ratios.roePct === null ? "—" : `${acct.ratios.roePct.toFixed(1)}%`} · ${acct.ratios.roaPct === null ? "—" : `${acct.ratios.roaPct.toFixed(1)}%`}`}
+          tone={(acct.ratios.roePct ?? 0) >= 0 ? "cyan" : "bad"}
+          sub={`자기자본이익률 · 총자산이익률 (총자산 ${formatWon(acct.valuation.totalAssets)})`}
+          testId="finance-roe-roa"
+        />
+        <Stat
+          label="순자산 (자본)"
+          value={formatWon(acct.valuation.equity)}
+          tone={acct.valuation.equity >= 0 ? "good" : "bad"}
+          sub={`자산 ${formatWon(acct.valuation.totalAssets)} − 부채 ${formatWon(acct.valuation.liabilities)}`}
+          testId="finance-equity"
+        />
+        <Stat
+          label="기업가치 (EV)"
+          value={formatWon(acct.valuation.enterpriseValue)}
+          tone="amber"
+          sub={`순자산 + 최근 일이익×${ACCOUNTING.evProfitMultiple}(${formatSignedWon(acct.valuation.latestDailyProfit * ACCOUNTING.evProfitMultiple)}) + 신뢰도 보너스 ${formatSignedWon(acct.valuation.trustBonus)}`}
+          testId="finance-enterprise-value"
+        />
+        <Stat
+          label="투자 상품 평가액"
+          value={formatWon(acct.depositValue)}
+          tone="cyan"
+          sub={`원금 ${formatWon(acct.depositPrincipal)} · 평가손익 ${formatSignedWon(acct.unrealizedIncome)} · 보유 ${acct.deposits.length}건`}
+          testId="finance-investment-value"
+        />
+      </div>
+
+      {/* Phase 12: 일별 매출·비용·순이익 SVG 추이 그래프 */}
+      <Card
+        title="일별 매출 · 비용 · 순이익 추이"
+        right={<span className="text-[10px] text-[var(--dim)]" data-testid="finance-daily-count">최근 {acct.snapshots.length}일 / 최대 {ACCOUNTING.snapshotCap}일</span>}
+      >
+        <FinanceDailyChart snapshots={acct.snapshots} />
+      </Card>
+
+      <Card title="현금 흐름 · 손익표 (누적)" right={<span className="text-[10px] text-[var(--dim)]">기초 + 영업 + 재무 + 투자 = 기말</span>}>
         <div data-testid="cash-flow" className="grid grid-cols-1 gap-x-5 md:grid-cols-2">
           <div>
             <div className="mb-1 text-[10px] font-bold tracking-wide text-[var(--cyan)]">영업 활동</div>
@@ -499,8 +565,11 @@ function FinanceSummaryTab({ state }: { state: FactoryEmpireState }) {
             <div className="mb-1 text-[10px] font-bold tracking-wide text-[var(--amber)]">재무 활동</div>
             <KV k="은행 대출 실행" v={formatSignedWon(fin.financing.borrowed)} tone={fin.financing.borrowed > 0 ? "info" : undefined} />
             <KV k="대출 원금 상환" v={formatSignedWon(-fin.financing.repaid)} tone={fin.financing.repaid > 0 ? "warn" : undefined} />
+            <div className="mb-1 mt-1.5 text-[10px] font-bold tracking-wide text-[var(--good)]">투자 활동 (Phase 12)</div>
+            <KV k="투자 상품 가입" v={formatSignedWon(-fin.investing.invested)} tone={fin.investing.invested > 0 ? "warn" : undefined} />
+            <KV k="투자 해지 · 만기 상환" v={formatSignedWon(fin.investing.withdrawn)} tone={fin.investing.withdrawn > 0 ? "good" : undefined} />
             <div className="mt-2 border-t border-white/10 pt-1">
-              <KV k="순현금흐름 (영업 + 재무)" v={formatSignedWon(fin.netCashFlow)} tone={fin.netCashFlow >= 0 ? "good" : "bad"} />
+              <KV k="순현금흐름 (영업 + 재무 + 투자)" v={formatSignedWon(fin.netCashFlow)} tone={fin.netCashFlow >= 0 ? "good" : "bad"} />
               <KV k="기초 자금" v={formatWon(fin.openingCash)} />
               <KV k="기말 자금 (현재 보유)" v={formatWon(fin.closingCash)} tone="warn" />
               <div
@@ -585,6 +654,319 @@ function FinanceSummaryTab({ state }: { state: FactoryEmpireState }) {
             );
           })}
         </div>
+      </Card>
+    </div>
+  );
+}
+
+/* ────────────────────────── Phase 12: 일별 재무 추이 SVG 그래프 ────────────────────────── */
+function formatCompactWon(v: number): string {
+  const abs = Math.abs(v);
+  const sign = v < 0 ? "-" : "";
+  if (abs >= 100_000_000) return `${sign}${(abs / 100_000_000).toFixed(abs >= 1_000_000_000 ? 0 : 1)}억`;
+  if (abs >= 10_000) return `${sign}${Math.round(abs / 10_000).toLocaleString("en-US")}만`;
+  return `${sign}${Math.abs(Math.round(v)).toLocaleString("en-US")}`;
+}
+
+function FinanceDailyChart({ snapshots }: { snapshots: DailySnapshot[] }) {
+  if (snapshots.length === 0) {
+    return (
+      <div
+        data-testid="finance-daily-empty"
+        className="flex h-[150px] flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-white/10 bg-black/20 px-4 text-center"
+      >
+        <span className="text-[11.5px] font-semibold text-[var(--muted)]">아직 일별 재무 기록이 없습니다</span>
+        <span className="text-[10px] leading-relaxed text-[var(--dim)]">
+          자정 정산이 지나면 그날의 매출·비용·순이익·기업가치가 기록됩니다 (최근 {ACCOUNTING.snapshotCap}일 보관)
+        </span>
+      </div>
+    );
+  }
+  const W = 640;
+  const H = 168;
+  const padL = 54;
+  const padR = 12;
+  const padT = 12;
+  const padB = 22;
+  const innerW = W - padL - padR;
+  const innerH = H - padT - padB;
+  const n = snapshots.length;
+  const values = snapshots.flatMap((s) => [s.revenue, s.expenses, s.netProfit, 0]);
+  let minV = Math.min(...values);
+  let maxV = Math.max(...values);
+  if (minV === maxV) maxV = minV + 1;
+  const span = maxV - minV;
+  maxV += span * 0.1;
+  minV -= span * 0.1;
+  const x = (i: number) => padL + (n <= 1 ? innerW / 2 : (i / (n - 1)) * innerW);
+  const y = (v: number) => padT + (1 - (v - minV) / (maxV - minV)) * innerH;
+  const linePath = (key: "revenue" | "expenses" | "netProfit") =>
+    snapshots.map((s, i) => `${i === 0 ? "M" : "L"}${x(i).toFixed(1)},${y(s[key]).toFixed(1)}`).join(" ");
+  const areaPath = `${linePath("revenue")} L${x(n - 1).toFixed(1)},${y(0).toFixed(1)} L${x(0).toFixed(1)},${y(0).toFixed(1)} Z`;
+  const barW = Math.max(4, Math.min(14, (innerW / Math.max(n, 1)) * 0.42));
+  const zeroY = y(0);
+  const gridVals = [minV + (maxV - minV) * 0.9, (maxV + minV) / 2, minV + (maxV - minV) * 0.1];
+  const labelEvery = n <= 10 ? 1 : Math.ceil(n / 6);
+  const latest = snapshots[n - 1];
+  return (
+    <div data-testid="finance-daily-chart" data-days={n} data-first-day={snapshots[0].day} data-last-day={latest.day}>
+      <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full" role="img" aria-label="일별 매출·비용·순이익 추이 그래프">
+        <defs>
+          <linearGradient id="feRevGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#f5b93b" stopOpacity="0.26" />
+            <stop offset="100%" stopColor="#f5b93b" stopOpacity="0.02" />
+          </linearGradient>
+        </defs>
+        {gridVals.map((gv, i) => (
+          <g key={i}>
+            <line x1={padL} x2={W - padR} y1={y(gv)} y2={y(gv)} stroke="rgba(255,255,255,0.07)" strokeWidth="1" />
+            <text x={padL - 6} y={y(gv) + 3} textAnchor="end" fontSize="9" fill="rgba(255,255,255,0.42)">
+              {formatCompactWon(gv)}
+            </text>
+          </g>
+        ))}
+        <line x1={padL} x2={W - padR} y1={zeroY} y2={zeroY} stroke="rgba(255,255,255,0.24)" strokeWidth="1" strokeDasharray="3 3" />
+        <path d={areaPath} fill="url(#feRevGrad)" />
+        {snapshots.map((s, i) => {
+          const yRev = y(s.revenue);
+          const top = Math.min(yRev, zeroY);
+          const h = Math.max(1, Math.abs(zeroY - yRev));
+          return <rect key={s.day} x={x(i) - barW / 2} y={top} width={barW} height={h} rx={1.5} fill="#f5b93b" fillOpacity="0.5" />;
+        })}
+        <path data-testid="finance-chart-revenue" d={linePath("revenue")} fill="none" stroke="#f5b93b" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
+        <path data-testid="finance-chart-expenses" d={linePath("expenses")} fill="none" stroke="#f2645a" strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round" />
+        <path data-testid="finance-chart-profit" d={linePath("netProfit")} fill="none" stroke="#54d38a" strokeWidth="2.2" strokeLinejoin="round" strokeLinecap="round" />
+        {snapshots.map((s, i) => (
+          <g key={`pt-${s.day}`}>
+            <circle cx={x(i)} cy={y(s.netProfit)} r="2.4" fill="#54d38a" />
+            {(i % labelEvery === 0 || i === n - 1) && (
+              <text x={x(i)} y={H - 6} textAnchor="middle" fontSize="9" fill="rgba(255,255,255,0.48)">
+                {s.day}일
+              </text>
+            )}
+          </g>
+        ))}
+      </svg>
+      <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-[var(--muted)]">
+        <span className="inline-flex items-center gap-1">
+          <span className="h-1.5 w-3 rounded-sm bg-[#f5b93b]" />매출
+        </span>
+        <span className="inline-flex items-center gap-1">
+          <span className="h-1.5 w-3 rounded-sm bg-[#f2645a]" />비용
+        </span>
+        <span className="inline-flex items-center gap-1">
+          <span className="h-1.5 w-3 rounded-sm bg-[#54d38a]" />순이익
+        </span>
+        <span className="ml-auto font-num text-[var(--dim)]" data-testid="finance-daily-latest">
+          {latest.day}일차 · 매출 {formatWon(latest.revenue)} · 비용 {formatWon(latest.expenses)} · 순이익 {formatSignedWon(latest.netProfit)} · 기업가치 {formatWon(latest.enterpriseValue)}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+/* ────────────────────────── Phase 12: 투자·자산 탭 (대차대조표 · 투자 상품 3종) ────────────────────────── */
+function FinanceInvestTab({ state, onAccountingOp }: { state: FactoryEmpireState; onAccountingOp?: (op: AccountingOp) => void }) {
+  const acct = getAccountingSummary(state);
+  const v = acct.valuation;
+  const r = acct.ratios;
+  const cash = state.company.cash;
+  const full = acct.deposits.length >= acct.maxDeposits;
+  return (
+    <div className="space-y-3" data-testid="finance-tab-panel-invest">
+      <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
+        <Stat
+          label="투자 상품 평가액"
+          value={formatWon(acct.depositValue)}
+          tone="cyan"
+          sub={`원금 ${formatWon(acct.depositPrincipal)} · 평가손익 ${formatSignedWon(acct.unrealizedIncome)}`}
+          testId="invest-total-value"
+        />
+        <Stat
+          label="누적 실현 손익"
+          value={formatSignedWon(acct.totalInvestmentIncome)}
+          tone={acct.totalInvestmentIncome >= 0 ? "good" : "bad"}
+          sub={`누적 가입 ${formatWon(acct.totalInvested)} · 해지·만기 ${formatWon(acct.totalWithdrawn)}`}
+          testId="invest-realized-income"
+        />
+        <Stat
+          label="보유 상품"
+          value={`${acct.deposits.length} / ${acct.maxDeposits}건`}
+          sub={`예상 일일 이자 ${formatWon(acct.estimatedDailyInterest)} · 인덱스 펀드 제외`}
+          testId="invest-deposit-count"
+        />
+        <Stat
+          label="투자 가능 현금"
+          value={formatWon(cash)}
+          tone="amber"
+          sub={`가입 단위 ₩100만 / ₩500만 · 자정 정산`}
+          testId="invest-available-cash"
+        />
+      </div>
+
+      <Card
+        title="대차대조표 · 기업가치 평가"
+        right={
+          <span className="text-[10px] text-[var(--dim)]" data-testid="balance-cash-balanced">
+            {acct.cashBalanced ? "현금 불변식 일치" : "현금 불변식 불일치"}
+          </span>
+        }
+      >
+        <div className="grid grid-cols-1 gap-x-5 md:grid-cols-2" data-testid="balance-sheet">
+          <div>
+            <div className="mb-1 text-[10px] font-bold tracking-wide text-[var(--cyan)]">유동자산</div>
+            <KV k="현금 (보유 자금)" v={formatWon(v.cash)} testId="balance-cash" />
+            <KV
+              k="재고 시가 (원자재·반제품·완제품)"
+              v={formatWon(v.inventoryValue)}
+              testId="balance-inventory"
+            />
+            <KV k="투자 상품 (예금·펀드 평가액)" v={formatWon(v.depositValue)} testId="balance-deposits" />
+            <KV k="유동자산 합계" v={formatWon(v.currentAssets)} tone="info" testId="balance-current-assets" />
+          </div>
+          <div>
+            <div className="mb-1 text-[10px] font-bold tracking-wide text-[var(--amber)]">고정자산</div>
+            <KV k="설비 (기계 장부가·비품)" v={formatWon(v.machineValue)} testId="balance-machines" />
+            <KV k="창고 (확장 투자 누적)" v={formatWon(v.warehouseValue)} testId="balance-warehouse" />
+            <KV k="트럭 (5톤 × 대수)" v={formatWon(v.truckValue)} testId="balance-trucks" />
+            <KV k="부지 (기본 + 동·북 확장)" v={formatWon(v.landValue)} testId="balance-land" />
+            <KV k="고정자산 합계" v={formatWon(v.fixedAssets)} tone="info" testId="balance-fixed-assets" />
+          </div>
+        </div>
+        <div className="mt-2 grid grid-cols-2 gap-2 md:grid-cols-4">
+          <div className="rounded-lg bg-black/20 px-2.5 py-2">
+            <div className="text-[10px] text-[var(--dim)]">자산 합계</div>
+            <div data-testid="balance-total-assets" className="font-num mt-0.5 text-[13px] font-bold">{formatWon(v.totalAssets)}</div>
+          </div>
+          <div className="rounded-lg bg-black/20 px-2.5 py-2">
+            <div className="text-[10px] text-[var(--dim)]">부채 (대출 잔액)</div>
+            <div data-testid="balance-liabilities" className={`font-num mt-0.5 text-[13px] font-bold ${v.liabilities > 0 ? "text-[var(--bad)]" : ""}`}>{formatWon(v.liabilities)}</div>
+          </div>
+          <div className="rounded-lg bg-black/20 px-2.5 py-2">
+            <div className="text-[10px] text-[var(--dim)]">자본 (순자산 = 자산 − 부채)</div>
+            <div data-testid="balance-equity" className={`font-num mt-0.5 text-[13px] font-bold ${v.equity >= 0 ? "text-[var(--good)]" : "text-[var(--bad)]"}`}>{formatWon(v.equity)}</div>
+          </div>
+          <div className="rounded-lg bg-black/20 px-2.5 py-2">
+            <div className="text-[10px] text-[var(--dim)]">기업가치 (EV)</div>
+            <div data-testid="balance-enterprise-value" className="font-num mt-0.5 text-[13px] font-bold text-[var(--amber-strong)]">{formatWon(v.enterpriseValue)}</div>
+          </div>
+        </div>
+        <div className="mt-2 text-[10px] leading-relaxed text-[var(--dim)]">
+          EV = 순자산 {formatWon(v.equity)} + 최근 일이익×{ACCOUNTING.evProfitMultiple} ({formatSignedWon(v.latestDailyProfit * ACCOUNTING.evProfitMultiple)}) + 거래처 신뢰도 보너스 {formatSignedWon(v.trustBonus)} (평균 신뢰도 50 기준 1점당 ₩200,000) = <b className="text-[var(--amber-strong)]">{formatWon(v.enterpriseValue)}</b> · 부채비율 {r.debtRatioPct === null ? "— (자본잠식)" : `${r.debtRatioPct.toFixed(1)}%`} · ROE {r.roePct === null ? "—" : `${r.roePct.toFixed(1)}%`} · ROA {r.roaPct === null ? "—" : `${r.roaPct.toFixed(1)}%`}
+        </div>
+      </Card>
+
+      <div>
+        <div className="mb-2 flex items-center justify-between">
+          <h3 className="text-[11.5px] font-bold tracking-wide text-[var(--muted)]">기업 투자 상품 3종 — 가입 (₩100만 / ₩500만)</h3>
+          <span className="text-[10px] text-[var(--dim)]">자정 정산 시 이자·평가손익 반영</span>
+        </div>
+        <div className="grid grid-cols-1 gap-2 md:grid-cols-3">
+          {INVESTMENT_PRODUCTS.map((p) => {
+            const mine = acct.deposits.filter((d) => d.product === p.id);
+            const value = mine.reduce((n, d) => n + d.currentValue, 0);
+            const principal = mine.reduce((n, d) => n + d.principal, 0);
+            const accrued = mine.reduce((n, d) => n + d.accrued, 0);
+            return (
+              <div key={p.id} className="flex flex-col rounded-xl border border-white/8 bg-black/25 p-2.5" data-testid={`invest-product-${p.id}`}>
+                <div className="flex items-start justify-between gap-2">
+                  <span className="text-[12.5px] font-extrabold text-[var(--text)]">{p.name}</span>
+                  <span
+                    className={`shrink-0 rounded-md border px-1.5 py-0.5 text-[9px] font-bold ${
+                      p.riskLabel === "높음"
+                        ? "border-[var(--bad)]/40 bg-[var(--bad)]/10 text-[var(--bad)]"
+                        : "border-[var(--good)]/40 bg-[var(--good)]/10 text-[var(--good)]"
+                    }`}
+                  >
+                    위험 {p.riskLabel}
+                  </span>
+                </div>
+                <div className="font-num mt-0.5 text-[11px] font-bold text-[var(--amber-strong)]">{p.rateLabel}</div>
+                <div className="mt-1 flex-1 text-[10px] leading-relaxed text-[var(--dim)]">{p.description}</div>
+                <div className="mt-1.5 rounded-lg bg-white/[0.04] px-2 py-1.5 text-[10.5px]" data-testid={`invest-product-status-${p.id}`}>
+                  <div className="flex justify-between">
+                    <span className="text-[var(--dim)]">보유 {mine.length}건</span>
+                    <span className="font-num font-bold">{formatWon(value)}</span>
+                  </div>
+                  <div className="mt-0.5 flex justify-between text-[var(--dim)]">
+                    <span>원금 {formatWon(principal)}</span>
+                    <span className={`font-num font-semibold ${accrued >= 0 ? "text-[var(--good)]" : "text-[var(--bad)]"}`}>{formatSignedWon(accrued)}</span>
+                  </div>
+                </div>
+                <div className="mt-2 grid grid-cols-2 gap-1.5">
+                  {ACCOUNTING.investTiers.map((amount) => {
+                    const disabled = cash < amount || full || !onAccountingOp;
+                    return (
+                      <button
+                        key={amount}
+                        data-testid={`invest-${p.id}-${amount}`}
+                        disabled={disabled}
+                        onClick={() => onAccountingOp?.({ type: "invest", product: p.id, amount })}
+                        className={`hud-btn flex h-11 min-h-[44px] items-center justify-center rounded-lg text-[11.5px] font-bold ${
+                          disabled
+                            ? "border border-white/8 bg-white/5 text-[var(--dim)] opacity-60"
+                            : "bg-[var(--amber)] text-[#14181d] hover:bg-[var(--amber-strong)]"
+                        }`}
+                      >
+                        {amount === 1_000_000 ? "₩100만 가입" : "₩500만 가입"}
+                      </button>
+                    );
+                  })}
+                </div>
+                {full && <div className="mt-1 text-[9.5px] text-[var(--amber)]">보유 상품 최대 {acct.maxDeposits}건 — 해지 후 가입하세요</div>}
+                {!full && cash < 1_000_000 && <div className="mt-1 text-[9.5px] text-[var(--amber)]">자금 부족 (보유 {formatWon(cash)})</div>}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      <Card
+        title="보유 투자 상품"
+        right={<span className="text-[10px] text-[var(--dim)]">평가액 = 원금 + 누적 이자·평가손익</span>}
+      >
+        {acct.deposits.length === 0 ? (
+          <div data-testid="deposits-empty" className="py-4 text-center text-[11.5px] text-[var(--dim)]">
+            보유 중인 투자 상품이 없습니다 — 위에서 ₩100만 / ₩500만을 가입해 보세요.
+          </div>
+        ) : (
+          <div className="space-y-1.5" data-testid="deposit-list">
+            {acct.deposits.map((d) => (
+              <div
+                key={d.id}
+                data-testid={`deposit-row-${d.id}`}
+                className="flex items-center justify-between gap-2 rounded-lg bg-black/20 px-2.5 py-2"
+              >
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11.5px] font-bold text-[var(--text)]">{d.productName}</span>
+                    <span className="font-num rounded-md bg-white/8 px-1.5 py-0.5 text-[9.5px] text-[var(--muted)]">{d.id}</span>
+                    {d.product === "bond" && d.maturityDay !== null && (
+                      <span className="rounded-md border border-[var(--cyan)]/35 bg-[var(--cyan)]/10 px-1.5 py-0.5 text-[9.5px] font-semibold text-[var(--cyan)]">
+                        만기 {d.maturityDay}일차 (D-{d.maturityLeftDays ?? 0})
+                      </span>
+                    )}
+                  </div>
+                  <div className="font-num mt-0.5 text-[10.5px] text-[var(--muted)]">
+                    원금 {formatWon(d.principal)} → 평가액 <b className="text-[var(--text)]">{formatWon(d.currentValue)}</b>{" "}
+                    <span className={d.unrealized >= 0 ? "text-[var(--good)]" : "text-[var(--bad)]"}>
+                      ({formatSignedWon(d.unrealized)})
+                    </span>{" "}
+                    · {d.openedDay}일차 가입
+                  </div>
+                </div>
+                <button
+                  data-testid={`withdraw-${d.id}`}
+                  disabled={!onAccountingOp}
+                  onClick={() => onAccountingOp?.({ type: "withdraw", depositId: d.id })}
+                  className="hud-btn flex h-11 min-h-[44px] shrink-0 items-center justify-center rounded-lg border border-[var(--amber)]/45 bg-[var(--amber)]/10 px-3 text-[11px] font-bold text-[var(--amber)] hover:bg-[var(--amber)]/18"
+                >
+                  {d.product === "bond" ? `중도 해지 · ${formatWon(d.principal)}` : `해지 · ${formatWon(d.currentValue)}`}
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
       </Card>
     </div>
   );
@@ -1573,6 +1955,7 @@ function LogisticsFleetTab({
 
 /* ────────────────────────── 통계 ────────────────────────── */
 function StatsContent({ state }: { state: FactoryEmpireState }) {
+  const acct = getAccountingSummary(state);
   const elapsedMin = getElapsedMinutes(state);
   const throughput = state.clock.elapsedTicks > 0 ? getThroughputPerHour(state) : 0;
   const utilization = getUtilization(state);
@@ -1745,6 +2128,35 @@ function StatsContent({ state }: { state: FactoryEmpireState }) {
           value={`${state.logistics.safetyStock}개`}
           sub={`자동 발주 ${state.inventory.autoOrder ? "켜짐" : "꺼짐"} · 미달 시 ${getLogisticsSummary(state).autoOrderQty}개 발주`}
           testId="stats-safety-stock"
+        />
+      </div>
+      <div className="grid grid-cols-2 gap-2 md:grid-cols-4" data-testid="stats-phase12">
+        <Stat
+          label="기업가치 (EV)"
+          value={formatWon(acct.valuation.enterpriseValue)}
+          sub={`순자산 + 최근 일이익×${ACCOUNTING.evProfitMultiple} (${formatSignedWon(acct.valuation.latestDailyProfit * ACCOUNTING.evProfitMultiple)}) + 신뢰도 ${formatSignedWon(acct.valuation.trustBonus)}`}
+          tone="amber"
+          testId="stats-enterprise-value"
+        />
+        <Stat
+          label="순자산 (자본)"
+          value={formatWon(acct.valuation.equity)}
+          sub={`자산 ${formatWon(acct.valuation.totalAssets)} − 부채 ${formatWon(acct.valuation.liabilities)}`}
+          tone={acct.valuation.equity >= 0 ? "good" : "bad"}
+          testId="stats-equity"
+        />
+        <Stat
+          label="부채비율 · 순이익률"
+          value={`${acct.ratios.debtRatioPct === null ? "—" : `${acct.ratios.debtRatioPct.toFixed(1)}%`} · ${acct.ratios.netProfitMarginPct.toFixed(1)}%`}
+          sub={`ROE ${acct.ratios.roePct === null ? "—" : `${acct.ratios.roePct.toFixed(1)}%`} · ROA ${acct.ratios.roaPct === null ? "—" : `${acct.ratios.roaPct.toFixed(1)}%`}`}
+          tone="cyan"
+          testId="stats-debt-ratio"
+        />
+        <Stat
+          label="투자 상품 평가액"
+          value={formatWon(acct.depositValue)}
+          sub={`보유 ${acct.deposits.length}건 · 평가손익 ${formatSignedWon(acct.unrealizedIncome)} · 누적 실현 ${formatSignedWon(acct.totalInvestmentIncome)} · 일별 스냅샷 ${acct.snapshots.length}일`}
+          testId="stats-investment-value"
         />
       </div>
       <Card title="설비별 실적">
@@ -2063,7 +2475,7 @@ function SettingsContent({
       {/* 게임 정보 */}
       <section className="flex flex-col gap-2 rounded-xl border border-white/8 bg-white/[0.025] p-3.5 md:flex-row md:items-center">
         <div className="flex-1 text-[10.5px] leading-relaxed text-[var(--dim)]">
-          FACTORY EMPIRE v0.10.0 — Phase 1~10 구현 (모바일 우선 가로 UI · 터치 건설·배치 · 부지 확장 · 설비 내구도·고장·정비·업그레이드 · 생산라인·품질·수동 발주 · 직원 채용·교육·승진·배치·급여·해고 · 3D 작업자 NPC · 다품종 3종·품질 등급(S/A/B)·원자재 시세·경기 사이클·은행 대출·신용도·법인세·현금흐름표·파산 위험 경고 · 거래처 5곳·수주 계약·납품·신뢰도·장기 거래처·위약금 · AI 경영 비서(실제 상태 기반 결정적 보고·제안 승인 실행·선택형 Gemini 직원 대화) · 연구개발·기술 트리(3트랙 9기술 · RP 자정 적립 · 연구비/게임 시간 · 실제 효과 반영)).<br />
+          FACTORY EMPIRE v0.12.0 — Phase 1~12 구현 (모바일 우선 가로 UI · 터치 건설·배치 · 부지 확장 · 설비 내구도·고장·정비·업그레이드 · 생산라인·품질·수동 발주 · 직원 채용·교육·승진·배치·급여·해고 · 3D 작업자 NPC · 다품종 3종·품질 등급(S/A/B)·원자재 시세·경기 사이클·은행 대출·신용도·법인세·현금흐름표·파산 위험 경고 · 거래처 5곳·수주 계약·납품·신뢰도·장기 거래처·위약금 · AI 경영 비서(실제 상태 기반 결정적 보고·제안 승인 실행·선택형 Gemini 직원 대화) · 연구개발·기술 트리(3트랙 9기술 · RP 자정 적립 · 연구비/게임 시간 · 실제 효과 반영) · 물류·창고·운송(통합 창고 Lv1~4 · 안전재고 · 트럭 배차 · 급행 운송) · 재무·회계·투자(일별 재무 스냅샷 30일 · 재무 비율 · 대차대조표·기업가치 · 투자 상품 3종 MMF/채권형/산업 인덱스 펀드)).<br />
           저장 스키마 v1 · 저장 데이터는 브라우저 localStorage에만 보관되며 외부로 전송되지 않습니다.
         </div>
         <button

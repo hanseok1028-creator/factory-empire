@@ -573,10 +573,14 @@ export function getFinanceSummary(s: FactoryEmpireState) {
     { key: "penalty", label: "계약 위약금", amount: b.penalty ?? 0 },
     { key: "capital", label: "시설·기계 투자", amount: b.capital ?? 0 },
   ];
-  // Phase 7: 현금 흐름표 — 영업(매출−비용) + 재무(대출 실행−원금 상환) = 순현금흐름
+  // Phase 7: 현금 흐름표 — 영업(매출−비용) + 재무(대출 실행−원금 상환) + Phase 12: 투자(가입−해지·만기) = 순현금흐름
   const borrowed = s.finance.totalBorrowed;
   const repaid = s.finance.totalRepaid;
-  const netCashFlow = profit + borrowed - repaid;
+  // Phase 12: 투자 활동 — 가입은 현금 유출(비용 아님), 해지·만기는 현금 유입
+  const invested = s.accounting?.totalInvested ?? 0;
+  const withdrawn = s.accounting?.totalWithdrawn ?? 0;
+  const investingNet = invested - withdrawn;
+  const netCashFlow = profit + borrowed - repaid - investingNet;
   const closingCash = s.company.cash;
   return {
     revenue,
@@ -585,10 +589,11 @@ export function getFinanceSummary(s: FactoryEmpireState) {
     rows,
     margin: revenue > 0 ? profit / revenue : 0,
     financing: { borrowed, repaid, net: borrowed - repaid },
+    investing: { invested, withdrawn, net: investingNet },
     openingCash: INITIAL_CASH,
     netCashFlow,
     closingCash,
-    /** 현금 불변식: 기초 + 영업이익 + 대출실행 − 원금상환 = 기말 자금 */
+    /** 현금 불변식: 기초 + 영업이익 + 대출실행 − 원금상환 − 순투자 = 기말 자금 */
     cashBalanced: Math.abs(INITIAL_CASH + netCashFlow - closingCash) < 1e-6,
   };
 }
