@@ -1,0 +1,65 @@
+# FACTORY EMPIRE — GitHub Pages 정적 배포 워크플로 (선택)
+#
+# 이 파일을 쓰려면 저장소의 `.github/workflows/deploy-pages.yml` 로 복사해 올리고,
+# GitHub → Settings → Pages → Build and deployment → Source 를 "GitHub Actions" 로 바꾸면 된다.
+# (Pickle GitHub 연결 토큰에는 workflows 권한이 없어 `.github/workflows/` 를 직접 푸시하지 못하고,
+#  대신 빌드 결과물 `out/` 을 `gh-pages` 브랜치로 푸시해 배포해 두었다. 이 워크플로는 한석님이
+#  GitHub 웹에서 붙여넣어 Actions 배포로 전환하고 싶을 때 쓰는 선택 템플릿이다.)
+#
+# 빌드 방식: scripts/build-pages.sh 가 임시 복사본에서 서버 라우트(src/app/api)를 빼고
+#  NEXT_STATIC_EXPORT=1 · NEXT_PUBLIC_BASE_PATH=/factory-empire 로 `next build` → out/ 생성.
+#  /api/ai/chat 이 없는 정적 호스팅에서는 클라이언트가 자동으로 결정적 오프라인 AI 보고 모드로 동작한다.
+
+name: Deploy FACTORY EMPIRE to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build static export (basePath /factory-empire)
+        run: bash scripts/build-pages.sh
+
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: out
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
