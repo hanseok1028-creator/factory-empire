@@ -5,6 +5,13 @@
 
 **14단계 여정**: 기초 3D 공장 → 카메라 3종·산업용 UI → 모바일 우선(가로 기본) UI·터치 건설·부지 확장 → 생산라인·재고·기계 업그레이드/고장/정비 → 직원 채용·교육·승진·배치·급여·해고 + 3D 작업자 NPC → 다품종 3종·품질 등급(S/A/B)·원자재 시세·경기 사이클·은행 대출·신용도·법인세·현금흐름표·파산 경고 → 거래처 5곳·수주 계약·납품·신뢰도·위약금 → AI 경영 비서(결정적 보고·제안 승인 실행 + 선택형 Gemini 직원 대화) → 연구개발·기술 트리(3트랙 9기술) → 물류·창고·운송(창고 Lv1~4·안전재고·트럭·급행) → 재무·회계·투자(일별 스냅샷 30일·재무 비율·대차대조표/EV·투자 상품 3종) → 시장·경쟁·돌발 이벤트(경쟁사 3곳 점유율 100%·이벤트 6종·위기 대응) → **다중 공장·기업 그룹·승급(기업 등급 5단계 자동 승급·제2·3공장 설립/자동화 Lv1~3/가동 토글·자정 지점 수익 반영·글로벌 제조 제국 엔딩)**.
 
+## 라이브 데모 (GitHub Pages)
+
+- **바로 플레이**: https://hanseok1028-creator.github.io/factory-empire/
+- 정적 export(`NEXT_STATIC_EXPORT=1`, basePath `/factory-empire`) 빌드를 `gh-pages` 브랜치로 배포합니다: `bash scripts/build-pages.sh` → `out/` 을 `gh-pages` 에 푸시.
+- 정적 호스팅에는 서버 라우트(`/api/ai/chat`, 선택형 Gemini 직원 대화)가 없어 **결정적 오프라인 AI 보고·제안 승인 모드**로 동작합니다. Gemini 직원 대화는 `GEMINI_API_KEY` 를 설정한 `npm run start` 서버에서만 활성화됩니다.
+- GitHub Actions 배포로 전환하려면 `ci-templates/deploy-pages.yml` 을 `.github/workflows/deploy-pages.yml` 로 올리고 Settings → Pages → Source 를 GitHub Actions 로 바꾸면 됩니다.
+
 ## 시작하기
 
 ```bash
