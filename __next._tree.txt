@@ -1,3 +1,3 @@
-:HL["/factory-empire/_next/static/chunks/2_gyves_gzzaj.css","style"]
+:HL["/factory-empire/_next/static/chunks/3857wqoy9_fmj.css","style"]
 1:[["children",{"s":"__PAGE__","h":160}]]
-0:{"b":"0X1q8v0FJbnynOW58CWgl","t":{"t":{"s":"","h":80,"c":"$Q1"}}}
+0:{"b":"5qj8jl4eShrh80lIQ9fAI","t":{"t":{"s":"","h":80,"c":"$Q1"}}}
